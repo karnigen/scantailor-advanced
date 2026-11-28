@@ -14,6 +14,9 @@ set(sources
     TestOrderByDeviationProvider.cpp
     TestOrderProviderSnapshots.cpp
     TestPageId.cpp
+    TestPageNumberOcr.cpp
+    TestPageNumberSequence.cpp
+    TestPageNumberSettings.cpp
     TestPageRange.cpp
     TestPageSequence.cpp
     TestProcessedPagesExporter.cpp

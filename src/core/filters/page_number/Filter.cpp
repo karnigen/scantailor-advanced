@@ -1,0 +1,262 @@
+// SPDX-FileCopyrightText: 2026 project contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#include "Filter.h"
+
+#include <QDomDocument>
+#include <QDomElement>
+
+#include <cmath>
+#include <utility>
+
+#include "FilterUiInterface.h"
+#include "OptionsWidget.h"
+#include "ProjectPages.h"
+#include "ProjectReader.h"
+#include "ProjectWriter.h"
+#include "Settings.h"
+#include "Task.h"
+#include "filters/output/Task.h"
+
+namespace page_number {
+namespace {
+
+bool readDouble(const QDomElement& element, const QString& name, double* value) {
+  bool ok = false;
+  const double parsed = element.attribute(name).toDouble(&ok);
+  if (!ok || !std::isfinite(parsed)) {
+    return false;
+  }
+  *value = parsed;
+  return true;
+}
+
+bool isAsciiNumber(const QString& number) {
+  if (number.isEmpty()) {
+    return false;
+  }
+  for (const QChar ch : number) {
+    if (ch < QLatin1Char('0') || ch > QLatin1Char('9')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::vector<QRectF> readRegions(const QDomElement& parent) {
+  std::vector<QRectF> regions;
+  for (QDomNode node = parent.firstChild(); !node.isNull(); node = node.nextSibling()) {
+    if (!node.isElement() || node.nodeName() != QLatin1String("region")) {
+      continue;
+    }
+
+    const QDomElement regionEl = node.toElement();
+    double x = 0.0;
+    double y = 0.0;
+    double width = 0.0;
+    double height = 0.0;
+    if (!readDouble(regionEl, "x", &x) || !readDouble(regionEl, "y", &y) || !readDouble(regionEl, "width", &width)
+        || !readDouble(regionEl, "height", &height)) {
+      continue;
+    }
+
+    const QRectF region(x, y, width, height);
+    if (Settings::isValidRegion(region)) {
+      regions.push_back(region);
+    }
+  }
+  return regions;
+}
+
+void appendRegions(QDomDocument& doc, QDomElement& parent, const std::vector<QRectF>& regions) {
+  for (const QRectF& region : regions) {
+    QDomElement regionEl(doc.createElement("region"));
+    regionEl.setAttribute("x", QString::number(region.x(), 'g', 12));
+    regionEl.setAttribute("y", QString::number(region.y(), 'g', 12));
+    regionEl.setAttribute("width", QString::number(region.width(), 'g', 12));
+    regionEl.setAttribute("height", QString::number(region.height(), 'g', 12));
+    parent.appendChild(regionEl);
+  }
+}
+
+}  // namespace
+
+Filter::Filter(std::shared_ptr<ProjectPages> pages, const PageSelectionAccessor&)
+    : m_pages(std::move(pages)), m_settings(std::make_shared<Settings>()) {
+  m_optionsWidget.reset(new OptionsWidget(m_settings, m_pages));
+}
+
+Filter::~Filter() = default;
+
+QString Filter::getName() const {
+  return tr("Page Number Check");
+}
+
+PageView Filter::getView() const {
+  return PAGE_VIEW;
+}
+
+void Filter::selected() {
+  m_settings->removePagesMissingFrom(m_pages->toPageSequence(getView()));
+}
+
+void Filter::performRelinking(const AbstractRelinker& relinker) {
+  m_settings->performRelinking(relinker);
+}
+
+void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& pageInfo) {
+  m_optionsWidget->preUpdateUI(pageInfo.id());
+  ui->setOptionsWidget(m_optionsWidget.get(), ui->KEEP_OWNERSHIP);
+}
+
+QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {
+  QDomElement filterEl(doc.createElement("page-number-check"));
+  filterEl.setAttribute("language", m_settings->language());
+
+  appendRegions(doc, filterEl, m_settings->regions());
+
+  const auto sectionRegions = m_settings->sectionRegionsSnapshot();
+  writer.enumPages([&](const PageId& pageId, const int numericId) {
+    const auto sectionIt = sectionRegions.find(pageId);
+    if (sectionIt != sectionRegions.end()) {
+      QDomElement sectionEl(doc.createElement("section"));
+      sectionEl.setAttribute("id", numericId);
+      appendRegions(doc, sectionEl, sectionIt->second);
+      filterEl.appendChild(sectionEl);
+    }
+
+    const PageResult result = m_settings->pageResult(pageId);
+    if (!result.processed && result.recognizedNumber.isEmpty() && result.manualNumber.isEmpty()
+        && !result.confirmedSectionStart && !result.confirmedNoNumber) {
+      return;
+    }
+
+    QDomElement pageEl(doc.createElement("page"));
+    pageEl.setAttribute("id", numericId);
+    pageEl.setAttribute("recognized", result.recognizedNumber);
+    pageEl.setAttribute("confidence", QString::number(result.confidence, 'g', 12));
+    pageEl.setAttribute("manual", result.manualNumber);
+    pageEl.setAttribute("section-start", result.confirmedSectionStart ? "1" : "0");
+    pageEl.setAttribute("no-number", result.confirmedNoNumber ? "1" : "0");
+    pageEl.setAttribute("processed", result.processed ? "1" : "0");
+    pageEl.setAttribute("error", result.errorMessage);
+    if (!result.bounds.isNull()) {
+      pageEl.setAttribute("box-x", QString::number(result.bounds.x(), 'g', 12));
+      pageEl.setAttribute("box-y", QString::number(result.bounds.y(), 'g', 12));
+      pageEl.setAttribute("box-width", QString::number(result.bounds.width(), 'g', 12));
+      pageEl.setAttribute("box-height", QString::number(result.bounds.height(), 'g', 12));
+    }
+    filterEl.appendChild(pageEl);
+  });
+  return filterEl;
+}
+
+void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filtersEl) {
+  m_settings->clear();
+
+  const QDomElement filterEl = filtersEl.namedItem("page-number-check").toElement();
+  if (filterEl.isNull()) {
+    return;
+  }
+
+  const QString language = filterEl.attribute("language");
+  if (!language.isEmpty()) {
+    m_settings->setLanguage(language);
+  }
+
+  bool hasDefaultRegion = false;
+  for (QDomNode node = filterEl.firstChild(); !node.isNull(); node = node.nextSibling()) {
+    if (!node.isElement()) {
+      continue;
+    }
+    if (node.nodeName() == QLatin1String("region")) {
+      hasDefaultRegion = true;
+    } else if (node.nodeName() == QLatin1String("section")) {
+      const QDomElement sectionEl = node.toElement();
+      bool idOk = false;
+      const int numericId = sectionEl.attribute("id").toInt(&idOk);
+      if (idOk) {
+        const PageId sectionStartPageId = reader.pageId(numericId);
+        if (!sectionStartPageId.isNull()) {
+          m_settings->setSectionRegions(sectionStartPageId, readRegions(sectionEl));
+        }
+      }
+    }
+  }
+  if (hasDefaultRegion || filterEl.hasAttribute("language")) {
+    const std::vector<QRectF> regions = readRegions(filterEl);
+    m_settings->setRegions(regions);
+  }
+
+  struct StoredOcrResult {
+    PageId pageId;
+    QString number;
+    double confidence;
+    QRectF bounds;
+    QString errorMessage;
+  };
+  std::vector<StoredOcrResult> storedOcrResults;
+  for (QDomNode node = filterEl.firstChild(); !node.isNull(); node = node.nextSibling()) {
+    if (!node.isElement() || node.nodeName() != QLatin1String("page")) {
+      continue;
+    }
+    const QDomElement pageEl = node.toElement();
+    bool idOk = false;
+    const int numericId = pageEl.attribute("id").toInt(&idOk);
+    if (!idOk) {
+      continue;
+    }
+
+    const PageId pageId = reader.pageId(numericId);
+    if (pageId.isNull()) {
+      continue;
+    }
+
+    const QString recognized = pageEl.attribute("recognized");
+    const QString manual = pageEl.attribute("manual");
+    if (pageEl.attribute("processed") == QLatin1String("1") && (recognized.isEmpty() || isAsciiNumber(recognized))) {
+      double confidence = -1.0;
+      readDouble(pageEl, "confidence", &confidence);
+      double boxX = 0.0;
+      double boxY = 0.0;
+      double boxWidth = 0.0;
+      double boxHeight = 0.0;
+      QRectF bounds;
+      if (readDouble(pageEl, "box-x", &boxX) && readDouble(pageEl, "box-y", &boxY)
+          && readDouble(pageEl, "box-width", &boxWidth) && readDouble(pageEl, "box-height", &boxHeight)) {
+        const QRectF candidateBounds(boxX, boxY, boxWidth, boxHeight);
+        if (Settings::isValidRegion(candidateBounds)) {
+          bounds = candidateBounds;
+        }
+      }
+      storedOcrResults.push_back({pageId, recognized, confidence, bounds, pageEl.attribute("error")});
+    }
+
+    if (!manual.isEmpty()) {
+      m_settings->setManualNumber(pageId, manual);
+    }
+    m_settings->setConfirmedSectionStart(pageId, pageEl.attribute("section-start") == QLatin1String("1"));
+    m_settings->setConfirmedNoNumber(pageId, pageEl.attribute("no-number") == QLatin1String("1"));
+  }
+
+  const std::uint64_t configurationRevision = m_settings->configurationRevision();
+  for (const StoredOcrResult& result : storedOcrResults) {
+    m_settings->setOcrResult(result.pageId, result.number, result.confidence, result.bounds, result.errorMessage,
+                             configurationRevision);
+  }
+}
+
+void Filter::loadDefaultSettings(const PageInfo&) {}
+
+std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
+                                         std::shared_ptr<output::Task> nextTask,
+                                         const bool batch) {
+  return std::make_shared<Task>(std::static_pointer_cast<Filter>(shared_from_this()), std::move(nextTask), m_settings,
+                                pageId, batch, m_settings->regionsForPage(pageId, m_pages->toPageSequence(PAGE_VIEW)));
+}
+
+OptionsWidget* Filter::optionsWidget() {
+  return m_optionsWidget.get();
+}
+
+}  // namespace page_number

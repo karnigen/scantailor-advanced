@@ -16,7 +16,7 @@
 #include "Settings.h"
 #include "TaskStatus.h"
 #include "Utils.h"
-#include "filters/output/Task.h"
+#include "filters/page_number/Task.h"
 
 using namespace imageproc;
 
@@ -52,7 +52,7 @@ class Task::UiUpdater : public FilterResult {
 
 
 Task::Task(std::shared_ptr<Filter> filter,
-           std::shared_ptr<output::Task> nextTask,
+           std::shared_ptr<page_number::Task> nextTask,
            std::shared_ptr<Settings> settings,
            const PageId& pageId,
            bool batch,

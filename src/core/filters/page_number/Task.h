@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: 2026 project contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#pragma once
+
+#include <QPolygonF>
+#include <QRectF>
+
+#include <vector>
+
+#include "FilterResult.h"
+#include "NonCopyable.h"
+#include "PageId.h"
+
+class FilterData;
+class TaskStatus;
+
+namespace output {
+class Task;
+}
+
+namespace page_number {
+class Filter;
+class Settings;
+
+class Task {
+  DECLARE_NON_COPYABLE(Task)
+
+ public:
+  Task(std::shared_ptr<Filter> filter,
+       std::shared_ptr<output::Task> nextTask,
+       std::shared_ptr<Settings> settings,
+       const PageId& pageId,
+       bool batch,
+       std::vector<QRectF> regions);
+  ~Task();
+
+  FilterResultPtr process(const TaskStatus& status, const FilterData& data, const QPolygonF& contentRectPhys);
+
+ private:
+  class UiUpdater;
+
+  std::shared_ptr<Filter> m_filter;
+  std::shared_ptr<output::Task> m_nextTask;
+  std::shared_ptr<Settings> m_settings;
+  PageId m_pageId;
+  bool m_batchProcessing;
+  std::vector<QRectF> m_regions;
+};
+
+}  // namespace page_number

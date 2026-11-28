@@ -181,7 +181,7 @@ bool Filter::checkReadyForOutput(const ProjectPages& pages, const PageId* ignore
 }
 
 std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
-                                         std::shared_ptr<output::Task> nextTask,
+                                         std::shared_ptr<page_number::Task> nextTask,
                                          const bool batch,
                                          const bool debug) {
   return std::make_shared<Task>(std::static_pointer_cast<Filter>(shared_from_this()), std::move(nextTask), m_settings,

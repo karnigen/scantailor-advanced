@@ -2201,6 +2201,7 @@ void MainWindow::showKeyboardShortcuts() {
       QCoreApplication::translate("deskew::Filter", "Deskew & Oblique"),
       QCoreApplication::translate("select_content::Filter", "Select Content"),
       QCoreApplication::translate("page_layout::Filter", "Margins"),
+      QCoreApplication::translate("page_number::Filter", "Page Number Check"),
       QCoreApplication::translate("output::Filter", "Output"),
   };
 
@@ -3825,6 +3826,7 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
   std::shared_ptr<deskew::Task> deskewTask;
   std::shared_ptr<select_content::Task> selectContentTask;
   std::shared_ptr<page_layout::Task> pageLayoutTask;
+  std::shared_ptr<page_number::Task> pageNumberTask;
   std::shared_ptr<output::Task> outputTask;
 
   if (batch) {
@@ -3835,8 +3837,12 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     outputTask = m_stages->outputFilter()->createTask(page.id(), m_thumbnailCache, m_outFileNameGen, batch, debug);
     debug = false;
   }
+  if (lastFilterIdx >= m_stages->pageNumberFilterIdx()) {
+    pageNumberTask = m_stages->pageNumberFilter()->createTask(page.id(), outputTask, batch);
+    debug = false;
+  }
   if (lastFilterIdx >= m_stages->pageLayoutFilterIdx()) {
-    pageLayoutTask = m_stages->pageLayoutFilter()->createTask(page.id(), outputTask, batch, debug);
+    pageLayoutTask = m_stages->pageLayoutFilter()->createTask(page.id(), pageNumberTask, batch, debug);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->selectContentFilterIdx()) {

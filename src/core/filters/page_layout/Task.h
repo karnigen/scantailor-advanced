@@ -16,7 +16,7 @@ class ImageTransformation;
 class QRectF;
 class Dpi;
 
-namespace output {
+namespace page_number {
 class Task;
 }
 
@@ -29,7 +29,7 @@ class Task {
 
  public:
   Task(std::shared_ptr<Filter> filter,
-       std::shared_ptr<output::Task> nextTask,
+       std::shared_ptr<page_number::Task> nextTask,
        std::shared_ptr<Settings> settings,
        const PageId& pageId,
        bool batch,
@@ -47,7 +47,7 @@ class Task {
   class UiUpdater;
 
   std::shared_ptr<Filter> m_filter;
-  std::shared_ptr<output::Task> m_nextTask;
+  std::shared_ptr<page_number::Task> m_nextTask;
   std::shared_ptr<Settings> m_settings;
   PageId m_pageId;
   bool m_batchProcessing;

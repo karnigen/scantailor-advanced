@@ -22,9 +22,12 @@ class QString;
 class QRectF;
 
 namespace output {
-class Task;
 class CacheDrivenTask;
 }  // namespace output
+
+namespace page_number {
+class Task;
+}
 
 namespace page_layout {
 class OptionsWidget;
@@ -74,7 +77,7 @@ class Filter : public AbstractFilter {
   bool checkReadyForOutput(const ProjectPages& pages, const PageId* ignore = nullptr);
 
   std::shared_ptr<Task> createTask(const PageId& pageId,
-                                   std::shared_ptr<output::Task> nextTask,
+                                   std::shared_ptr<page_number::Task> nextTask,
                                    bool batch,
                                    bool debug);
 

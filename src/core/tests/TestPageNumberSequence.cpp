@@ -1,0 +1,81 @@
+// SPDX-FileCopyrightText: 2026 project contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#include "../filters/page_number/SequenceAnalyzer.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+namespace {
+
+using page_number::PageObservation;
+using page_number::WarningKind;
+
+bool hasWarning(const std::vector<page_number::PageWarning>& warnings,
+                const std::size_t pageIndex,
+                const WarningKind kind) {
+  for (const page_number::PageWarning& warning : warnings) {
+    if (warning.pageIndex == pageIndex && warning.kind == kind) {
+      return true;
+    }
+  }
+  return false;
+}
+
+PageObservation recognized(const QString& number, const double confidence = 90.0, const double baseline = 0.5) {
+  return {number, confidence, QString(), false, false, baseline};
+}
+
+}  // namespace
+
+TEST_CASE("PageNumberSequenceTestSuite / identify gaps duplicates and out of order values") {
+  const std::vector<PageObservation> pages{recognized("1"), recognized("2"), recognized("4"), recognized("4"),
+                                           recognized("3")};
+
+  const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
+
+  CHECK(hasWarning(warnings, 2, WarningKind::Gap));
+  CHECK(hasWarning(warnings, 3, WarningKind::Duplicate));
+  CHECK(hasWarning(warnings, 4, WarningKind::OutOfOrder));
+}
+
+TEST_CASE("PageNumberSequenceTestSuite / suggest a section boundary on a reset to one") {
+  const std::vector<PageObservation> pages{recognized("23"), recognized("1"), recognized("2")};
+
+  const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
+
+  CHECK(hasWarning(warnings, 1, WarningKind::SuggestedSectionStart));
+  CHECK_FALSE(hasWarning(warnings, 1, WarningKind::OutOfOrder));
+  CHECK_FALSE(hasWarning(warnings, 2, WarningKind::Gap));
+}
+
+TEST_CASE("PageNumberSequenceTestSuite / ignore low-confidence values for sequence comparisons") {
+  const std::vector<PageObservation> pages{recognized("4"), recognized("9", 12.0), recognized("5")};
+
+  const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
+
+  CHECK(hasWarning(warnings, 1, WarningKind::LowConfidence));
+  CHECK_FALSE(hasWarning(warnings, 2, WarningKind::Gap));
+  CHECK_FALSE(hasWarning(warnings, 2, WarningKind::OutOfOrder));
+}
+
+TEST_CASE("PageNumberSequenceTestSuite / skip intentionally unnumbered pages without resetting sequence") {
+  std::vector<PageObservation> pages{recognized("4"), recognized(""), recognized("5")};
+  pages[1].confirmedNoNumber = true;
+
+  const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
+
+  CHECK_FALSE(hasWarning(warnings, 1, WarningKind::NoNumber));
+  CHECK_FALSE(hasWarning(warnings, 2, WarningKind::Gap));
+}
+
+TEST_CASE("PageNumberSequenceTestSuite / detect baseline outliers and honor manual overrides") {
+  std::vector<PageObservation> pages{recognized("1", 90.0, 0.5), recognized("2", 90.0, 0.5),
+                                     recognized("99", 10.0, 0.8), recognized("4", 90.0, 0.5)};
+  pages[2].manualNumber = "3";
+
+  const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
+
+  CHECK_FALSE(hasWarning(warnings, 2, WarningKind::LowConfidence));
+  CHECK(hasWarning(warnings, 2, WarningKind::BaselineOutlier));
+  CHECK_FALSE(hasWarning(warnings, 2, WarningKind::OutOfOrder));
+}
