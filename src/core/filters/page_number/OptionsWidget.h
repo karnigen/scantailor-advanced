@@ -42,6 +42,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void populateRegions(int selectedRow);
   void updateRegionControls();
   void saveCurrentRegion();
+  void updateResultMessage();
   void addRegion();
   void removeRegion();
   void updateSummary();

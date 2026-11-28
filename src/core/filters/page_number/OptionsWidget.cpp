@@ -101,10 +101,10 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
     }
   });
   connect(m_regionList, &QListWidget::currentRowChanged, this, [this](const int) { updateRegionControls(); });
-  connect(m_xSpin, &QDoubleSpinBox::editingFinished, this, [this] { saveCurrentRegion(); });
-  connect(m_ySpin, &QDoubleSpinBox::editingFinished, this, [this] { saveCurrentRegion(); });
-  connect(m_widthSpin, &QDoubleSpinBox::editingFinished, this, [this] { saveCurrentRegion(); });
-  connect(m_heightSpin, &QDoubleSpinBox::editingFinished, this, [this] { saveCurrentRegion(); });
+  connect(m_xSpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
+  connect(m_ySpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
+  connect(m_widthSpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
+  connect(m_heightSpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
   connect(m_addRegionButton, &QPushButton::clicked, this, [this] { addRegion(); });
   connect(m_removeRegionButton, &QPushButton::clicked, this, [this] { removeRegion(); });
   connect(m_manualNumber, &QLineEdit::editingFinished, this, [this] {
@@ -121,9 +121,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
     m_settings->setConfirmedSectionStart(m_pageId, confirmed);
     populateRegions(m_regionList->currentRow());
     emit regionsChanged();
+    updateResultMessage();
     updateSummary();
     emit invalidateThumbnail(m_pageId);
-    emit reloadRequested();
   });
   connect(m_confirmNoNumber, &QCheckBox::toggled, this, [this](const bool confirmed) {
     m_settings->setConfirmedNoNumber(m_pageId, confirmed);
@@ -174,10 +174,7 @@ void OptionsWidget::postUpdateUI() {
                                  ? QString()
                                  : tr("Tesseract OCR is unavailable: %1").arg(m_languageDiscoveryError));
   }
-  m_resultMessage->setText(
-      result.recognizedNumber.isEmpty()
-          ? tr("No OCR number detected.")
-          : tr("OCR candidate: %1 (confidence %2%)").arg(result.recognizedNumber).arg(result.confidence, 0, 'f', 1));
+  updateResultMessage();
   updateSummary();
 }
 
@@ -242,11 +239,19 @@ void OptionsWidget::saveCurrentRegion() {
   const double y = std::clamp(m_ySpin->value() / 100.0, 0.0, 0.999);
   const double width = std::clamp(m_widthSpin->value() / 100.0, 0.001, 1.0 - x);
   const double height = std::clamp(m_heightSpin->value() / 100.0, 0.001, 1.0 - y);
-  currentRegions[static_cast<std::size_t>(row)] = QRectF(x, y, width, height);
+  const QRectF region(x, y, width, height);
+  if (currentRegions[static_cast<std::size_t>(row)] == region) {
+    return;
+  }
+  currentRegions[static_cast<std::size_t>(row)] = region;
   if (m_settings->setRegionsForPage(m_pageId, m_pages->toPageSequence(PAGE_VIEW), currentRegions)) {
-    populateRegions(row);
+    if (QListWidgetItem* item = m_regionList->item(row)) {
+      item->setText(
+          tr("Region %1: %2%, %3%").arg(row + 1).arg(region.x() * 100.0, 0, 'f', 1).arg(region.y() * 100.0, 0, 'f', 1));
+    }
     emit regionsChanged();
-    emit reloadRequested();
+    updateResultMessage();
+    updateSummary();
   }
 }
 
@@ -262,7 +267,8 @@ void OptionsWidget::addRegion() {
   if (m_settings->setRegionsForPage(m_pageId, m_pages->toPageSequence(PAGE_VIEW), currentRegions)) {
     populateRegions(static_cast<int>(currentRegions.size()) - 1);
     emit regionsChanged();
-    emit reloadRequested();
+    updateResultMessage();
+    updateSummary();
   }
 }
 
@@ -276,13 +282,29 @@ void OptionsWidget::removeRegion() {
   if (m_settings->setRegionsForPage(m_pageId, m_pages->toPageSequence(PAGE_VIEW), currentRegions)) {
     populateRegions(std::max(0, row - 1));
     emit regionsChanged();
-    emit reloadRequested();
+    updateResultMessage();
+    updateSummary();
+  }
+}
+
+void OptionsWidget::updateResultMessage() {
+  const PageResult result = m_settings->pageResult(m_pageId);
+  if (!result.processed) {
+    m_resultMessage->setText(tr("No current OCR result. Recognize this page to update it."));
+  } else if (result.configurationRevision != m_settings->configurationRevision()) {
+    m_resultMessage->setText(tr("Search settings changed. Recognize this page again to update the result."));
+  } else if (result.recognizedNumber.isEmpty()) {
+    m_resultMessage->setText(tr("No OCR number detected."));
+  } else {
+    m_resultMessage->setText(
+        tr("OCR candidate: %1 (confidence %2%)").arg(result.recognizedNumber).arg(result.confidence, 0, 'f', 1));
   }
 }
 
 void OptionsWidget::updateSummary() {
   std::vector<PageObservation> observations;
   const PageSequence pageSequence = m_pages->toPageSequence(PAGE_VIEW);
+  const std::uint64_t configurationRevision = m_settings->configurationRevision();
   std::size_t currentPageIndex = 0;
   bool currentPageFound = false;
   observations.reserve(static_cast<std::size_t>(std::distance(pageSequence.begin(), pageSequence.end())));
@@ -292,8 +314,10 @@ void OptionsWidget::updateSummary() {
       currentPageFound = true;
     }
     const PageResult result = m_settings->pageResult(page.id());
-    observations.push_back({result.recognizedNumber, result.confidence, result.manualNumber,
-                            result.confirmedSectionStart, result.confirmedNoNumber, result.bounds.bottom()});
+    const bool currentResult = result.processed && result.configurationRevision == configurationRevision;
+    observations.push_back({currentResult ? result.recognizedNumber : QString(),
+                            currentResult ? result.confidence : -1.0, result.manualNumber, result.confirmedSectionStart,
+                            result.confirmedNoNumber, currentResult ? result.bounds.bottom() : 0.0});
   }
 
   QStringList messages;
@@ -331,6 +355,7 @@ void OptionsWidget::updateSummary() {
 
 void OptionsWidget::retryRecognition() {
   m_settings->invalidateRecognition(m_pageId);
+  updateResultMessage();
   emit reloadRequested();
 }
 
