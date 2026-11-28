@@ -50,6 +50,7 @@ class Settings {
 
   std::uint64_t configurationRevision() const;
   PageResult pageResult(const PageId& pageId) const;
+  QString displayNumberForPage(const PageId& pageId) const;
   std::unordered_map<PageId, PageResult> pageResultsSnapshot() const;
 
   void setOcrResult(const PageId& pageId,

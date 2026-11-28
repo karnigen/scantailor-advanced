@@ -26,6 +26,10 @@ class CacheDrivenTask;
 }  // namespace output
 
 namespace page_number {
+class Settings;
+}
+
+namespace page_number {
 class Task;
 }
 
@@ -82,7 +86,9 @@ class Filter : public AbstractFilter {
                                    bool debug);
 
   std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
-                                                         bool highlightMarginDeviation = true);
+                                                         bool highlightMarginDeviation = true,
+                                                         std::shared_ptr<page_number::Settings> pageNumberSettings
+                                                         = nullptr);
 
   OptionsWidget* optionsWidget();
 

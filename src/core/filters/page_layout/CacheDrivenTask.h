@@ -18,6 +18,10 @@ namespace output {
 class CacheDrivenTask;
 }
 
+namespace page_number {
+class Settings;
+}
+
 namespace page_layout {
 class Settings;
 
@@ -27,7 +31,8 @@ class CacheDrivenTask {
  public:
   CacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
                   std::shared_ptr<Settings> settings,
-                  bool highlightMarginDeviation = true);
+                  bool highlightMarginDeviation = true,
+                  std::shared_ptr<page_number::Settings> pageNumberSettings = nullptr);
 
   virtual ~CacheDrivenTask();
 
@@ -42,5 +47,6 @@ class CacheDrivenTask {
   std::shared_ptr<output::CacheDrivenTask> m_nextTask;
   std::shared_ptr<Settings> m_settings;
   bool m_highlightMarginDeviation;
+  std::shared_ptr<page_number::Settings> m_pageNumberSettings;
 };
 }  // namespace page_layout

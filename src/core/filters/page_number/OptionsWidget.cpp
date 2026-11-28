@@ -255,6 +255,7 @@ void OptionsWidget::saveCurrentRegion() {
     emit regionsChanged();
     updateResultMessage();
     updateSummary();
+    emit invalidateAllThumbnails();
   }
 }
 
@@ -272,6 +273,7 @@ void OptionsWidget::addRegion() {
     emit regionsChanged();
     updateResultMessage();
     updateSummary();
+    emit invalidateAllThumbnails();
   }
 }
 
@@ -287,6 +289,7 @@ void OptionsWidget::removeRegion() {
     emit regionsChanged();
     updateResultMessage();
     updateSummary();
+    emit invalidateAllThumbnails();
   }
 }
 

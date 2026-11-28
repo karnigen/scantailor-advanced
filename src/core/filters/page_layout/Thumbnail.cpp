@@ -20,8 +20,9 @@ Thumbnail::Thumbnail(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                      const Params& params,
                      const ImageTransformation& xform,
                      const QPolygonF& physContentRect,
-                     bool deviant)
-    : ThumbnailBase(std::move(thumbnailCache), maxSize, imageId, xform, xform.resultingRect()),
+                     bool deviant,
+                     const QString& pageNumber)
+    : ThumbnailBase(std::move(thumbnailCache), maxSize, imageId, xform, xform.resultingRect(), pageNumber),
       m_params(params),
       m_virtContentRect(xform.transform().map(physContentRect).boundingRect()),
       m_virtOuterRect(xform.resultingRect()),

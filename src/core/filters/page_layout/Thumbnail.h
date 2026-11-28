@@ -5,6 +5,7 @@
 #pragma once
 
 #include <QRectF>
+#include <QString>
 #include <QTransform>
 #include <memory>
 
@@ -24,7 +25,8 @@ class Thumbnail : public ThumbnailBase {
             const Params& params,
             const ImageTransformation& xform,
             const QPolygonF& physContentRect,
-            bool deviant);
+            bool deviant,
+            const QString& pageNumber = QString());
 
   void paintOverImage(QPainter& painter, const QTransform& imageToDisplay, const QTransform& thumbToDisplay) override;
 

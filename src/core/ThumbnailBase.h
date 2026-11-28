@@ -7,6 +7,7 @@
 #include <QGraphicsItem>
 #include <QRectF>
 #include <QSizeF>
+#include <QString>
 #include <QTransform>
 #include <memory>
 
@@ -30,7 +31,8 @@ class ThumbnailBase : public QGraphicsItem {
                 const QSizeF& maxSize,
                 const ImageId& imageId,
                 const ImageTransformation& imageXform,
-                QRectF displayArea);
+                QRectF displayArea,
+                QString caption = QString());
 
   ~ThumbnailBase() override;
 
@@ -84,6 +86,7 @@ class ThumbnailBase : public QGraphicsItem {
   class LoadCompletionHandler;
 
   void handleLoadResult(const ThumbnailLoadResult& result);
+  void paintCaption(QPainter& painter, const QTransform& thumbToDisplay) const;
 
   std::shared_ptr<ThumbnailPixmapCache> m_thumbnailCache;
   QSizeF m_maxSize;
@@ -91,6 +94,8 @@ class ThumbnailBase : public QGraphicsItem {
   ImageTransformation m_imageXform;
   QRectF m_boundingRect;
   QRectF m_displayArea;
+  QString m_caption;
+  double m_captionHeight;
 
   /**
    * Transforms virtual image coordinates into thumbnail coordinates.

@@ -188,9 +188,12 @@ std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
                                 pageId, batch, debug);
 }
 
-std::shared_ptr<CacheDrivenTask> Filter::createCacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
-                                                               const bool highlightMarginDeviation) {
-  return std::make_shared<CacheDrivenTask>(std::move(nextTask), m_settings, highlightMarginDeviation);
+std::shared_ptr<CacheDrivenTask> Filter::createCacheDrivenTask(
+    std::shared_ptr<output::CacheDrivenTask> nextTask,
+    const bool highlightMarginDeviation,
+    std::shared_ptr<page_number::Settings> pageNumberSettings) {
+  return std::make_shared<CacheDrivenTask>(std::move(nextTask), m_settings, highlightMarginDeviation,
+                                           std::move(pageNumberSettings));
 }
 
 void Filter::loadDefaultSettings(const PageInfo& pageInfo) {

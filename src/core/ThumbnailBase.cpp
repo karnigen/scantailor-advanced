@@ -41,12 +41,15 @@ ThumbnailBase::ThumbnailBase(std::shared_ptr<ThumbnailPixmapCache> thumbnailCach
                              const QSizeF& maxSize,
                              const ImageId& imageId,
                              const ImageTransformation& imageXform,
-                             QRectF displayArea)
+                             QRectF displayArea,
+                             QString caption)
     : m_thumbnailCache(std::move(thumbnailCache)),
       m_maxSize(maxSize),
       m_imageId(imageId),
       m_imageXform(imageXform),
       m_displayArea(displayArea) {
+  m_caption = std::move(caption);
+  m_captionHeight = m_caption.isEmpty() ? 0.0 : 14.0;
   setImageXform(m_imageXform);
 }
 
@@ -80,6 +83,7 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
     painter->fillRect(rect, QColor(0xff, 0xff, 0xff));
 
     paintOverImage(*painter, imageToDisplay, thumbToDisplay);
+    paintCaption(*painter, thumbToDisplay);
     return;
   }
 
@@ -165,11 +169,31 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
   tempPainter.end();
 
   painter->setWorldTransform(QTransform());
-  painter->setClipRect(displayRect);
+  painter->setClipRect(thumbToDisplay.map(m_boundingRect).boundingRect());
   painter->setRenderHint(QPainter::SmoothPixmapTransform, false);
   painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
   painter->drawPixmap(displayRect.topLeft(), tempPixmap);
+  paintCaption(*painter, thumbToDisplay);
 }  // ThumbnailBase::paint
+
+void ThumbnailBase::paintCaption(QPainter& painter, const QTransform& thumbToDisplay) const {
+  if (m_caption.isEmpty()) {
+    return;
+  }
+
+  const QRectF captionRect(
+      thumbToDisplay.map(QRectF(0.0, 0.0, m_boundingRect.width(), m_captionHeight)).boundingRect());
+  painter.save();
+  painter.setWorldTransform(QTransform());
+  painter.fillRect(captionRect, QColor(0x20, 0x20, 0x20, 210));
+  painter.setPen(Qt::white);
+  QFont font = painter.font();
+  font.setBold(true);
+  font.setPixelSize(std::max(1, qRound(captionRect.height() * 0.72)));
+  painter.setFont(font);
+  painter.drawText(captionRect, Qt::AlignCenter, m_caption);
+  painter.restore();
+}
 
 void ThumbnailBase::paintDeviant(QPainter& painter) {
   if (!ApplicationSettings::getInstance().isHighlightDeviationEnabled()) {
@@ -193,14 +217,16 @@ void ThumbnailBase::setImageXform(const ImageTransformation& imageXform) {
   m_imageXform = imageXform;
   const QSizeF unscaledSize(m_displayArea.size().expandedTo(QSizeF(1, 1)));
   QSizeF scaledSize(unscaledSize);
-  scaledSize.scale(m_maxSize, Qt::KeepAspectRatio);
+  const QSizeF imageMaxSize(m_maxSize.width(), std::max(1.0, m_maxSize.height() - m_captionHeight));
+  scaledSize.scale(imageMaxSize, Qt::KeepAspectRatio);
 
-  m_boundingRect = QRectF(QPointF(0.0, 0.0), scaledSize);
+  m_boundingRect = QRectF(QPointF(0.0, 0.0), QSizeF(scaledSize.width(), scaledSize.height() + m_captionHeight));
 
   const double xPostScale = scaledSize.width() / unscaledSize.width();
   const double yPostScale = scaledSize.height() / unscaledSize.height();
   m_postScaleXform.reset();
   m_postScaleXform.scale(xPostScale, yPostScale);
+  m_postScaleXform.translate(0.0, m_captionHeight / yPostScale);
 }
 
 void ThumbnailBase::handleLoadResult(const ThumbnailLoadResult& result) {

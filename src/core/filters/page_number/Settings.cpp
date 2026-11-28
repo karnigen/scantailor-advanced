@@ -200,6 +200,24 @@ PageResult Settings::pageResult(const PageId& pageId) const {
   return it == m_pageResults.end() ? PageResult() : it->second;
 }
 
+QString Settings::displayNumberForPage(const PageId& pageId) const {
+  QMutexLocker locker(&m_mutex);
+  const auto it = m_pageResults.find(pageId);
+  if (it == m_pageResults.end()) {
+    return {};
+  }
+  if (it->second.confirmedNoNumber) {
+    return {};
+  }
+  if (!it->second.manualNumber.isEmpty()) {
+    return it->second.manualNumber;
+  }
+  if (it->second.processed && it->second.configurationRevision == m_configurationRevision) {
+    return it->second.recognizedNumber;
+  }
+  return {};
+}
+
 std::unordered_map<PageId, PageResult> Settings::pageResultsSnapshot() const {
   QMutexLocker locker(&m_mutex);
   return m_pageResults;

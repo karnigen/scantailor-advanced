@@ -17,14 +17,17 @@
 #include "core/AbstractFilterDataCollector.h"
 #include "core/ThumbnailCollector.h"
 #include "filters/output/CacheDrivenTask.h"
+#include "filters/page_number/Settings.h"
 
 namespace page_layout {
 CacheDrivenTask::CacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
                                  std::shared_ptr<Settings> settings,
-                                 const bool highlightMarginDeviation)
+                                 const bool highlightMarginDeviation,
+                                 std::shared_ptr<page_number::Settings> pageNumberSettings)
     : m_nextTask(std::move(nextTask)),
       m_settings(std::move(settings)),
-      m_highlightMarginDeviation(highlightMarginDeviation) {}
+      m_highlightMarginDeviation(highlightMarginDeviation),
+      m_pageNumberSettings(std::move(pageNumberSettings)) {}
 
 CacheDrivenTask::~CacheDrivenTask() = default;
 
@@ -69,7 +72,8 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
         thumbCol->thumbnailCache(), thumbCol->maxLogicalThumbSize(), pageInfo.imageId(), newParams, newXform,
         contentRectPhys,
         m_highlightMarginDeviation
-            && m_settings->deviationProvider().isDeviant(pageInfo.id(), deviationCoef, deviationThreshold))));
+            && m_settings->deviationProvider().isDeviant(pageInfo.id(), deviationCoef, deviationThreshold),
+        m_pageNumberSettings ? m_pageNumberSettings->displayNumberForPage(pageInfo.id()) : QString())));
   }
 }
 }  // namespace page_layout

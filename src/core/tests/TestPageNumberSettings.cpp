@@ -45,6 +45,28 @@ TEST_CASE("PageNumberSettingsTestSuite / keep manual and unnumbered confirmation
   CHECK(settings.pageResult(pageId).confirmedSectionStart);
 }
 
+TEST_CASE("PageNumberSettingsTestSuite / display manual or current OCR number on thumbnails") {
+  page_number::Settings settings;
+  const PageId pageId;
+
+  CHECK(settings.displayNumberForPage(pageId).isEmpty());
+  const std::uint64_t initialRevision = settings.configurationRevision();
+  settings.setOcrResult(pageId, "12", 86.0, QRectF(), QString(), initialRevision);
+  CHECK(settings.displayNumberForPage(pageId) == "12");
+
+  CHECK(settings.setManualNumber(pageId, "13"));
+  CHECK(settings.displayNumberForPage(pageId) == "13");
+  settings.setConfirmedNoNumber(pageId, true);
+  CHECK(settings.displayNumberForPage(pageId).isEmpty());
+
+  settings.setConfirmedNoNumber(pageId, false);
+  settings.setLanguage(QStringLiteral("ces"));
+  settings.setOcrResult(pageId, "12", 86.0, QRectF(), QString(), initialRevision);
+  CHECK(settings.displayNumberForPage(pageId).isEmpty());
+  settings.setOcrResult(pageId, "14", 91.0, QRectF(), QString(), settings.configurationRevision());
+  CHECK(settings.displayNumberForPage(pageId) == "14");
+}
+
 TEST_CASE("PageNumberSettingsTestSuite / apply region overrides only within confirmed sections") {
   const PageId first(ImageId(std::filesystem::path("first.tif")));
   const PageId sectionStart(ImageId(std::filesystem::path("section.tif")));
