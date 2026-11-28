@@ -19,8 +19,12 @@
 #include "filters/output/CacheDrivenTask.h"
 
 namespace page_layout {
-CacheDrivenTask::CacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask, std::shared_ptr<Settings> settings)
-    : m_nextTask(std::move(nextTask)), m_settings(std::move(settings)) {}
+CacheDrivenTask::CacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
+                                 std::shared_ptr<Settings> settings,
+                                 const bool highlightMarginDeviation)
+    : m_nextTask(std::move(nextTask)),
+      m_settings(std::move(settings)),
+      m_highlightMarginDeviation(highlightMarginDeviation) {}
 
 CacheDrivenTask::~CacheDrivenTask() = default;
 
@@ -63,7 +67,9 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
   if (auto* thumbCol = dynamic_cast<ThumbnailCollector*>(collector)) {
     thumbCol->processThumbnail(std::unique_ptr<QGraphicsItem>(new Thumbnail(
         thumbCol->thumbnailCache(), thumbCol->maxLogicalThumbSize(), pageInfo.imageId(), newParams, newXform,
-        contentRectPhys, m_settings->deviationProvider().isDeviant(pageInfo.id(), deviationCoef, deviationThreshold))));
+        contentRectPhys,
+        m_highlightMarginDeviation
+            && m_settings->deviationProvider().isDeviant(pageInfo.id(), deviationCoef, deviationThreshold))));
   }
 }
 }  // namespace page_layout

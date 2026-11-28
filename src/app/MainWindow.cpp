@@ -3878,7 +3878,8 @@ std::shared_ptr<CompositeCacheDrivenTask> MainWindow::createCompositeCacheDriven
     outputTask = m_stages->outputFilter()->createCacheDrivenTask(m_outFileNameGen);
   }
   if (lastFilterIdx >= m_stages->pageLayoutFilterIdx()) {
-    pageLayoutTask = m_stages->pageLayoutFilter()->createCacheDrivenTask(outputTask);
+    const bool highlightMarginDeviation = lastFilterIdx != m_stages->pageNumberFilterIdx();
+    pageLayoutTask = m_stages->pageLayoutFilter()->createCacheDrivenTask(outputTask, highlightMarginDeviation);
   }
   if (lastFilterIdx >= m_stages->selectContentFilterIdx()) {
     selectContentTask = m_stages->selectContentFilter()->createCacheDrivenTask(pageLayoutTask);

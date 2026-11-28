@@ -25,7 +25,9 @@ class CacheDrivenTask {
   DECLARE_NON_COPYABLE(CacheDrivenTask)
 
  public:
-  CacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask, std::shared_ptr<Settings> settings);
+  CacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
+                  std::shared_ptr<Settings> settings,
+                  bool highlightMarginDeviation = true);
 
   virtual ~CacheDrivenTask();
 
@@ -39,5 +41,6 @@ class CacheDrivenTask {
  private:
   std::shared_ptr<output::CacheDrivenTask> m_nextTask;
   std::shared_ptr<Settings> m_settings;
+  bool m_highlightMarginDeviation;
 };
 }  // namespace page_layout

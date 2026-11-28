@@ -81,7 +81,8 @@ class Filter : public AbstractFilter {
                                    bool batch,
                                    bool debug);
 
-  std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask);
+  std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
+                                                         bool highlightMarginDeviation = true);
 
   OptionsWidget* optionsWidget();
 
