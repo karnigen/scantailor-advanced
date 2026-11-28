@@ -17,12 +17,18 @@ ImageView::ImageView(const QImage& image,
                      const ImageTransformation& xform,
                      const QRectF& resultBounds,
                      const OptionsWidget& optionsWidget)
-    : ImageViewBase(image, downscaledImage, ImagePresentation(xform.transform(), xform.resultingPreCropArea())),
+    : ImageViewBase(image,
+                    downscaledImage,
+                    ImagePresentation(xform.transform(), xform.resultingPreCropArea(), xform.resultingRect())),
       m_optionsWidget(optionsWidget),
       m_virtualImageRect(xform.resultingRect()),
       m_regions(optionsWidget.regions()),
-      m_resultBounds(resultBounds) {
+      m_resultBounds(resultBounds),
+      m_dragHandler(*this),
+      m_zoomHandler(*this) {
   rootInteractionHandler().makeLastFollower(*this);
+  rootInteractionHandler().makeLastFollower(m_dragHandler);
+  rootInteractionHandler().makeLastFollower(m_zoomHandler);
 }
 
 void ImageView::regionsChanged() {

@@ -7,8 +7,10 @@
 
 #include <vector>
 
+#include "DragHandler.h"
 #include "ImageTransformation.h"
 #include "ImageViewBase.h"
+#include "ZoomHandler.h"
 
 namespace page_number {
 class OptionsWidget;
@@ -33,6 +35,8 @@ class ImageView : public ImageViewBase, private InteractionHandler {
   QRectF m_virtualImageRect;
   std::vector<QRectF> m_regions;
   QRectF m_resultBounds;
+  DragHandler m_dragHandler;
+  ZoomHandler m_zoomHandler;
 };
 
 }  // namespace page_number
