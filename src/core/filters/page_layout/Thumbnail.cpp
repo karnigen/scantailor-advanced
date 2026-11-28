@@ -21,12 +21,15 @@ Thumbnail::Thumbnail(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                      const ImageTransformation& xform,
                      const QPolygonF& physContentRect,
                      bool deviant,
-                     const QString& pageNumber)
+                     const QString& pageNumber,
+                     const bool pageNumberWarning)
     : ThumbnailBase(std::move(thumbnailCache), maxSize, imageId, xform, xform.resultingRect(), pageNumber),
       m_params(params),
       m_virtContentRect(xform.transform().map(physContentRect).boundingRect()),
       m_virtOuterRect(xform.resultingRect()),
-      m_deviant(deviant) {}
+      m_deviant(deviant),
+      m_pageNumber(pageNumber),
+      m_pageNumberWarning(pageNumberWarning) {}
 
 void Thumbnail::paintOverImage(QPainter& painter, const QTransform& imageToDisplay, const QTransform& thumbToDisplay) {
   // We work in display coordinates because we want to be
@@ -91,6 +94,25 @@ void Thumbnail::paintOverImage(QPainter& painter, const QTransform& imageToDispl
   }
   painter.setPen(pen);
   painter.drawRect(outerRect);
+
+  if (!m_pageNumber.isEmpty()) {
+    const double fontSize = std::max(7.0, std::min(outerRect.height() * 0.34, 30.0));
+    QFont font = painter.font();
+    font.setBold(true);
+    font.setPixelSize(qRound(fontSize));
+    painter.setFont(font);
+    const QFontMetricsF metrics(font);
+    const double badgeWidth = std::min(outerRect.width() * 0.86, metrics.horizontalAdvance(m_pageNumber) + fontSize);
+    const double badgeHeight = std::min(outerRect.height() * 0.48, fontSize * 1.55);
+    const QRectF badgeRect(outerRect.center().x() - badgeWidth / 2.0, outerRect.center().y() - badgeHeight / 2.0,
+                           badgeWidth, badgeHeight);
+
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(m_pageNumberWarning ? QColor(0xb7, 0x20, 0x20, 220) : QColor(0x20, 0x20, 0x20, 175));
+    painter.drawRoundedRect(badgeRect, badgeHeight * 0.15, badgeHeight * 0.15);
+    painter.setPen(Qt::white);
+    painter.drawText(badgeRect, Qt::AlignCenter, m_pageNumber);
+  }
 
   if (m_deviant) {
     painter.setWorldTransform(thumbToDisplay);

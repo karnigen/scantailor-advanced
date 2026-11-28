@@ -75,7 +75,7 @@ class Task::UiUpdater : public FilterResult {
         m_batchProcessing(batch) {}
 
   void updateUI(FilterUiInterface* ui) override {
-    ui->invalidateThumbnail(m_pageId);
+    ui->invalidateAllThumbnails();
     if (m_batchProcessing) {
       return;
     }

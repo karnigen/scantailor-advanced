@@ -67,6 +67,34 @@ TEST_CASE("PageNumberSettingsTestSuite / display manual or current OCR number on
   CHECK(settings.displayNumberForPage(pageId) == "14");
 }
 
+TEST_CASE("PageNumberSettingsTestSuite / flag sequence gaps and suppress an intentional section boundary") {
+  const std::vector<PageId> pages{
+      PageId(ImageId(std::filesystem::path("one.tif"))), PageId(ImageId(std::filesystem::path("two.tif"))),
+      PageId(ImageId(std::filesystem::path("four.tif"))), PageId(ImageId(std::filesystem::path("five.tif")))};
+  page_number::Settings settings;
+  std::uint64_t revision = settings.configurationRevision();
+  settings.setOcrResult(pages[0], "1", 90.0, QRectF(), QString(), revision);
+  settings.setOcrResult(pages[1], "2", 90.0, QRectF(), QString(), revision);
+  settings.setOcrResult(pages[2], "4", 90.0, QRectF(), QString(), revision);
+  settings.setOcrResult(pages[3], "5", 90.0, QRectF(), QString(), revision);
+
+  auto numbers = settings.thumbnailNumbers(pages);
+  CHECK_FALSE(numbers.at(pages[1]).warning);
+  CHECK(numbers.at(pages[2]).warning);
+  CHECK_FALSE(numbers.at(pages[3]).warning);
+
+  settings.setConfirmedSectionStart(pages[2], true);
+  revision = settings.configurationRevision();
+  settings.setOcrResult(pages[0], "1", 90.0, QRectF(), QString(), revision);
+  settings.setOcrResult(pages[1], "2", 90.0, QRectF(), QString(), revision);
+  settings.setOcrResult(pages[2], "4", 90.0, QRectF(), QString(), revision);
+  settings.setOcrResult(pages[3], "5", 90.0, QRectF(), QString(), revision);
+
+  numbers = settings.thumbnailNumbers(pages);
+  CHECK_FALSE(numbers.at(pages[2]).warning);
+  CHECK_FALSE(numbers.at(pages[3]).warning);
+}
+
 TEST_CASE("PageNumberSettingsTestSuite / apply region overrides only within confirmed sections") {
   const PageId first(ImageId(std::filesystem::path("first.tif")));
   const PageId sectionStart(ImageId(std::filesystem::path("section.tif")));

@@ -30,6 +30,11 @@ struct PageResult {
   QString errorMessage;
 };
 
+struct ThumbnailNumber {
+  QString text;
+  bool warning = false;
+};
+
 class Settings {
  public:
   Settings();
@@ -49,8 +54,10 @@ class Settings {
   std::unordered_map<PageId, std::vector<QRectF>> sectionRegionsSnapshot() const;
 
   std::uint64_t configurationRevision() const;
+  std::uint64_t thumbnailRevision() const;
   PageResult pageResult(const PageId& pageId) const;
   QString displayNumberForPage(const PageId& pageId) const;
+  std::unordered_map<PageId, ThumbnailNumber> thumbnailNumbers(const std::vector<PageId>& orderedPageIds) const;
   std::unordered_map<PageId, PageResult> pageResultsSnapshot() const;
 
   void setOcrResult(const PageId& pageId,
@@ -72,6 +79,7 @@ class Settings {
   std::vector<QRectF> m_regions;
   std::unordered_map<PageId, std::vector<QRectF>> m_sectionRegions;
   std::uint64_t m_configurationRevision;
+  std::uint64_t m_thumbnailRevision;
   std::unordered_map<PageId, PageResult> m_pageResults;
 };
 

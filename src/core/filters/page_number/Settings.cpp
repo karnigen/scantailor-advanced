@@ -13,6 +13,7 @@
 #include "AbstractRelinker.h"
 #include "PageSequence.h"
 #include "RelinkablePath.h"
+#include "SequenceAnalyzer.h"
 
 namespace page_number {
 namespace {
@@ -24,7 +25,11 @@ const std::vector<QRectF>& defaultRegions() {
 
 }  // namespace
 
-Settings::Settings() : m_language(QStringLiteral("eng")), m_regions(defaultRegions()), m_configurationRevision(1) {}
+Settings::Settings()
+    : m_language(QStringLiteral("eng")),
+      m_regions(defaultRegions()),
+      m_configurationRevision(1),
+      m_thumbnailRevision(1) {}
 
 void Settings::clear() {
   QMutexLocker locker(&m_mutex);
@@ -32,6 +37,7 @@ void Settings::clear() {
   m_regions = defaultRegions();
   m_sectionRegions.clear();
   m_configurationRevision = 1;
+  ++m_thumbnailRevision;
   m_pageResults.clear();
 }
 
@@ -58,6 +64,7 @@ void Settings::performRelinking(const AbstractRelinker& relinker) {
 
   m_pageResults.swap(newResults);
   m_sectionRegions.swap(newSectionRegions);
+  ++m_thumbnailRevision;
 }
 
 void Settings::removePagesMissingFrom(const PageSequence& pages) {
@@ -99,6 +106,7 @@ bool Settings::setLanguage(const QString& language) {
   if (m_language != normalized) {
     m_language = normalized;
     ++m_configurationRevision;
+    ++m_thumbnailRevision;
   }
   return true;
 }
@@ -117,6 +125,7 @@ bool Settings::setRegions(const std::vector<QRectF>& regions) {
   if (m_regions != regions) {
     m_regions = regions;
     ++m_configurationRevision;
+    ++m_thumbnailRevision;
   }
   return true;
 }
@@ -159,12 +168,14 @@ bool Settings::setRegionsForPage(const PageId& pageId, const PageSequence& pages
     if (m_regions != regions) {
       m_regions = regions;
       ++m_configurationRevision;
+      ++m_thumbnailRevision;
     }
   } else {
     auto sectionIt = m_sectionRegions.find(activeSection);
     if (sectionIt == m_sectionRegions.end() || sectionIt->second != regions) {
       m_sectionRegions[activeSection] = regions;
       ++m_configurationRevision;
+      ++m_thumbnailRevision;
     }
   }
   return true;
@@ -180,6 +191,7 @@ bool Settings::setSectionRegions(const PageId& sectionStartPageId, const std::ve
   if (sectionIt == m_sectionRegions.end() || sectionIt->second != regions) {
     m_sectionRegions[sectionStartPageId] = regions;
     ++m_configurationRevision;
+    ++m_thumbnailRevision;
   }
   return true;
 }
@@ -192,6 +204,11 @@ std::unordered_map<PageId, std::vector<QRectF>> Settings::sectionRegionsSnapshot
 std::uint64_t Settings::configurationRevision() const {
   QMutexLocker locker(&m_mutex);
   return m_configurationRevision;
+}
+
+std::uint64_t Settings::thumbnailRevision() const {
+  QMutexLocker locker(&m_mutex);
+  return m_thumbnailRevision;
 }
 
 PageResult Settings::pageResult(const PageId& pageId) const {
@@ -218,6 +235,52 @@ QString Settings::displayNumberForPage(const PageId& pageId) const {
   return {};
 }
 
+std::unordered_map<PageId, ThumbnailNumber> Settings::thumbnailNumbers(
+    const std::vector<PageId>& orderedPageIds) const {
+  std::unordered_map<PageId, PageResult> pageResults;
+  std::uint64_t configurationRevision = 0;
+  {
+    QMutexLocker locker(&m_mutex);
+    pageResults = m_pageResults;
+    configurationRevision = m_configurationRevision;
+  }
+
+  std::unordered_map<PageId, ThumbnailNumber> numbers;
+  std::vector<PageObservation> observations;
+  observations.reserve(orderedPageIds.size());
+  for (const PageId& pageId : orderedPageIds) {
+    const auto resultIt = pageResults.find(pageId);
+    const PageResult result = resultIt == pageResults.end() ? PageResult() : resultIt->second;
+    const bool currentResult = result.processed && result.configurationRevision == configurationRevision;
+
+    ThumbnailNumber thumbnail;
+    if (result.confirmedNoNumber) {
+      thumbnail.text = QStringLiteral("-");
+    } else if (!result.manualNumber.isEmpty()) {
+      thumbnail.text = result.manualNumber;
+    } else if (result.processed && !result.recognizedNumber.isEmpty()) {
+      thumbnail.text = result.recognizedNumber;
+      thumbnail.warning = !currentResult;
+    } else {
+      thumbnail.text = QStringLiteral("?");
+      thumbnail.warning = true;
+    }
+    numbers.emplace(pageId, std::move(thumbnail));
+
+    observations.push_back({currentResult ? result.recognizedNumber : QString(),
+                            currentResult ? result.confidence : -1.0, result.manualNumber, result.confirmedSectionStart,
+                            result.confirmedNoNumber, currentResult ? result.bounds.bottom() : 0.0});
+  }
+
+  for (const PageWarning& warning : SequenceAnalyzer::analyze(observations)) {
+    if (warning.pageIndex >= orderedPageIds.size() || warning.kind == WarningKind::BaselineOutlier) {
+      continue;
+    }
+    numbers[orderedPageIds[warning.pageIndex]].warning = true;
+  }
+  return numbers;
+}
+
 std::unordered_map<PageId, PageResult> Settings::pageResultsSnapshot() const {
   QMutexLocker locker(&m_mutex);
   return m_pageResults;
@@ -237,6 +300,7 @@ void Settings::setOcrResult(const PageId& pageId,
   result.errorMessage = errorMessage;
   result.processed = true;
   result.configurationRevision = configurationRevision;
+  ++m_thumbnailRevision;
 }
 
 bool Settings::setManualNumber(const PageId& pageId, const QString& number) {
@@ -247,9 +311,13 @@ bool Settings::setManualNumber(const PageId& pageId, const QString& number) {
 
   QMutexLocker locker(&m_mutex);
   PageResult& result = m_pageResults[pageId];
+  const bool changed = result.manualNumber != number || (!number.isEmpty() && result.confirmedNoNumber);
   result.manualNumber = number;
   if (!number.isEmpty()) {
     result.confirmedNoNumber = false;
+  }
+  if (changed) {
+    ++m_thumbnailRevision;
   }
   return true;
 }
@@ -260,15 +328,20 @@ void Settings::setConfirmedSectionStart(const PageId& pageId, const bool confirm
   if (result.confirmedSectionStart != confirmed) {
     result.confirmedSectionStart = confirmed;
     ++m_configurationRevision;
+    ++m_thumbnailRevision;
   }
 }
 
 void Settings::setConfirmedNoNumber(const PageId& pageId, const bool confirmed) {
   QMutexLocker locker(&m_mutex);
   PageResult& result = m_pageResults[pageId];
+  const bool changed = result.confirmedNoNumber != confirmed || (confirmed && !result.manualNumber.isEmpty());
   result.confirmedNoNumber = confirmed;
   if (confirmed) {
     result.manualNumber.clear();
+  }
+  if (changed) {
+    ++m_thumbnailRevision;
   }
 }
 
@@ -277,6 +350,7 @@ void Settings::invalidateRecognition(const PageId& pageId) {
   PageResult& result = m_pageResults[pageId];
   result.processed = false;
   result.configurationRevision = 0;
+  ++m_thumbnailRevision;
 }
 
 bool Settings::isValidRegion(const QRectF& region) {

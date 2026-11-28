@@ -41,7 +41,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
       m_resultMessage(new QLabel(this)),
       m_warningMessage(new QLabel(this)),
       m_manualNumber(new QLineEdit(this)),
-      m_sectionStart(new QCheckBox(tr("Confirmed start of a numbering section"), this)),
+      m_sectionStart(new QCheckBox(tr("Intentional numbering change (start a new section)"), this)),
       m_confirmNoNumber(new QCheckBox(tr("This page intentionally has no number"), this)),
       m_retryButton(new QPushButton(tr("Recognize this page again"), this)) {
   auto* layout = new QVBoxLayout(this);
@@ -91,6 +91,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
   m_manualNumber->setValidator(new QIntValidator(0, 999999, m_manualNumber));
   form->addRow(tr("Confirmed page number"), m_manualNumber);
   layout->addWidget(m_confirmNoNumber);
+  m_sectionStart->setToolTip(
+      tr("Treat this page as the beginning of a new numbering section. This suppresses a sequence warning here and "
+         "checks following page numbers from this number."));
   layout->addWidget(m_sectionStart);
   m_warningMessage->setWordWrap(true);
   layout->addWidget(m_warningMessage);
@@ -117,7 +120,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
         m_confirmNoNumber->setChecked(false);
       }
       updateSummary();
-      emit invalidateThumbnail(m_pageId);
+      emit invalidateAllThumbnails();
     }
   });
   connect(m_sectionStart, &QCheckBox::toggled, this, [this](const bool confirmed) {
@@ -126,7 +129,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
     emit regionsChanged();
     updateResultMessage();
     updateSummary();
-    emit invalidateThumbnail(m_pageId);
+    emit invalidateAllThumbnails();
   });
   connect(m_confirmNoNumber, &QCheckBox::toggled, this, [this](const bool confirmed) {
     m_settings->setConfirmedNoNumber(m_pageId, confirmed);
@@ -135,7 +138,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
       m_manualNumber->clear();
     }
     updateSummary();
-    emit invalidateThumbnail(m_pageId);
+    emit invalidateAllThumbnails();
   });
   connect(m_retryButton, &QPushButton::clicked, this, [this] { retryRecognition(); });
 

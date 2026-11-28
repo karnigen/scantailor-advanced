@@ -3881,8 +3881,16 @@ std::shared_ptr<CompositeCacheDrivenTask> MainWindow::createCompositeCacheDriven
     const bool pageNumberCheckStage = lastFilterIdx == m_stages->pageNumberFilterIdx();
     const std::shared_ptr<page_number::Settings> pageNumberSettings
         = pageNumberCheckStage ? m_stages->pageNumberFilter()->settings() : nullptr;
-    pageLayoutTask
-        = m_stages->pageLayoutFilter()->createCacheDrivenTask(outputTask, !pageNumberCheckStage, pageNumberSettings);
+    std::vector<PageId> orderedPageIds;
+    if (pageNumberCheckStage) {
+      const PageSequence pageSequence = m_pages->toPageSequence(PAGE_VIEW);
+      orderedPageIds.reserve(static_cast<std::size_t>(pageSequence.numPages()));
+      for (const PageInfo& pageInfo : pageSequence) {
+        orderedPageIds.push_back(pageInfo.id());
+      }
+    }
+    pageLayoutTask = m_stages->pageLayoutFilter()->createCacheDrivenTask(outputTask, !pageNumberCheckStage,
+                                                                         pageNumberSettings, std::move(orderedPageIds));
   }
   if (lastFilterIdx >= m_stages->selectContentFilterIdx()) {
     selectContentTask = m_stages->selectContentFilter()->createCacheDrivenTask(pageLayoutTask);

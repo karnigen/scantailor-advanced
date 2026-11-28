@@ -88,7 +88,8 @@ class Filter : public AbstractFilter {
   std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
                                                          bool highlightMarginDeviation = true,
                                                          std::shared_ptr<page_number::Settings> pageNumberSettings
-                                                         = nullptr);
+                                                         = nullptr,
+                                                         std::vector<PageId> orderedPageIds = {});
 
   OptionsWidget* optionsWidget();
 

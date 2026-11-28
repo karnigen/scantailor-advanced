@@ -23,13 +23,30 @@ namespace page_layout {
 CacheDrivenTask::CacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
                                  std::shared_ptr<Settings> settings,
                                  const bool highlightMarginDeviation,
-                                 std::shared_ptr<page_number::Settings> pageNumberSettings)
+                                 std::shared_ptr<page_number::Settings> pageNumberSettings,
+                                 std::vector<PageId> orderedPageIds)
     : m_nextTask(std::move(nextTask)),
       m_settings(std::move(settings)),
       m_highlightMarginDeviation(highlightMarginDeviation),
-      m_pageNumberSettings(std::move(pageNumberSettings)) {}
+      m_pageNumberSettings(std::move(pageNumberSettings)),
+      m_orderedPageIds(std::move(orderedPageIds)) {}
 
 CacheDrivenTask::~CacheDrivenTask() = default;
+
+page_number::ThumbnailNumber CacheDrivenTask::thumbnailNumber(const PageId& pageId) const {
+  if (!m_pageNumberSettings) {
+    return {};
+  }
+
+  std::lock_guard<std::mutex> locker(m_thumbnailNumbersMutex);
+  const std::uint64_t revision = m_pageNumberSettings->thumbnailRevision();
+  if (revision != m_thumbnailNumbersRevision) {
+    m_thumbnailNumbers = m_pageNumberSettings->thumbnailNumbers(m_orderedPageIds);
+    m_thumbnailNumbersRevision = revision;
+  }
+  const auto it = m_thumbnailNumbers.find(pageId);
+  return it == m_thumbnailNumbers.end() ? page_number::ThumbnailNumber() : it->second;
+}
 
 void CacheDrivenTask::process(const PageInfo& pageInfo,
                               AbstractFilterDataCollector* collector,
@@ -68,12 +85,13 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
   const double deviationThreshold = settings.getMarginsDeviationThreshold();
 
   if (auto* thumbCol = dynamic_cast<ThumbnailCollector*>(collector)) {
+    const page_number::ThumbnailNumber pageNumber = thumbnailNumber(pageInfo.id());
     thumbCol->processThumbnail(std::unique_ptr<QGraphicsItem>(new Thumbnail(
         thumbCol->thumbnailCache(), thumbCol->maxLogicalThumbSize(), pageInfo.imageId(), newParams, newXform,
         contentRectPhys,
         m_highlightMarginDeviation
             && m_settings->deviationProvider().isDeviant(pageInfo.id(), deviationCoef, deviationThreshold),
-        m_pageNumberSettings ? m_pageNumberSettings->displayNumberForPage(pageInfo.id()) : QString())));
+        pageNumber.text, pageNumber.warning)));
   }
 }
 }  // namespace page_layout
