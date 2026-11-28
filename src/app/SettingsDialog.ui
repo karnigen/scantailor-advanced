@@ -358,14 +358,14 @@ Higher limits can exhaust memory.</string>
          <layout class="QHBoxLayout" name="horizontalLayout_2">
           <item>
            <layout class="QGridLayout" name="gridLayout">
-            <item row="0" column="0">
+            <item row="0" column="1">
              <widget class="QLabel" name="tiffCompressionBWLabel">
               <property name="text">
                <string>B&amp;W Compression (recommended: CCITT G4):</string>
               </property>
              </widget>
             </item>
-            <item row="0" column="1">
+            <item row="0" column="2">
              <widget class="QComboBox" name="tiffCompressionBWBox">
              </widget>
             </item>
@@ -470,110 +470,65 @@ Higher limits can exhaust memory.</string>
           <item>
            <widget class="QCheckBox" name="highlightDeviationCB">
             <property name="text">
-             <string>Highlight the thumbnails of pages with high deviation</string>
+             <string>Highlight statistical outliers in thumbnails</string>
             </property>
             <property name="toolTip">
-             <string>Highlight pages whose size differs significantly from others.</string>
+             <string>Highlights thumbnails when the current filter's measurement is unusually far from the document mean. The measurement depends on the filter: deskew angle, selected-content diagonal size, or combined margins. This is not a quality score or OCR confidence. At least three page values are required.</string>
             </property>
            </widget>
           </item>
           <item>
            <widget class="QGroupBox" name="deviationParams">
             <property name="title">
-             <string>Params</string>
+             <string>Outlier detection settings</string>
             </property>
             <layout class="QHBoxLayout" name="horizontalLayout_3">
              <item>
               <layout class="QGridLayout" name="gridLayout_2">
-               <item row="0" column="0">
-                <widget class="QLabel" name="deskewDeviationLabel">
-                 <property name="text">
-                  <string>Deskew:</string>
-                 </property>
-                </widget>
-               </item>
-               <item row="1" column="0">
-                <widget class="QLabel" name="selectContentDeviationLabel">
-                 <property name="text">
-                  <string>Select content:</string>
-                 </property>
-                </widget>
-               </item>
-               <item row="1" column="1">
-                <widget class="QDoubleSpinBox" name="selectContentDeviationCoefSB">
-                 <property name="toolTip">
-                  <string>Higher values reduce sensitivity to small deviations.</string>
-                 </property>
-                 <property name="minimum">
-                  <double>0.100000000000000</double>
-                 </property>
-                 <property name="maximum">
-                  <double>9.990000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>0.050000000000000</double>
-                 </property>
-                </widget>
-               </item>
-               <item row="2" column="0">
-                <widget class="QLabel" name="marginsDeviationLabel">
-                 <property name="text">
-                  <string>Margins:</string>
-                 </property>
-                </widget>
-               </item>
                <item row="0" column="1">
-                <widget class="QDoubleSpinBox" name="deskewDeviationCoefSB">
+                <widget class="QLabel" name="deviationCoefHeaderLabel">
                  <property name="toolTip">
-                  <string>Higher values reduce sensitivity to small deviations.</string>
+                  <string>Multiplier applied to the sample standard deviation across pages. Higher values make highlighting less sensitive.</string>
                  </property>
-                 <property name="minimum">
-                  <double>0.100000000000000</double>
-                 </property>
-                 <property name="maximum">
-                  <double>9.990000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>0.050000000000000</double>
+                 <property name="text">
+                  <string>Std. dev. factor</string>
                  </property>
                 </widget>
                </item>
                <item row="0" column="2">
-                <widget class="QDoubleSpinBox" name="deskewDeviationThresholdSB">
+                <widget class="QLabel" name="deviationThresholdHeaderLabel">
                  <property name="toolTip">
-                  <string>The minimum deviation to be highlighted.</string>
+                  <string>Minimum difference from the document mean, as a percentage of that mean.</string>
                  </property>
-                 <property name="decimals">
-                  <number>1</number>
-                 </property>
-                 <property name="maximum">
-                  <double>999.000000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>1.000000000000000</double>
+                 <property name="text">
+                  <string>Mean threshold (%)</string>
                  </property>
                 </widget>
                </item>
-               <item row="1" column="2">
-                <widget class="QDoubleSpinBox" name="selectContentDeviationThresholdSB">
+               <item row="1" column="0">
+                <widget class="QLabel" name="deskewDeviationLabel">
+                 <property name="text">
+                  <string>Deskew:</string>
+                 </property>
                  <property name="toolTip">
-                  <string>The minimum deviation to be highlighted.</string>
+                  <string>Compares each page's deskew angle with the document's mean angle; it does not measure distance from zero.</string>
                  </property>
-                 <property name="decimals">
-                  <number>1</number>
+                </widget>
+               </item>
+               <item row="2" column="0">
+                <widget class="QLabel" name="selectContentDeviationLabel">
+                 <property name="text">
+                  <string>Select content:</string>
                  </property>
-                 <property name="maximum">
-                  <double>999.000000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>1.000000000000000</double>
+                 <property name="toolTip">
+                  <string>Compares the diagonal size of each selected content area, in millimetres, with the document mean. It does not assess whether the selection is correct.</string>
                  </property>
                 </widget>
                </item>
                <item row="2" column="1">
-                <widget class="QDoubleSpinBox" name="marginsDeviationCoefSB">
+                <widget class="QDoubleSpinBox" name="selectContentDeviationCoefSB">
                  <property name="toolTip">
-                  <string>Higher values reduce sensitivity to small deviations.</string>
+                  <string>Multiplier applied to the sample standard deviation across pages. Higher values make highlighting less sensitive.</string>
                  </property>
                  <property name="minimum">
                   <double>0.100000000000000</double>
@@ -586,10 +541,93 @@ Higher limits can exhaust memory.</string>
                  </property>
                 </widget>
                </item>
+               <item row="3" column="0">
+                <widget class="QLabel" name="marginsDeviationLabel">
+                 <property name="text">
+                  <string>Margins:</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Compares the combined horizontal and vertical hard margins with the document mean; it does not assess each side independently.</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="1">
+                <widget class="QDoubleSpinBox" name="deskewDeviationCoefSB">
+                 <property name="toolTip">
+                  <string>Multiplier applied to the sample standard deviation across pages. Higher values make highlighting less sensitive.</string>
+                 </property>
+                 <property name="minimum">
+                  <double>0.100000000000000</double>
+                 </property>
+                 <property name="maximum">
+                  <double>9.990000000000000</double>
+                 </property>
+                 <property name="singleStep">
+                  <double>0.050000000000000</double>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="2">
+                <widget class="QDoubleSpinBox" name="deskewDeviationThresholdSB">
+                 <property name="toolTip">
+                  <string>Minimum difference from the document mean, as a percentage of that mean. A page is highlighted only when its difference exceeds this and the standard-deviation cutoff.</string>
+                 </property>
+                 <property name="suffix">
+                  <string>%</string>
+                 </property>
+                 <property name="decimals">
+                  <number>1</number>
+                 </property>
+                 <property name="maximum">
+                  <double>999.000000000000000</double>
+                 </property>
+                 <property name="singleStep">
+                  <double>1.000000000000000</double>
+                 </property>
+                </widget>
+               </item>
                <item row="2" column="2">
+                <widget class="QDoubleSpinBox" name="selectContentDeviationThresholdSB">
+                 <property name="toolTip">
+                  <string>Minimum difference from the document mean, as a percentage of that mean. A page is highlighted only when its difference exceeds this and the standard-deviation cutoff.</string>
+                 </property>
+                 <property name="suffix">
+                  <string>%</string>
+                 </property>
+                 <property name="decimals">
+                  <number>1</number>
+                 </property>
+                 <property name="maximum">
+                  <double>999.000000000000000</double>
+                 </property>
+                 <property name="singleStep">
+                  <double>1.000000000000000</double>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="1">
+                <widget class="QDoubleSpinBox" name="marginsDeviationCoefSB">
+                 <property name="toolTip">
+                  <string>Multiplier applied to the sample standard deviation across pages. Higher values make highlighting less sensitive.</string>
+                 </property>
+                 <property name="minimum">
+                  <double>0.100000000000000</double>
+                 </property>
+                 <property name="maximum">
+                  <double>9.990000000000000</double>
+                 </property>
+                 <property name="singleStep">
+                  <double>0.050000000000000</double>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="2">
                 <widget class="QDoubleSpinBox" name="marginsDeviationThresholdSB">
                  <property name="toolTip">
-                  <string>The minimum deviation to be highlighted.</string>
+                  <string>Minimum difference from the document mean, as a percentage of that mean. A page is highlighted only when its difference exceeds this and the standard-deviation cutoff.</string>
+                 </property>
+                 <property name="suffix">
+                  <string>%</string>
                  </property>
                  <property name="decimals">
                   <number>1</number>

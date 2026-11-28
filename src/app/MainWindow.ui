@@ -869,7 +869,7 @@ QToolButton:pressed {
           </size>
          </property>
          <property name="toolTip">
-          <string>Highlight deviation.</string>
+          <string>Toggle highlighting of statistical outlier pages for the current filter. This does not indicate OCR confidence or page-number quality.</string>
          </property>
          <property name="styleSheet">
           <string notr="true">QToolButton:!hover {

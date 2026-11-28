@@ -84,6 +84,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
   form->addRow(tr("Height"), m_heightSpin);
 
   m_resultMessage->setWordWrap(true);
+  m_resultMessage->setToolTip(
+      tr("Confidence is Tesseract's OCR score from 0 to 100, not a calibrated probability. Low-confidence results are "
+         "reported as text warnings; the toolbar's asterisk is a separate statistical-outlier highlight."));
   layout->addWidget(m_resultMessage);
   m_manualNumber->setValidator(new QIntValidator(0, 999999, m_manualNumber));
   form->addRow(tr("Confirmed page number"), m_manualNumber);
