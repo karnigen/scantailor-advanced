@@ -8,6 +8,7 @@
 #include <QtMath>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include "Filter.h"
@@ -16,6 +17,7 @@
 #include "ImageView.h"
 #include "OcrEngine.h"
 #include "OptionsWidget.h"
+#include "RegionCoordinates.h"
 #include "Settings.h"
 #include "TaskStatus.h"
 #include "filters/output/Task.h"
@@ -46,11 +48,11 @@ QImage transformForOcr(const FilterData& data) {
   return transformed;
 }
 
-QRect regionInPixels(const QRectF& normalized, const QSize& imageSize) {
-  const int left = qFloor(normalized.x() * imageSize.width());
-  const int top = qFloor(normalized.y() * imageSize.height());
-  const int right = qCeil(normalized.right() * imageSize.width());
-  const int bottom = qCeil(normalized.bottom() * imageSize.height());
+QRect regionInPixels(const QRectF& region, const QSize& imageSize) {
+  const int left = qFloor(region.x());
+  const int top = qFloor(region.y());
+  const int right = qCeil(region.right());
+  const int bottom = qCeil(region.bottom());
   return QRect(QPoint(left, top), QPoint(right - 1, bottom - 1))
       .intersected(QRect(0, 0, imageSize.width(), imageSize.height()));
 }
@@ -81,6 +83,7 @@ class Task::UiUpdater : public FilterResult {
     }
 
     OptionsWidget* const optionsWidget = m_filter->optionsWidget();
+    optionsWidget->setCurrentImageTransform(m_image.size(), m_xform.transform(), m_xform.resultingRect());
     optionsWidget->postUpdateUI();
     ui->setOptionsWidget(optionsWidget, ui->KEEP_OWNERSHIP);
 
@@ -106,62 +109,77 @@ Task::Task(std::shared_ptr<Filter> filter,
            std::shared_ptr<Settings> settings,
            const PageId& pageId,
            const bool batch,
-           std::vector<QRectF> regions)
+           QRectF region)
     : m_filter(std::move(filter)),
       m_nextTask(std::move(nextTask)),
       m_settings(std::move(settings)),
       m_pageId(pageId),
       m_batchProcessing(batch),
-      m_regions(std::move(regions)) {}
+      m_region(std::move(region)) {}
 
 Task::~Task() = default;
 
 FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, const QPolygonF& contentRectPhys) {
   status.throwIfCancelled();
+  QString pendingRegionError;
+  if (const std::optional<QRectF> pendingRegion = m_settings->pendingFilteredRegionForPage(m_pageId)) {
+    const std::optional<QRectF> originalRegion = filteredToOriginalRegion(
+        *pendingRegion, data.origImage().size(), data.xform().transform(), data.xform().resultingRect());
+    if (!originalRegion) {
+      pendingRegionError = QStringLiteral("The copied page number region could not be mapped to this page.");
+    } else if (m_settings->resolvePendingFilteredRegionForPage(m_pageId, *pendingRegion, *originalRegion)) {
+      m_region = *originalRegion;
+    } else {
+      pendingRegionError = QStringLiteral("The copied page number region changed while the page was processing.");
+    }
+  }
+
   const std::uint64_t revision = m_settings->configurationRevision();
+  const std::uint64_t regionRevision = m_settings->regionRevision(m_pageId);
   PageResult pageResult = m_settings->pageResult(m_pageId);
 
-  if (!pageResult.processed || pageResult.configurationRevision != revision) {
+  if (!pageResult.processed || pageResult.configurationRevision != revision
+      || pageResult.regionRevision != regionRevision) {
     const QString language = m_settings->language();
     const QImage ocrImage = transformForOcr(data);
-    std::vector<OcrCandidate> bestCandidates;
     QRectF bestBounds;
-    QString errorMessage;
+    QString recognized;
+    QString errorMessage = pendingRegionError;
     double bestConfidence = -1.0;
 
-    if (m_regions.empty()) {
+    if (errorMessage.isEmpty() && !Settings::isValidRegion(m_region)) {
       errorMessage = QStringLiteral("No search region is configured.");
-    } else {
-      for (const QRectF& region : m_regions) {
+    } else if (errorMessage.isEmpty()) {
+      const QSize sourceSize = data.origImage().size();
+      const QRectF sourceRegion(m_region.x() * sourceSize.width(), m_region.y() * sourceSize.height(),
+                                m_region.width() * sourceSize.width(), m_region.height() * sourceSize.height());
+      const QRectF transformedRegion
+          = data.xform().transform().mapRect(sourceRegion).translated(-data.xform().resultingRect().topLeft());
+      const QRect cropRect = regionInPixels(transformedRegion, ocrImage.size());
+      if (cropRect.isEmpty()) {
+        errorMessage = QStringLiteral("The page number region is outside the visible page area.");
+      } else {
         status.throwIfCancelled();
-        const QRect cropRect = regionInPixels(region, ocrImage.size());
-        if (cropRect.isEmpty()) {
-          continue;
-        }
-
         std::vector<OcrCandidate> candidates;
-        if (!OcrEngine::recognize(ocrImage.copy(cropRect), language, &candidates, &errorMessage,
-                                  [&status] { status.throwIfCancelled(); })) {
-          break;
-        }
-
-        for (const OcrCandidate& candidate : candidates) {
-          if (candidate.confidence <= bestConfidence) {
-            continue;
+        if (OcrEngine::recognize(ocrImage.copy(cropRect), language, &candidates, &errorMessage,
+                                 [&status] { status.throwIfCancelled(); })) {
+          for (const OcrCandidate& candidate : candidates) {
+            if (candidate.confidence <= bestConfidence) {
+              continue;
+            }
+            bestConfidence = candidate.confidence;
+            recognized = candidate.number;
+            const QRect absoluteBounds = candidate.bounds.translated(cropRect.topLeft());
+            bestBounds = QRectF(static_cast<double>(absoluteBounds.x()) / ocrImage.width(),
+                                static_cast<double>(absoluteBounds.y()) / ocrImage.height(),
+                                static_cast<double>(absoluteBounds.width()) / ocrImage.width(),
+                                static_cast<double>(absoluteBounds.height()) / ocrImage.height());
           }
-          bestConfidence = candidate.confidence;
-          const QRect absoluteBounds = candidate.bounds.translated(cropRect.topLeft());
-          bestBounds = QRectF(static_cast<double>(absoluteBounds.x()) / ocrImage.width(),
-                              static_cast<double>(absoluteBounds.y()) / ocrImage.height(),
-                              static_cast<double>(absoluteBounds.width()) / ocrImage.width(),
-                              static_cast<double>(absoluteBounds.height()) / ocrImage.height());
-          bestCandidates = {candidate};
         }
       }
     }
 
-    const QString recognized = bestCandidates.empty() ? QString() : bestCandidates.front().number;
-    m_settings->setOcrResult(m_pageId, recognized, bestConfidence, bestBounds, errorMessage, revision);
+    m_settings->setOcrResult(m_pageId, recognized, bestConfidence, bestBounds, errorMessage, revision, regionRevision);
     pageResult = m_settings->pageResult(m_pageId);
   }
 

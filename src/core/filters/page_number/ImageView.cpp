@@ -4,8 +4,12 @@
 #include "ImageView.h"
 
 #include <QColor>
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPen>
+
+#include <algorithm>
 
 #include "ImagePresentation.h"
 #include "OptionsWidget.h"
@@ -16,39 +20,36 @@ ImageView::ImageView(const QImage& image,
                      const QImage& downscaledImage,
                      const ImageTransformation& xform,
                      const QRectF& resultBounds,
-                     const OptionsWidget& optionsWidget)
+                     OptionsWidget& optionsWidget)
     : ImageViewBase(image,
                     downscaledImage,
                     ImagePresentation(xform.transform(), xform.resultingPreCropArea(), xform.resultingRect())),
       m_optionsWidget(optionsWidget),
       m_virtualImageRect(xform.resultingRect()),
-      m_regions(optionsWidget.regions()),
+      m_originalImageSize(image.size()),
+      m_region(optionsWidget.region()),
       m_resultBounds(resultBounds),
       m_dragHandler(*this),
       m_zoomHandler(*this) {
+  setFocusPolicy(Qt::StrongFocus);
   rootInteractionHandler().makeLastFollower(*this);
   rootInteractionHandler().makeLastFollower(m_dragHandler);
   rootInteractionHandler().makeLastFollower(m_zoomHandler);
 }
 
 void ImageView::regionsChanged() {
-  m_regions = m_optionsWidget.regions();
+  m_region = m_optionsWidget.region();
   update();
 }
 
 void ImageView::onPaint(QPainter& painter, const InteractionState&) {
   painter.save();
-  QPen regionPen(QColor(0x00, 0x9d, 0x9f), 2.0, Qt::DashLine);
+  const QRectF virtualRegion = regionInVirtualCoordinates();
+  QPen regionPen(QColor(0x00, 0x9d, 0x9f), 2.0);
   regionPen.setCosmetic(true);
   painter.setPen(regionPen);
   painter.setBrush(Qt::NoBrush);
-  for (const QRectF& region : m_regions) {
-    const QRectF virtualRect(m_virtualImageRect.x() + region.x() * m_virtualImageRect.width(),
-                             m_virtualImageRect.y() + region.y() * m_virtualImageRect.height(),
-                             region.width() * m_virtualImageRect.width(),
-                             region.height() * m_virtualImageRect.height());
-    painter.drawRect(virtualRect);
-  }
+  painter.drawRect(virtualRegion);
 
   if (!m_resultBounds.isNull()) {
     QPen resultPen(QColor(0xd0, 0x32, 0x32), 2.0);
@@ -61,7 +62,152 @@ void ImageView::onPaint(QPainter& painter, const InteractionState&) {
                              m_resultBounds.height() * m_virtualImageRect.height());
     painter.drawRect(virtualRect);
   }
+
+  painter.resetTransform();
+  painter.setPen(regionPen);
+  painter.setBrush(QColor(0x00, 0x9d, 0x9f));
+  const QRectF widgetRegion = virtualToWidget().mapRect(virtualRegion);
+  constexpr double handleRadius = 4.0;
+  const QPointF corners[]
+      = {widgetRegion.topLeft(), widgetRegion.topRight(), widgetRegion.bottomLeft(), widgetRegion.bottomRight()};
+  for (const QPointF& corner : corners) {
+    painter.drawRect(
+        QRectF(corner.x() - handleRadius, corner.y() - handleRadius, handleRadius * 2.0, handleRadius * 2.0));
+  }
   painter.restore();
+}
+
+QPointF ImageView::normalizedOriginalPoint(const QPointF& widgetPoint) const {
+  const QPointF virtualPoint = widgetToVirtual().map(widgetPoint);
+  const QPointF originalPoint = virtualToImage().map(virtualPoint);
+  return QPointF(m_originalImageSize.width() > 0 ? originalPoint.x() / m_originalImageSize.width() : 0.0,
+                 m_originalImageSize.height() > 0 ? originalPoint.y() / m_originalImageSize.height() : 0.0);
+}
+
+QRectF ImageView::regionInVirtualCoordinates() const {
+  return imageToVirtual().mapRect(
+      QRectF(m_region.x() * m_originalImageSize.width(), m_region.y() * m_originalImageSize.height(),
+             m_region.width() * m_originalImageSize.width(), m_region.height() * m_originalImageSize.height()));
+}
+
+void ImageView::updateDraggedRegion(const QPointF& widgetPoint) {
+  const QPointF currentPoint = normalizedOriginalPoint(widgetPoint);
+  const QPointF delta = currentPoint - m_dragStartPoint;
+  QRectF region = m_dragStartRegion;
+  constexpr double minimumExtent = 0.001;
+
+  if (m_dragEdges == 0) {
+    region.translate(delta);
+    region.moveLeft(std::clamp(region.left(), 0.0, 1.0 - region.width()));
+    region.moveTop(std::clamp(region.top(), 0.0, 1.0 - region.height()));
+  } else {
+    if (m_dragEdges & LEFT) {
+      region.setLeft(std::clamp(m_dragStartRegion.left() + delta.x(), 0.0, m_dragStartRegion.right() - minimumExtent));
+    } else if (m_dragEdges & RIGHT) {
+      region.setRight(std::clamp(m_dragStartRegion.right() + delta.x(), m_dragStartRegion.left() + minimumExtent, 1.0));
+    }
+    if (m_dragEdges & TOP) {
+      region.setTop(std::clamp(m_dragStartRegion.top() + delta.y(), 0.0, m_dragStartRegion.bottom() - minimumExtent));
+    } else if (m_dragEdges & BOTTOM) {
+      region.setBottom(
+          std::clamp(m_dragStartRegion.bottom() + delta.y(), m_dragStartRegion.top() + minimumExtent, 1.0));
+    }
+  }
+
+  m_region = region;
+  update();
+}
+
+void ImageView::keyPressEvent(QKeyEvent* event) {
+  double step = event->modifiers().testFlag(Qt::ControlModifier) ? 0.001 : 0.005;
+  QPointF delta;
+  switch (event->key()) {
+    case Qt::Key_Left:
+      delta.setX(-step);
+      break;
+    case Qt::Key_Right:
+      delta.setX(step);
+      break;
+    case Qt::Key_Up:
+      delta.setY(-step);
+      break;
+    case Qt::Key_Down:
+      delta.setY(step);
+      break;
+    default:
+      ImageViewBase::keyPressEvent(event);
+      return;
+  }
+
+  if (event->modifiers().testFlag(Qt::ShiftModifier)) {
+    if (delta.x() < 0.0) {
+      m_region.setWidth(std::max(0.001, m_region.width() + delta.x()));
+    } else if (delta.x() > 0.0) {
+      m_region.setWidth(std::min(1.0 - m_region.x(), m_region.width() + delta.x()));
+    }
+    if (delta.y() < 0.0) {
+      m_region.setHeight(std::max(0.001, m_region.height() + delta.y()));
+    } else if (delta.y() > 0.0) {
+      m_region.setHeight(std::min(1.0 - m_region.y(), m_region.height() + delta.y()));
+    }
+  } else {
+    m_region.translate(delta);
+    m_region.moveLeft(std::clamp(m_region.left(), 0.0, 1.0 - m_region.width()));
+    m_region.moveTop(std::clamp(m_region.top(), 0.0, 1.0 - m_region.height()));
+  }
+
+  m_optionsWidget.setRegionFromView(m_region);
+  event->accept();
+}
+
+void ImageView::mousePressEvent(QMouseEvent* event) {
+  if (event->button() == Qt::LeftButton) {
+    const QPointF widgetPoint = event->position();
+    const QRectF widgetRegion = virtualToWidget().mapRect(regionInVirtualCoordinates());
+    constexpr double edgeHitRadius = 8.0;
+    m_dragEdges = 0;
+    if (widgetRegion.adjusted(-edgeHitRadius, -edgeHitRadius, edgeHitRadius, edgeHitRadius).contains(widgetPoint)) {
+      if (std::abs(widgetPoint.x() - widgetRegion.left()) <= edgeHitRadius) {
+        m_dragEdges |= LEFT;
+      } else if (std::abs(widgetPoint.x() - widgetRegion.right()) <= edgeHitRadius) {
+        m_dragEdges |= RIGHT;
+      }
+      if (std::abs(widgetPoint.y() - widgetRegion.top()) <= edgeHitRadius) {
+        m_dragEdges |= TOP;
+      } else if (std::abs(widgetPoint.y() - widgetRegion.bottom()) <= edgeHitRadius) {
+        m_dragEdges |= BOTTOM;
+      }
+    }
+    if (widgetRegion.contains(widgetPoint) || m_dragEdges != 0) {
+      m_regionDragging = true;
+      m_dragStartPoint = normalizedOriginalPoint(widgetPoint);
+      m_dragStartRegion = m_region;
+      setFocus(Qt::MouseFocusReason);
+      event->accept();
+      return;
+    }
+  }
+  ImageViewBase::mousePressEvent(event);
+}
+
+void ImageView::mouseMoveEvent(QMouseEvent* event) {
+  if (m_regionDragging) {
+    updateDraggedRegion(event->position());
+    event->accept();
+    return;
+  }
+  ImageViewBase::mouseMoveEvent(event);
+}
+
+void ImageView::mouseReleaseEvent(QMouseEvent* event) {
+  if (m_regionDragging && event->button() == Qt::LeftButton) {
+    updateDraggedRegion(event->position());
+    m_regionDragging = false;
+    m_optionsWidget.setRegionFromView(m_region);
+    event->accept();
+    return;
+  }
+  ImageViewBase::mouseReleaseEvent(event);
 }
 
 }  // namespace page_number

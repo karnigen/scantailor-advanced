@@ -11,38 +11,43 @@
 #include <QIntValidator>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <optional>
 
+#include "ApplyDialog.h"
 #include "OcrEngine.h"
 #include "PageSequence.h"
 #include "ProjectPages.h"
+#include "RegionCoordinates.h"
 #include "SequenceAnalyzer.h"
 #include "Settings.h"
 
 namespace page_number {
 
-OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr<ProjectPages> pages)
+OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
+                             std::shared_ptr<ProjectPages> pages,
+                             const PageSelectionAccessor& pageSelectionAccessor)
     : m_settings(std::move(settings)),
       m_pages(std::move(pages)),
+      m_pageSelectionAccessor(pageSelectionAccessor),
       m_languageCombo(new QComboBox(this)),
-      m_regionList(new QListWidget(this)),
       m_xSpin(new QDoubleSpinBox(this)),
       m_ySpin(new QDoubleSpinBox(this)),
       m_widthSpin(new QDoubleSpinBox(this)),
       m_heightSpin(new QDoubleSpinBox(this)),
-      m_addRegionButton(new QPushButton(tr("Add region"), this)),
-      m_removeRegionButton(new QPushButton(tr("Remove region"), this)),
+      m_applyToButton(new QPushButton(tr("Apply to ..."), this)),
       m_engineMessage(new QLabel(this)),
       m_resultMessage(new QLabel(this)),
       m_warningMessage(new QLabel(this)),
       m_manualNumber(new QLineEdit(this)),
       m_sectionStart(new QCheckBox(tr("Intentional numbering change (start a new section)"), this)),
       m_confirmNoNumber(new QCheckBox(tr("This page intentionally has no number"), this)),
+      m_documentNumber(new QCheckBox(tr("This is a document number (ignore in page sequence)"), this)),
       m_retryButton(new QPushButton(tr("Recognize this page again"), this)) {
   auto* layout = new QVBoxLayout(this);
   auto* form = new QFormLayout;
@@ -57,15 +62,11 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
   m_engineMessage->setWordWrap(true);
   layout->addWidget(m_engineMessage);
 
-  m_regionList->setMaximumHeight(90);
-  layout->addWidget(new QLabel(tr("Search regions (coordinates are percentages of the page):"), this));
-  layout->addWidget(m_regionList);
-
-  auto* regionButtons = new QHBoxLayout;
-  regionButtons->addWidget(m_addRegionButton);
-  regionButtons->addWidget(m_removeRegionButton);
-  layout->addLayout(regionButtons);
-
+  auto* regionLabel = new QLabel(tr("Search region on the original page (percentages):"), this);
+  regionLabel->setToolTip(
+      tr("Drag inside the region to move it. Drag a corner or edge to resize. Focus the image and use arrow keys to "
+         "move the region; Shift+arrow resizes it and Ctrl uses finer steps."));
+  layout->addWidget(regionLabel);
   const auto configurePercentSpin = [](QDoubleSpinBox* spin) {
     spin->setRange(0.0, 100.0);
     spin->setDecimals(1);
@@ -82,6 +83,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
   form->addRow(tr("Y"), m_ySpin);
   form->addRow(tr("Width"), m_widthSpin);
   form->addRow(tr("Height"), m_heightSpin);
+  layout->addWidget(m_applyToButton);
 
   m_resultMessage->setWordWrap(true);
   m_resultMessage->setToolTip(
@@ -91,6 +93,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
   m_manualNumber->setValidator(new QIntValidator(0, 999999, m_manualNumber));
   form->addRow(tr("Confirmed page number"), m_manualNumber);
   layout->addWidget(m_confirmNoNumber);
+  layout->addWidget(m_documentNumber);
   m_sectionStart->setToolTip(
       tr("Treat this page as the beginning of a new numbering section. This suppresses a sequence warning here and "
          "checks following page numbers from this number."));
@@ -106,18 +109,18 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
       emit reloadRequested();
     }
   });
-  connect(m_regionList, &QListWidget::currentRowChanged, this, [this](const int) { updateRegionControls(); });
   connect(m_xSpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
   connect(m_ySpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
   connect(m_widthSpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
   connect(m_heightSpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
-  connect(m_addRegionButton, &QPushButton::clicked, this, [this] { addRegion(); });
-  connect(m_removeRegionButton, &QPushButton::clicked, this, [this] { removeRegion(); });
+  connect(m_applyToButton, &QPushButton::clicked, this, &OptionsWidget::showApplyToDialog);
   connect(m_manualNumber, &QLineEdit::editingFinished, this, [this] {
     if (m_settings->setManualNumber(m_pageId, m_manualNumber->text())) {
       if (!m_manualNumber->text().isEmpty()) {
-        const QSignalBlocker blocker(m_confirmNoNumber);
+        const QSignalBlocker noNumberBlocker(m_confirmNoNumber);
+        const QSignalBlocker documentNumberBlocker(m_documentNumber);
         m_confirmNoNumber->setChecked(false);
+        m_documentNumber->setChecked(false);
       }
       updateSummary();
       emit invalidateAllThumbnails();
@@ -125,7 +128,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
   });
   connect(m_sectionStart, &QCheckBox::toggled, this, [this](const bool confirmed) {
     m_settings->setConfirmedSectionStart(m_pageId, confirmed);
-    populateRegions(m_regionList->currentRow());
+    updateRegionControls();
     emit regionsChanged();
     updateResultMessage();
     updateSummary();
@@ -134,20 +137,29 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr
   connect(m_confirmNoNumber, &QCheckBox::toggled, this, [this](const bool confirmed) {
     m_settings->setConfirmedNoNumber(m_pageId, confirmed);
     if (confirmed) {
-      const QSignalBlocker blocker(m_manualNumber);
+      const QSignalBlocker manualBlocker(m_manualNumber);
+      const QSignalBlocker documentNumberBlocker(m_documentNumber);
       m_manualNumber->clear();
+      m_documentNumber->setChecked(false);
+    }
+    updateSummary();
+    emit invalidateAllThumbnails();
+  });
+  connect(m_documentNumber, &QCheckBox::toggled, this, [this](const bool documentNumber) {
+    m_settings->setDocumentNumber(m_pageId, documentNumber);
+    if (documentNumber) {
+      const QSignalBlocker noNumberBlocker(m_confirmNoNumber);
+      m_confirmNoNumber->setChecked(false);
     }
     updateSummary();
     emit invalidateAllThumbnails();
   });
   connect(m_retryButton, &QPushButton::clicked, this, [this] { retryRecognition(); });
-
-  populateRegions(0);
 }
 
 void OptionsWidget::preUpdateUI(const PageId& pageId) {
   m_pageId = pageId;
-
+  m_hasImageTransform = false;
   {
     const QSignalBlocker blocker(m_languageCombo);
     const QString language = m_settings->language();
@@ -158,19 +170,22 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
     }
     m_languageCombo->setCurrentIndex(index);
   }
-  populateRegions(m_regionList->currentRow());
+  updateRegionControls();
   postUpdateUI();
 }
 
 void OptionsWidget::postUpdateUI() {
+  updateRegionControls();
   const PageResult result = m_settings->pageResult(m_pageId);
   {
     const QSignalBlocker manualBlocker(m_manualNumber);
     const QSignalBlocker sectionBlocker(m_sectionStart);
     const QSignalBlocker noNumberBlocker(m_confirmNoNumber);
+    const QSignalBlocker documentNumberBlocker(m_documentNumber);
     m_manualNumber->setText(result.manualNumber);
     m_sectionStart->setChecked(result.confirmedSectionStart);
     m_confirmNoNumber->setChecked(result.confirmedNoNumber);
+    m_documentNumber->setChecked(result.documentNumber);
   }
 
   if (!result.errorMessage.isEmpty()) {
@@ -184,123 +199,61 @@ void OptionsWidget::postUpdateUI() {
   updateSummary();
 }
 
-std::vector<QRectF> OptionsWidget::regions() const {
-  if (m_pageId.isNull()) {
-    return m_settings->regions();
-  }
-  return m_settings->regionsForPage(m_pageId, m_pages->toPageSequence(PAGE_VIEW));
+void OptionsWidget::setCurrentImageTransform(const QSize& originalImageSize,
+                                             const QTransform& imageToFiltered,
+                                             const QRectF& filteredBounds) {
+  m_originalImageSize = originalImageSize;
+  m_imageToFiltered = imageToFiltered;
+  m_filteredBounds = filteredBounds;
+  m_hasImageTransform = !originalImageSize.isEmpty() && !filteredBounds.isEmpty();
 }
 
-void OptionsWidget::populateRegions(const int selectedRow) {
-  const std::vector<QRectF> currentRegions = regions();
-  {
-    const QSignalBlocker blocker(m_regionList);
-    m_regionList->clear();
-    for (std::size_t i = 0; i < currentRegions.size(); ++i) {
-      const QRectF& region = currentRegions[i];
-      m_regionList->addItem(tr("Region %1: %2%, %3%")
-                                .arg(static_cast<int>(i + 1))
-                                .arg(region.x() * 100.0, 0, 'f', 1)
-                                .arg(region.y() * 100.0, 0, 'f', 1));
-    }
-    if (!currentRegions.empty()) {
-      m_regionList->setCurrentRow(std::clamp(selectedRow, 0, static_cast<int>(currentRegions.size()) - 1));
-    }
-  }
-  updateRegionControls();
+QRectF OptionsWidget::region() const {
+  return m_settings->regionForPage(m_pageId, m_pages->toPageSequence(PAGE_VIEW));
+}
+
+void OptionsWidget::setRegionFromView(const QRectF& region) {
+  saveRegion(region);
 }
 
 void OptionsWidget::updateRegionControls() {
-  const std::vector<QRectF> currentRegions = regions();
-  const int row = m_regionList->currentRow();
-  const bool hasSelection = row >= 0 && row < static_cast<int>(currentRegions.size());
-  m_xSpin->setEnabled(hasSelection);
-  m_ySpin->setEnabled(hasSelection);
-  m_widthSpin->setEnabled(hasSelection);
-  m_heightSpin->setEnabled(hasSelection);
-  m_removeRegionButton->setEnabled(hasSelection);
-  if (!hasSelection) {
-    return;
-  }
-
-  const QRectF& region = currentRegions[static_cast<std::size_t>(row)];
+  const QRectF pageRegion = region();
   const QSignalBlocker xBlocker(m_xSpin);
   const QSignalBlocker yBlocker(m_ySpin);
   const QSignalBlocker widthBlocker(m_widthSpin);
   const QSignalBlocker heightBlocker(m_heightSpin);
-  m_xSpin->setValue(region.x() * 100.0);
-  m_ySpin->setValue(region.y() * 100.0);
-  m_widthSpin->setValue(region.width() * 100.0);
-  m_heightSpin->setValue(region.height() * 100.0);
+  m_xSpin->setValue(pageRegion.x() * 100.0);
+  m_ySpin->setValue(pageRegion.y() * 100.0);
+  m_widthSpin->setValue(pageRegion.width() * 100.0);
+  m_heightSpin->setValue(pageRegion.height() * 100.0);
 }
 
 void OptionsWidget::saveCurrentRegion() {
-  std::vector<QRectF> currentRegions = regions();
-  const int row = m_regionList->currentRow();
-  if (row < 0 || row >= static_cast<int>(currentRegions.size())) {
-    return;
-  }
-
   const double x = std::clamp(m_xSpin->value() / 100.0, 0.0, 0.999);
   const double y = std::clamp(m_ySpin->value() / 100.0, 0.0, 0.999);
   const double width = std::clamp(m_widthSpin->value() / 100.0, 0.001, 1.0 - x);
   const double height = std::clamp(m_heightSpin->value() / 100.0, 0.001, 1.0 - y);
-  const QRectF region(x, y, width, height);
-  if (currentRegions[static_cast<std::size_t>(row)] == region) {
-    return;
-  }
-  currentRegions[static_cast<std::size_t>(row)] = region;
-  if (m_settings->setRegionsForPage(m_pageId, m_pages->toPageSequence(PAGE_VIEW), currentRegions)) {
-    if (QListWidgetItem* item = m_regionList->item(row)) {
-      item->setText(
-          tr("Region %1: %2%, %3%").arg(row + 1).arg(region.x() * 100.0, 0, 'f', 1).arg(region.y() * 100.0, 0, 'f', 1));
-    }
-    emit regionsChanged();
-    updateResultMessage();
-    updateSummary();
-    emit invalidateAllThumbnails();
-  }
+  saveRegion(QRectF(x, y, width, height));
 }
 
-void OptionsWidget::addRegion() {
-  std::vector<QRectF> currentRegions = regions();
-  QRectF region(0.25, 0.035, 0.5, 0.05);
-  if (!currentRegions.empty()) {
-    region = currentRegions.back();
-    region.moveTop(std::min(0.9, region.y() + region.height() + 0.02));
-    region.setHeight(std::min(region.height(), 1.0 - region.y()));
-  }
-  currentRegions.push_back(region);
-  if (m_settings->setRegionsForPage(m_pageId, m_pages->toPageSequence(PAGE_VIEW), currentRegions)) {
-    populateRegions(static_cast<int>(currentRegions.size()) - 1);
-    emit regionsChanged();
-    updateResultMessage();
-    updateSummary();
-    emit invalidateAllThumbnails();
-  }
-}
-
-void OptionsWidget::removeRegion() {
-  std::vector<QRectF> currentRegions = regions();
-  const int row = m_regionList->currentRow();
-  if (row < 0 || row >= static_cast<int>(currentRegions.size())) {
+void OptionsWidget::saveRegion(const QRectF& region) {
+  if (m_pageId.isNull() || !Settings::isValidRegion(region) || this->region() == region
+      || !m_settings->setRegionForPage(m_pageId, region)) {
     return;
   }
-  currentRegions.erase(currentRegions.begin() + row);
-  if (m_settings->setRegionsForPage(m_pageId, m_pages->toPageSequence(PAGE_VIEW), currentRegions)) {
-    populateRegions(std::max(0, row - 1));
-    emit regionsChanged();
-    updateResultMessage();
-    updateSummary();
-    emit invalidateAllThumbnails();
-  }
+  updateRegionControls();
+  emit regionsChanged();
+  updateResultMessage();
+  updateSummary();
+  emit invalidateAllThumbnails();
 }
 
 void OptionsWidget::updateResultMessage() {
   const PageResult result = m_settings->pageResult(m_pageId);
   if (!result.processed) {
     m_resultMessage->setText(tr("No current OCR result. Recognize this page to update it."));
-  } else if (result.configurationRevision != m_settings->configurationRevision()) {
+  } else if (result.configurationRevision != m_settings->configurationRevision()
+             || result.regionRevision != m_settings->regionRevision(m_pageId)) {
     m_resultMessage->setText(tr("Search settings changed. Recognize this page again to update the result."));
   } else if (result.recognizedNumber.isEmpty()) {
     m_resultMessage->setText(tr("No OCR number detected."));
@@ -323,10 +276,12 @@ void OptionsWidget::updateSummary() {
       currentPageFound = true;
     }
     const PageResult result = m_settings->pageResult(page.id());
-    const bool currentResult = result.processed && result.configurationRevision == configurationRevision;
+    const bool currentResult = result.processed && result.configurationRevision == configurationRevision
+                               && result.regionRevision == m_settings->regionRevision(page.id());
     observations.push_back({currentResult ? result.recognizedNumber : QString(),
                             currentResult ? result.confidence : -1.0, result.manualNumber, result.confirmedSectionStart,
-                            result.confirmedNoNumber, currentResult ? result.bounds.bottom() : 0.0});
+                            result.confirmedNoNumber, result.documentNumber,
+                            currentResult ? result.bounds.bottom() : 0.0});
   }
 
   QStringList messages;
@@ -366,6 +321,76 @@ void OptionsWidget::retryRecognition() {
   m_settings->invalidateRecognition(m_pageId);
   updateResultMessage();
   emit reloadRequested();
+}
+
+void OptionsWidget::showApplyToDialog() {
+  auto* dialog = new ApplyDialog(this, m_pageId, m_pageSelectionAccessor);
+  dialog->setAttribute(Qt::WA_DeleteOnClose);
+  connect(dialog, &ApplyDialog::appliedTo, this, &OptionsWidget::appliedTo);
+  connect(dialog, &ApplyDialog::appliedToAllPages, this, &OptionsWidget::appliedToAllPages);
+  dialog->show();
+}
+
+void OptionsWidget::applyToPages(const std::set<PageId>& pages,
+                                 const bool applyRegion,
+                                 const bool applyNoNumber,
+                                 const bool applyDocumentNumber) {
+  if (pages.empty() || (!applyRegion && !applyNoNumber && !applyDocumentNumber)) {
+    return;
+  }
+
+  std::optional<QRectF> filteredRegion;
+  if (applyRegion) {
+    if (!m_hasImageTransform) {
+      QMessageBox::warning(this, tr("Apply page number region"),
+                           tr("The current page image is not ready. Try applying the region again."));
+      return;
+    }
+    filteredRegion = originalToFilteredRegion(region(), m_originalImageSize, m_imageToFiltered, m_filteredBounds);
+    if (!filteredRegion) {
+      QMessageBox::warning(this, tr("Apply page number region"),
+                           tr("The current page number region is outside the visible page area."));
+      return;
+    }
+  }
+
+  const bool confirmedNoNumber = m_confirmNoNumber->isChecked();
+  const bool documentNumber = m_documentNumber->isChecked();
+  bool currentPageAffected = false;
+  for (const PageId& pageId : pages) {
+    if (applyRegion) {
+      m_settings->setPendingFilteredRegionForPage(pageId, *filteredRegion);
+      currentPageAffected = currentPageAffected || pageId == m_pageId;
+    }
+    if (applyNoNumber) {
+      m_settings->setConfirmedNoNumber(pageId, confirmedNoNumber);
+      currentPageAffected = currentPageAffected || pageId == m_pageId;
+    }
+    if (applyDocumentNumber) {
+      m_settings->setDocumentNumber(pageId, documentNumber);
+      currentPageAffected = currentPageAffected || pageId == m_pageId;
+    }
+  }
+  if (currentPageAffected) {
+    emit reloadRequested();
+  }
+  updateResultMessage();
+  updateSummary();
+  emit invalidateAllThumbnails();
+}
+
+void OptionsWidget::appliedTo(const std::set<PageId>& pages,
+                              const bool applyRegion,
+                              const bool applyNoNumber,
+                              const bool applyDocumentNumber) {
+  applyToPages(pages, applyRegion, applyNoNumber, applyDocumentNumber);
+}
+
+void OptionsWidget::appliedToAllPages(const std::set<PageId>& pages,
+                                      const bool applyRegion,
+                                      const bool applyNoNumber,
+                                      const bool applyDocumentNumber) {
+  applyToPages(pages, applyRegion, applyNoNumber, applyDocumentNumber);
 }
 
 }  // namespace page_number

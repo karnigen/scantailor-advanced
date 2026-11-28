@@ -8,6 +8,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -25,8 +26,10 @@ struct PageResult {
   QString manualNumber;
   bool confirmedSectionStart = false;
   bool confirmedNoNumber = false;
+  bool documentNumber = false;
   bool processed = false;
   std::uint64_t configurationRevision = 0;
+  std::uint64_t regionRevision = 0;
   QString errorMessage;
 };
 
@@ -46,14 +49,22 @@ class Settings {
   QString language() const;
   bool setLanguage(const QString& language);
 
-  std::vector<QRectF> regions() const;
-  bool setRegions(const std::vector<QRectF>& regions);
-  std::vector<QRectF> regionsForPage(const PageId& pageId, const PageSequence& pages) const;
-  bool setRegionsForPage(const PageId& pageId, const PageSequence& pages, const std::vector<QRectF>& regions);
-  bool setSectionRegions(const PageId& sectionStartPageId, const std::vector<QRectF>& regions);
-  std::unordered_map<PageId, std::vector<QRectF>> sectionRegionsSnapshot() const;
+  QRectF defaultRegion() const;
+  bool setDefaultRegion(const QRectF& region);
+  QRectF regionForPage(const PageId& pageId, const PageSequence& pages) const;
+  bool setRegionForPage(const PageId& pageId, const QRectF& region);
+  bool setPendingFilteredRegionForPage(const PageId& pageId, const QRectF& region);
+  std::optional<QRectF> pendingFilteredRegionForPage(const PageId& pageId) const;
+  bool resolvePendingFilteredRegionForPage(const PageId& pageId,
+                                           const QRectF& filteredRegion,
+                                           const QRectF& originalRegion);
+  bool setLegacySectionRegion(const PageId& sectionStartPageId, const QRectF& region);
+  std::unordered_map<PageId, QRectF> legacySectionRegionsSnapshot() const;
+  std::unordered_map<PageId, QRectF> pageRegionsSnapshot() const;
+  std::unordered_map<PageId, QRectF> pendingFilteredRegionsSnapshot() const;
 
   std::uint64_t configurationRevision() const;
+  std::uint64_t regionRevision(const PageId& pageId) const;
   std::uint64_t thumbnailRevision() const;
   PageResult pageResult(const PageId& pageId) const;
   QString displayNumberForPage(const PageId& pageId) const;
@@ -65,10 +76,12 @@ class Settings {
                     double confidence,
                     const QRectF& bounds,
                     const QString& errorMessage,
-                    std::uint64_t configurationRevision);
+                    std::uint64_t configurationRevision,
+                    std::uint64_t regionRevision = 0);
   bool setManualNumber(const PageId& pageId, const QString& number);
   void setConfirmedSectionStart(const PageId& pageId, bool confirmed);
   void setConfirmedNoNumber(const PageId& pageId, bool confirmed);
+  void setDocumentNumber(const PageId& pageId, bool documentNumber);
   void invalidateRecognition(const PageId& pageId);
 
   static bool isValidRegion(const QRectF& region);
@@ -76,8 +89,11 @@ class Settings {
  private:
   mutable QMutex m_mutex;
   QString m_language;
-  std::vector<QRectF> m_regions;
-  std::unordered_map<PageId, std::vector<QRectF>> m_sectionRegions;
+  QRectF m_defaultRegion;
+  std::unordered_map<PageId, QRectF> m_legacySectionRegions;
+  std::unordered_map<PageId, QRectF> m_pageRegions;
+  std::unordered_map<PageId, QRectF> m_pendingFilteredRegions;
+  std::unordered_map<PageId, std::uint64_t> m_regionRevisions;
   std::uint64_t m_configurationRevision;
   std::uint64_t m_thumbnailRevision;
   std::unordered_map<PageId, PageResult> m_pageResults;

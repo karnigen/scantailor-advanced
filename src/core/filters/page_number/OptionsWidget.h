@@ -4,21 +4,23 @@
 #pragma once
 
 #include <QRectF>
+#include <QSize>
 #include <QString>
+#include <QTransform>
 #include <QWidget>
 
 #include <memory>
-#include <vector>
+#include <set>
 
 #include "FilterOptionsWidget.h"
 #include "PageId.h"
+#include "PageSelectionAccessor.h"
 
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
-class QListWidget;
 class QPushButton;
 class ProjectPages;
 
@@ -29,43 +31,55 @@ class OptionsWidget : public FilterOptionsWidget {
   Q_OBJECT
 
  public:
-  OptionsWidget(std::shared_ptr<Settings> settings, std::shared_ptr<ProjectPages> pages);
+  OptionsWidget(std::shared_ptr<Settings> settings,
+                std::shared_ptr<ProjectPages> pages,
+                const PageSelectionAccessor& pageSelectionAccessor);
 
   void preUpdateUI(const PageId& pageId);
   void postUpdateUI();
-  std::vector<QRectF> regions() const;
+  void setCurrentImageTransform(const QSize& originalImageSize,
+                                const QTransform& imageToFiltered,
+                                const QRectF& filteredBounds);
+  QRectF region() const;
+  void setRegionFromView(const QRectF& region);
 
  signals:
   void regionsChanged();
 
  private:
-  void populateRegions(int selectedRow);
   void updateRegionControls();
   void saveCurrentRegion();
+  void saveRegion(const QRectF& region);
   void updateResultMessage();
-  void addRegion();
-  void removeRegion();
   void updateSummary();
   void retryRecognition();
+  void showApplyToDialog();
+  void applyToPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyDocumentNumber);
+  void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyDocumentNumber);
+  void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyDocumentNumber);
 
   std::shared_ptr<Settings> m_settings;
   std::shared_ptr<ProjectPages> m_pages;
+  PageSelectionAccessor m_pageSelectionAccessor;
   PageId m_pageId;
+  QSize m_originalImageSize;
+  QTransform m_imageToFiltered;
+  QRectF m_filteredBounds;
+  bool m_hasImageTransform = false;
   QString m_languageDiscoveryError;
   QComboBox* m_languageCombo;
-  QListWidget* m_regionList;
   QDoubleSpinBox* m_xSpin;
   QDoubleSpinBox* m_ySpin;
   QDoubleSpinBox* m_widthSpin;
   QDoubleSpinBox* m_heightSpin;
-  QPushButton* m_addRegionButton;
-  QPushButton* m_removeRegionButton;
+  QPushButton* m_applyToButton;
   QLabel* m_engineMessage;
   QLabel* m_resultMessage;
   QLabel* m_warningMessage;
   QLineEdit* m_manualNumber;
   QCheckBox* m_sectionStart;
   QCheckBox* m_confirmNoNumber;
+  QCheckBox* m_documentNumber;
   QPushButton* m_retryButton;
 };
 

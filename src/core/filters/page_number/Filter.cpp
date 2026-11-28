@@ -7,6 +7,7 @@
 #include <QDomElement>
 
 #include <cmath>
+#include <optional>
 #include <utility>
 
 #include "FilterUiInterface.h"
@@ -43,8 +44,8 @@ bool isAsciiNumber(const QString& number) {
   return true;
 }
 
-std::vector<QRectF> readRegions(const QDomElement& parent) {
-  std::vector<QRectF> regions;
+std::optional<QRectF> readRegion(const QDomElement& parent, bool* hasMultipleRegions = nullptr) {
+  std::optional<QRectF> region;
   for (QDomNode node = parent.firstChild(); !node.isNull(); node = node.nextSibling()) {
     if (!node.isElement() || node.nodeName() != QLatin1String("region")) {
       continue;
@@ -60,30 +61,32 @@ std::vector<QRectF> readRegions(const QDomElement& parent) {
       continue;
     }
 
-    const QRectF region(x, y, width, height);
-    if (Settings::isValidRegion(region)) {
-      regions.push_back(region);
+    const QRectF candidate(x, y, width, height);
+    if (Settings::isValidRegion(candidate)) {
+      if (region && hasMultipleRegions) {
+        *hasMultipleRegions = true;
+      } else if (!region) {
+        region = candidate;
+      }
     }
   }
-  return regions;
+  return region;
 }
 
-void appendRegions(QDomDocument& doc, QDomElement& parent, const std::vector<QRectF>& regions) {
-  for (const QRectF& region : regions) {
-    QDomElement regionEl(doc.createElement("region"));
-    regionEl.setAttribute("x", QString::number(region.x(), 'g', 12));
-    regionEl.setAttribute("y", QString::number(region.y(), 'g', 12));
-    regionEl.setAttribute("width", QString::number(region.width(), 'g', 12));
-    regionEl.setAttribute("height", QString::number(region.height(), 'g', 12));
-    parent.appendChild(regionEl);
-  }
+void appendRegion(QDomDocument& doc, QDomElement& parent, const QRectF& region) {
+  QDomElement regionEl(doc.createElement("region"));
+  regionEl.setAttribute("x", QString::number(region.x(), 'g', 12));
+  regionEl.setAttribute("y", QString::number(region.y(), 'g', 12));
+  regionEl.setAttribute("width", QString::number(region.width(), 'g', 12));
+  regionEl.setAttribute("height", QString::number(region.height(), 'g', 12));
+  parent.appendChild(regionEl);
 }
 
 }  // namespace
 
-Filter::Filter(std::shared_ptr<ProjectPages> pages, const PageSelectionAccessor&)
+Filter::Filter(std::shared_ptr<ProjectPages> pages, const PageSelectionAccessor& pageSelectionAccessor)
     : m_pages(std::move(pages)), m_settings(std::make_shared<Settings>()) {
-  m_optionsWidget.reset(new OptionsWidget(m_settings, m_pages));
+  m_optionsWidget.reset(new OptionsWidget(m_settings, m_pages, pageSelectionAccessor));
 }
 
 Filter::~Filter() = default;
@@ -113,21 +116,26 @@ QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc)
   QDomElement filterEl(doc.createElement("page-number-check"));
   filterEl.setAttribute("language", m_settings->language());
 
-  appendRegions(doc, filterEl, m_settings->regions());
+  appendRegion(doc, filterEl, m_settings->defaultRegion());
 
-  const auto sectionRegions = m_settings->sectionRegionsSnapshot();
+  const auto sectionRegions = m_settings->legacySectionRegionsSnapshot();
+  const auto pageRegions = m_settings->pageRegionsSnapshot();
+  const auto pendingFilteredRegions = m_settings->pendingFilteredRegionsSnapshot();
   writer.enumPages([&](const PageId& pageId, const int numericId) {
     const auto sectionIt = sectionRegions.find(pageId);
     if (sectionIt != sectionRegions.end()) {
       QDomElement sectionEl(doc.createElement("section"));
       sectionEl.setAttribute("id", numericId);
-      appendRegions(doc, sectionEl, sectionIt->second);
+      appendRegion(doc, sectionEl, sectionIt->second);
       filterEl.appendChild(sectionEl);
     }
 
     const PageResult result = m_settings->pageResult(pageId);
+    const auto regionIt = pageRegions.find(pageId);
+    const auto pendingRegionIt = pendingFilteredRegions.find(pageId);
     if (!result.processed && result.recognizedNumber.isEmpty() && result.manualNumber.isEmpty()
-        && !result.confirmedSectionStart && !result.confirmedNoNumber) {
+        && !result.confirmedSectionStart && !result.confirmedNoNumber && !result.documentNumber
+        && regionIt == pageRegions.end() && pendingRegionIt == pendingFilteredRegions.end()) {
       return;
     }
 
@@ -138,8 +146,15 @@ QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc)
     pageEl.setAttribute("manual", result.manualNumber);
     pageEl.setAttribute("section-start", result.confirmedSectionStart ? "1" : "0");
     pageEl.setAttribute("no-number", result.confirmedNoNumber ? "1" : "0");
+    pageEl.setAttribute("document-number", result.documentNumber ? "1" : "0");
     pageEl.setAttribute("processed", result.processed ? "1" : "0");
     pageEl.setAttribute("error", result.errorMessage);
+    if (pendingRegionIt != pendingFilteredRegions.end()) {
+      pageEl.setAttribute("region-space", "filtered");
+      appendRegion(doc, pageEl, pendingRegionIt->second);
+    } else if (regionIt != pageRegions.end()) {
+      appendRegion(doc, pageEl, regionIt->second);
+    }
     if (!result.bounds.isNull()) {
       pageEl.setAttribute("box-x", QString::number(result.bounds.x(), 'g', 12));
       pageEl.setAttribute("box-y", QString::number(result.bounds.y(), 'g', 12));
@@ -165,6 +180,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
   }
 
   bool hasDefaultRegion = false;
+  bool hasMultipleLegacyRegions = false;
   for (QDomNode node = filterEl.firstChild(); !node.isNull(); node = node.nextSibling()) {
     if (!node.isElement()) {
       continue;
@@ -178,14 +194,17 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
       if (idOk) {
         const PageId sectionStartPageId = reader.pageId(numericId);
         if (!sectionStartPageId.isNull()) {
-          m_settings->setSectionRegions(sectionStartPageId, readRegions(sectionEl));
+          if (const std::optional<QRectF> region = readRegion(sectionEl, &hasMultipleLegacyRegions)) {
+            m_settings->setLegacySectionRegion(sectionStartPageId, *region);
+          }
         }
       }
     }
   }
   if (hasDefaultRegion || filterEl.hasAttribute("language")) {
-    const std::vector<QRectF> regions = readRegions(filterEl);
-    m_settings->setRegions(regions);
+    if (const std::optional<QRectF> region = readRegion(filterEl, &hasMultipleLegacyRegions)) {
+      m_settings->setDefaultRegion(*region);
+    }
   }
 
   struct StoredOcrResult {
@@ -214,7 +233,17 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
 
     const QString recognized = pageEl.attribute("recognized");
     const QString manual = pageEl.attribute("manual");
-    if (pageEl.attribute("processed") == QLatin1String("1") && (recognized.isEmpty() || isAsciiNumber(recognized))) {
+    const std::optional<QRectF> region = readRegion(pageEl);
+    const bool pendingFilteredRegion = region && pageEl.attribute("region-space") == QLatin1String("filtered");
+    if (region) {
+      if (pendingFilteredRegion) {
+        m_settings->setPendingFilteredRegionForPage(pageId, *region);
+      } else {
+        m_settings->setRegionForPage(pageId, *region);
+      }
+    }
+    if (!pendingFilteredRegion && !hasMultipleLegacyRegions && pageEl.attribute("processed") == QLatin1String("1")
+        && (recognized.isEmpty() || isAsciiNumber(recognized))) {
       double confidence = -1.0;
       readDouble(pageEl, "confidence", &confidence);
       double boxX = 0.0;
@@ -237,12 +266,13 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
     }
     m_settings->setConfirmedSectionStart(pageId, pageEl.attribute("section-start") == QLatin1String("1"));
     m_settings->setConfirmedNoNumber(pageId, pageEl.attribute("no-number") == QLatin1String("1"));
+    m_settings->setDocumentNumber(pageId, pageEl.attribute("document-number") == QLatin1String("1"));
   }
 
   const std::uint64_t configurationRevision = m_settings->configurationRevision();
   for (const StoredOcrResult& result : storedOcrResults) {
     m_settings->setOcrResult(result.pageId, result.number, result.confidence, result.bounds, result.errorMessage,
-                             configurationRevision);
+                             configurationRevision, m_settings->regionRevision(result.pageId));
   }
 }
 
@@ -252,7 +282,7 @@ std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
                                          std::shared_ptr<output::Task> nextTask,
                                          const bool batch) {
   return std::make_shared<Task>(std::static_pointer_cast<Filter>(shared_from_this()), std::move(nextTask), m_settings,
-                                pageId, batch, m_settings->regionsForPage(pageId, m_pages->toPageSequence(PAGE_VIEW)));
+                                pageId, batch, m_settings->regionForPage(pageId, m_pages->toPageSequence(PAGE_VIEW)));
 }
 
 OptionsWidget* Filter::optionsWidget() {

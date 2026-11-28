@@ -4,8 +4,7 @@
 #pragma once
 
 #include <QRectF>
-
-#include <vector>
+#include <QSize>
 
 #include "DragHandler.h"
 #include "ImageTransformation.h"
@@ -23,20 +22,34 @@ class ImageView : public ImageViewBase, private InteractionHandler {
             const QImage& downscaledImage,
             const ImageTransformation& xform,
             const QRectF& resultBounds,
-            const OptionsWidget& optionsWidget);
+            OptionsWidget& optionsWidget);
 
  public slots:
   void regionsChanged();
 
  private:
-  void onPaint(QPainter& painter, const InteractionState& interaction) override;
+  enum RegionEdge { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
 
-  const OptionsWidget& m_optionsWidget;
+  void onPaint(QPainter& painter, const InteractionState& interaction) override;
+  void keyPressEvent(QKeyEvent* event) override;
+  void mousePressEvent(QMouseEvent* event) override;
+  void mouseMoveEvent(QMouseEvent* event) override;
+  void mouseReleaseEvent(QMouseEvent* event) override;
+  QPointF normalizedOriginalPoint(const QPointF& widgetPoint) const;
+  QRectF regionInVirtualCoordinates() const;
+  void updateDraggedRegion(const QPointF& widgetPoint);
+
+  OptionsWidget& m_optionsWidget;
   QRectF m_virtualImageRect;
-  std::vector<QRectF> m_regions;
+  QSize m_originalImageSize;
+  QRectF m_region;
   QRectF m_resultBounds;
   DragHandler m_dragHandler;
   ZoomHandler m_zoomHandler;
+  QPointF m_dragStartPoint;
+  QRectF m_dragStartRegion;
+  int m_dragEdges = 0;
+  bool m_regionDragging = false;
 };
 
 }  // namespace page_number

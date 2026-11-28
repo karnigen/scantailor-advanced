@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 project contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "../filters/page_number/RegionCoordinates.h"
+
+#include <catch2/catch_approx.hpp>
 #include "../filters/page_number/Settings.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -14,9 +17,9 @@ TEST_CASE("PageNumberSettingsTestSuite / validate regions and invalidate OCR con
   page_number::Settings settings;
   const std::uint64_t initialRevision = settings.configurationRevision();
 
-  CHECK_FALSE(settings.setRegions({QRectF(0.9, 0.1, 0.2, 0.2)}));
+  CHECK_FALSE(settings.setDefaultRegion(QRectF(0.9, 0.1, 0.2, 0.2)));
   CHECK(settings.configurationRevision() == initialRevision);
-  CHECK(settings.setRegions({}));
+  CHECK(settings.setDefaultRegion(QRectF(0.1, 0.1, 0.2, 0.2)));
   CHECK(settings.configurationRevision() == initialRevision + 1);
 }
 
@@ -30,6 +33,19 @@ TEST_CASE("PageNumberSettingsTestSuite / validate language arguments and preserv
   CHECK(settings.language() == "eng+deu");
 }
 
+TEST_CASE("PageNumberSettingsTestSuite / clear resets settings without re-locking the mutex") {
+  const PageId pageId(ImageId(std::filesystem::path("clear-settings.tif")));
+  page_number::Settings settings;
+  CHECK(settings.setLanguage("deu"));
+  CHECK(settings.setRegionForPage(pageId, QRectF(0.1, 0.1, 0.2, 0.1)));
+
+  settings.clear();
+
+  CHECK(settings.language() == "eng");
+  CHECK(settings.defaultRegion() == QRectF(0.25, 0.035, 0.5, 0.05));
+  CHECK(settings.regionRevision(pageId) == 0);
+}
+
 TEST_CASE("PageNumberSettingsTestSuite / keep manual and unnumbered confirmations consistent") {
   page_number::Settings settings;
   const PageId pageId;
@@ -41,6 +57,10 @@ TEST_CASE("PageNumberSettingsTestSuite / keep manual and unnumbered confirmation
   CHECK(settings.pageResult(pageId).confirmedNoNumber);
   CHECK(settings.setManualNumber(pageId, "18"));
   CHECK_FALSE(settings.pageResult(pageId).confirmedNoNumber);
+  settings.setDocumentNumber(pageId, true);
+  CHECK(settings.pageResult(pageId).documentNumber);
+  CHECK(settings.setManualNumber(pageId, "19"));
+  CHECK_FALSE(settings.pageResult(pageId).documentNumber);
   settings.setConfirmedSectionStart(pageId, true);
   CHECK(settings.pageResult(pageId).confirmedSectionStart);
 }
@@ -95,7 +115,7 @@ TEST_CASE("PageNumberSettingsTestSuite / flag sequence gaps and suppress an inte
   CHECK_FALSE(numbers.at(pages[3]).warning);
 }
 
-TEST_CASE("PageNumberSettingsTestSuite / apply region overrides only within confirmed sections") {
+TEST_CASE("PageNumberSettingsTestSuite / store one independent region per page") {
   const PageId first(ImageId(std::filesystem::path("first.tif")));
   const PageId sectionStart(ImageId(std::filesystem::path("section.tif")));
   const PageId nextSection(ImageId(std::filesystem::path("next-section.tif")));
@@ -105,14 +125,99 @@ TEST_CASE("PageNumberSettingsTestSuite / apply region overrides only within conf
   pages.append(PageInfo(nextSection, ImageMetadata(), 1, false, false));
 
   page_number::Settings settings;
-  const std::vector<QRectF> sectionRegions{QRectF(0.1, 0.1, 0.2, 0.1), QRectF(0.6, 0.1, 0.2, 0.1)};
+  const QRectF legacySectionRegion(0.1, 0.1, 0.2, 0.1);
+  const QRectF pageRegion(0.6, 0.1, 0.2, 0.1);
   settings.setConfirmedSectionStart(sectionStart, true);
 
-  CHECK(settings.setRegionsForPage(sectionStart, pages, sectionRegions));
-  CHECK(settings.regionsForPage(first, pages) != sectionRegions);
-  CHECK(settings.regionsForPage(sectionStart, pages) == sectionRegions);
-  CHECK(settings.regionsForPage(nextSection, pages) == sectionRegions);
+  CHECK(settings.setLegacySectionRegion(sectionStart, legacySectionRegion));
+  CHECK(settings.regionForPage(first, pages) != legacySectionRegion);
+  CHECK(settings.regionForPage(sectionStart, pages) == legacySectionRegion);
+  CHECK(settings.regionForPage(nextSection, pages) == legacySectionRegion);
 
-  settings.setConfirmedSectionStart(nextSection, true);
-  CHECK(settings.regionsForPage(nextSection, pages) != sectionRegions);
+  CHECK(settings.setRegionForPage(nextSection, pageRegion));
+  CHECK(settings.regionForPage(nextSection, pages) == pageRegion);
+  CHECK(settings.regionForPage(sectionStart, pages) == legacySectionRegion);
+}
+
+TEST_CASE("PageNumberSettingsTestSuite / map copied regions through filtered page coordinates") {
+  const QRectF originalRegion(0.25, 0.25, 0.2, 0.1);
+  QTransform sourceTransform;
+  sourceTransform.translate(-20.0, -40.0);
+  const QRectF sourceBounds(0.0, 0.0, 80.0, 160.0);
+
+  const std::optional<QRectF> filteredRegion
+      = page_number::originalToFilteredRegion(originalRegion, QSize(100, 200), sourceTransform, sourceBounds);
+  REQUIRE(filteredRegion.has_value());
+  CHECK(filteredRegion->x() == Catch::Approx(0.0625));
+  CHECK(filteredRegion->y() == Catch::Approx(0.0625));
+  CHECK(filteredRegion->width() == Catch::Approx(0.25));
+  CHECK(filteredRegion->height() == Catch::Approx(0.125));
+
+  QTransform targetTransform;
+  targetTransform.translate(-10.0, -20.0);
+  const QRectF targetBounds(0.0, 0.0, 90.0, 180.0);
+  const std::optional<QRectF> targetRegion
+      = page_number::filteredToOriginalRegion(*filteredRegion, QSize(100, 200), targetTransform, targetBounds);
+  REQUIRE(targetRegion.has_value());
+  CHECK(targetRegion->x() == Catch::Approx(0.15625));
+  CHECK(targetRegion->y() == Catch::Approx(0.15625));
+  CHECK(targetRegion->width() == Catch::Approx(0.225));
+  CHECK(targetRegion->height() == Catch::Approx(0.1125));
+}
+
+TEST_CASE("PageNumberSettingsTestSuite / resolve deferred filtered regions for each target page") {
+  const PageId pageId(ImageId(std::filesystem::path("pending-region.tif")));
+  PageSequence pages;
+  pages.append(PageInfo(pageId, ImageMetadata(), 1, false, false));
+  page_number::Settings settings;
+  const QRectF filteredRegion(0.1, 0.2, 0.3, 0.1);
+  const QRectF originalRegion(0.2, 0.3, 0.25, 0.12);
+
+  CHECK(settings.setPendingFilteredRegionForPage(pageId, filteredRegion));
+  CHECK(settings.pendingFilteredRegionForPage(pageId) == filteredRegion);
+  CHECK(settings.regionRevision(pageId) == 1);
+  CHECK(settings.resolvePendingFilteredRegionForPage(pageId, filteredRegion, originalRegion));
+  CHECK_FALSE(settings.pendingFilteredRegionForPage(pageId).has_value());
+  CHECK(settings.regionForPage(pageId, pages) == originalRegion);
+  CHECK(settings.regionRevision(pageId) == 2);
+}
+
+TEST_CASE("PageNumberSettingsTestSuite / discard OCR results from an outdated page region") {
+  const PageId first(ImageId(std::filesystem::path("first-region.tif")));
+  const PageId second(ImageId(std::filesystem::path("second-region.tif")));
+  page_number::Settings settings;
+  const QRectF firstRegion(0.1, 0.1, 0.2, 0.1);
+  const QRectF movedRegion(0.2, 0.1, 0.2, 0.1);
+  CHECK(settings.setRegionForPage(first, firstRegion));
+
+  const std::uint64_t configurationRevision = settings.configurationRevision();
+  const std::uint64_t firstRegionRevision = settings.regionRevision(first);
+  settings.setOcrResult(first, "1", 90.0, QRectF(), QString(), configurationRevision, firstRegionRevision);
+  settings.setOcrResult(second, "2", 90.0, QRectF(), QString(), configurationRevision);
+  CHECK(settings.pageResult(first).processed);
+  CHECK(settings.pageResult(second).processed);
+
+  CHECK(settings.setRegionForPage(first, movedRegion));
+  settings.setOcrResult(first, "9", 90.0, QRectF(), QString(), configurationRevision, firstRegionRevision);
+
+  CHECK_FALSE(settings.pageResult(first).processed);
+  CHECK(settings.pageResult(second).processed);
+}
+
+TEST_CASE("PageNumberSettingsTestSuite / ignore document numbers without breaking page-number continuity") {
+  const std::vector<PageId> pages{PageId(ImageId(std::filesystem::path("page-1.tif"))),
+                                  PageId(ImageId(std::filesystem::path("document.tif"))),
+                                  PageId(ImageId(std::filesystem::path("page-2.tif")))};
+  page_number::Settings settings;
+  const std::uint64_t revision = settings.configurationRevision();
+  settings.setOcrResult(pages[0], "1", 90.0, QRectF(), QString(), revision);
+  settings.setOcrResult(pages[1], "4821", 90.0, QRectF(), QString(), revision);
+  settings.setOcrResult(pages[2], "2", 90.0, QRectF(), QString(), revision);
+  settings.setDocumentNumber(pages[1], true);
+
+  const auto numbers = settings.thumbnailNumbers(pages);
+  CHECK(numbers.at(pages[1]).text == "4821");
+  CHECK_FALSE(numbers.at(pages[0]).warning);
+  CHECK_FALSE(numbers.at(pages[1]).warning);
+  CHECK_FALSE(numbers.at(pages[2]).warning);
 }

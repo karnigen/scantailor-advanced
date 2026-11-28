@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>page_number::ApplyDialog</class>
+ <widget class="QDialog" name="page_number::ApplyDialog">
+  <property name="windowModality">
+   <enum>Qt::WindowModal</enum>
+  </property>
+  <property name="windowTitle">
+   <string>Apply Page Number Settings</string>
+  </property>
+  <layout class="QVBoxLayout" name="verticalLayout">
+   <item>
+    <widget class="QGroupBox" name="scopeGroupBox">
+     <property name="title">
+      <string>Apply to</string>
+     </property>
+     <layout class="QVBoxLayout" name="scopeLayout">
+      <item><widget class="QRadioButton" name="thisPageRB"><property name="text"><string>This page only (already applied)</string></property><property name="checked"><bool>true</bool></property></widget></item>
+      <item><widget class="QRadioButton" name="allPagesRB"><property name="text"><string>All pages</string></property></widget></item>
+      <item><widget class="QRadioButton" name="thisPageAndFollowersRB"><property name="text"><string>This page and the following ones</string></property></widget></item>
+      <item><widget class="QRadioButton" name="thisEveryOtherRB"><property name="text"><string>This page and the following every other page</string></property></widget></item>
+      <item><widget class="QRadioButton" name="everyOtherRB"><property name="text"><string>Every other page</string></property></widget></item>
+      <item><widget class="QRadioButton" name="selectedPagesRB"><property name="text"><string>Selected pages</string></property></widget></item>
+      <item><widget class="QLabel" name="selectedPagesHint"><property name="text"><string>Use Ctrl+Click / Shift+Click to select multiple pages.</string></property></widget></item>
+      <item><widget class="QRadioButton" name="everyOtherSelectedRB"><property name="text"><string>Every other selected page</string></property></widget></item>
+      <item><widget class="QLabel" name="everyOtherSelectedHint"><property name="text"><string>The current page will be included.</string></property></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="applyPartsGroupBox">
+     <property name="title"><string>Apply parameters</string></property>
+     <layout class="QVBoxLayout" name="applyPartsLayout">
+      <item><widget class="QCheckBox" name="applyRegionCheckBox"><property name="text"><string>Page number region</string></property><property name="checked"><bool>true</bool></property></widget></item>
+      <item><widget class="QCheckBox" name="applyNoNumberCheckBox"><property name="text"><string>Intentionally has no number</string></property><property name="checked"><bool>true</bool></property></widget></item>
+      <item><widget class="QCheckBox" name="applyDocumentNumberCheckBox"><property name="text"><string>Document number (ignore in page sequence)</string></property><property name="checked"><bool>true</bool></property></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation"><enum>Qt::Vertical</enum></property>
+     <property name="sizeHint" stdset="0"><size><width>20</width><height>0</height></size></property>
+    </spacer>
+   </item>
+   <item>
+    <widget class="QDialogButtonBox" name="buttonBox">
+     <property name="standardButtons"><set>QDialogButtonBox::Cancel|QDialogButtonBox::Ok</set></property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections>
+  <connection><sender>buttonBox</sender><signal>rejected()</signal><receiver>page_number::ApplyDialog</receiver><slot>reject()</slot><hints><hint type="sourcelabel"><x>316</x><y>260</y></hint><hint type="destinationlabel"><x>286</x><y>274</y></hint></hints></connection>
+ </connections>
+</ui>

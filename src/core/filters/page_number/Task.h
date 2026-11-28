@@ -32,7 +32,7 @@ class Task {
        std::shared_ptr<Settings> settings,
        const PageId& pageId,
        bool batch,
-       std::vector<QRectF> regions);
+       QRectF region);
   ~Task();
 
   FilterResultPtr process(const TaskStatus& status, const FilterData& data, const QPolygonF& contentRectPhys);
@@ -45,7 +45,7 @@ class Task {
   std::shared_ptr<Settings> m_settings;
   PageId m_pageId;
   bool m_batchProcessing;
-  std::vector<QRectF> m_regions;
+  QRectF m_region;
 };
 
 }  // namespace page_number

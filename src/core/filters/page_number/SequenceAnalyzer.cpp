@@ -74,7 +74,7 @@ std::vector<PageWarning> SequenceAnalyzer::analyze(const std::vector<PageObserva
     std::optional<int> number;
     bool reliable = false;
 
-    if (page.confirmedNoNumber) {
+    if (page.confirmedNoNumber || page.documentNumber) {
       continue;
     } else if (!page.manualNumber.isEmpty()) {
       number = parseNumber(page.manualNumber);
