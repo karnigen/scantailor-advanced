@@ -1748,8 +1748,11 @@ void MainWindow::savePageNumberRegions(const std::set<PageId>& requestedPages, c
 }
 
 void MainWindow::requestPageNumberRecognition(const PageId& pageId) {
-  if (!isProjectLoaded() || isBatchProcessingInProgress() || pageId.isNull()
-      || m_pageNumberRecognitionPages.find(pageId) != m_pageNumberRecognitionPages.end()) {
+  if (!isProjectLoaded() || isBatchProcessingInProgress() || pageId.isNull()) {
+    return;
+  }
+  if (m_pageNumberRecognitionPages.find(pageId) != m_pageNumberRecognitionPages.end()) {
+    QMainWindow::statusBar()->showMessage(tr("Page number recognition is already queued or running."), 1000);
     return;
   }
 
@@ -1770,7 +1773,7 @@ void MainWindow::requestPageNumberRecognition(const PageId& pageId) {
       requestedPage,
       createCompositeTask(requestedPage, m_stages->pageNumberFilterIdx(), /*batch=*/false, /*debug=*/false, {},
                           /*forcePageNumberRecognition=*/true));
-  QMainWindow::statusBar()->showMessage(tr("Page number recognition queued."));
+  QMainWindow::statusBar()->showMessage(tr("Page number recognition queued."), 1000);
   feedPageNumberRecognitionQueue();
 }
 

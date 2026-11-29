@@ -15,6 +15,7 @@
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
 #include <QSignalBlocker>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -49,6 +50,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_heightSpin(new QDoubleSpinBox(this)),
       m_applyToButton(new QPushButton(tr("Apply to ..."), this)),
       m_engineMessage(new QLabel(this)),
+      m_recognitionStatus(new QLabel(this)),
       m_resultMessage(new QLabel(this)),
       m_warningMessage(new QLabel(this)),
       m_statisticsMessage(new QLabel(this)),
@@ -57,7 +59,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_confirmNoNumber(new QCheckBox(tr("This page intentionally has no number"), this)),
       m_recognizeButton(new QPushButton(tr("Recognize ..."), this)),
       m_cancelRecognitionButton(new QPushButton(tr("Cancel OCR"), this)),
-      m_saveRegionButton(new QPushButton(tr("Save..."), this)) {
+      m_saveRegionButton(new QPushButton(tr("Save region..."), this)) {
   auto* layout = new QVBoxLayout(this);
 
   auto* recognitionGroup = new CollapsibleGroupBox(tr("Page number recognition"), this);
@@ -96,6 +98,11 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   updateOcrControls();
   m_engineMessage->setWordWrap(true);
   recognitionLayout->addWidget(m_engineMessage);
+  m_recognitionStatus->setObjectName(QStringLiteral("pageNumberRecognitionStatus"));
+  m_recognitionStatus->setWordWrap(true);
+  m_recognitionStatus->setStyleSheet(QStringLiteral("font-weight: bold;"));
+  m_recognitionStatus->hide();
+  recognitionLayout->addWidget(m_recognitionStatus);
   auto* recognitionActionsLayout = new QHBoxLayout;
   recognitionActionsLayout->addWidget(m_recognizeButton, 1);
   recognitionActionsLayout->addWidget(m_cancelRecognitionButton);
@@ -288,7 +295,11 @@ void OptionsWidget::setProcessingActive(const bool active) {
 }
 
 void OptionsWidget::setManualRecognitionActive(const bool active) {
+  m_recognizeButton->setEnabled(!active);
+  m_recognizeButton->setText(active ? tr("OCR running...") : tr("Recognize ..."));
   m_cancelRecognitionButton->setVisible(active);
+  m_recognitionStatus->setText(active ? tr("Page number OCR is running or queued. Please wait.") : QString());
+  m_recognitionStatus->setVisible(active);
 }
 
 void OptionsWidget::setCurrentImageTransform(const QSize& originalImageSize,
@@ -458,6 +469,13 @@ void OptionsWidget::updateSummary() {
 void OptionsWidget::recognizeCurrentPage() {
   m_resultMessage->setText(tr("Page number recognition queued."));
   emit pageNumberRecognitionRequested(m_pageId);
+  showRecognitionFeedback();
+}
+
+void OptionsWidget::showRecognitionFeedback() {
+  const QPoint position = m_recognizeButton->mapToGlobal(m_recognizeButton->rect().center());
+  QToolTip::showText(position, tr("Page number OCR queued. You can continue working while it runs."), this, QRect(),
+                     1500);
 }
 
 void OptionsWidget::showRecognitionDialog() {
@@ -471,6 +489,7 @@ void OptionsWidget::showRecognitionDialog() {
     for (const PageId& pageId : pages) {
       emit pageNumberRecognitionRequested(pageId);
     }
+    showRecognitionFeedback();
   });
   dialog->show();
 }

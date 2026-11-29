@@ -44,6 +44,7 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtTest/QtTest>
@@ -359,16 +360,20 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   const PageId pageId;
   page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
   widget.preUpdateUI(pageId);
+  widget.show();
+  QApplication::processEvents();
 
   auto* recognitionGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberRecognitionGroup"));
   auto* autoRecognition = widget.findChild<QCheckBox*>(QStringLiteral("automaticPageNumberRecognition"));
   auto* recognizeButton = widget.findChild<QPushButton*>(QStringLiteral("recognizePages"));
   auto* cancelButton = widget.findChild<QPushButton*>(QStringLiteral("cancelPageNumberRecognition"));
+  auto* recognitionStatus = widget.findChild<QLabel*>(QStringLiteral("pageNumberRecognitionStatus"));
   auto* processingIndicator = widget.findChild<QLabel*>(QStringLiteral("pageNumberProcessingIndicator"));
   QVERIFY(recognitionGroup);
   QVERIFY(autoRecognition);
   QVERIFY(recognizeButton);
   QVERIFY(cancelButton);
+  QVERIFY(recognitionStatus);
   QVERIFY(processingIndicator);
   const QString idleTooltip = processingIndicator->toolTip();
   QVERIFY(!idleTooltip.isEmpty());
@@ -407,11 +412,19 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   QVERIFY(recognizeDialogButton);
   recognizeDialogButton->click();
   QCOMPARE(recognitionRequestCount, 1);
+  QCOMPARE(QToolTip::text(), QStringLiteral("Page number OCR queued. You can continue working while it runs."));
   widget.setManualRecognitionActive(true);
+  QVERIFY(!recognizeButton->isEnabled());
+  QCOMPARE(recognizeButton->text(), QStringLiteral("OCR running..."));
+  QVERIFY(!recognitionStatus->isHidden());
+  QVERIFY(recognitionStatus->text().contains(QStringLiteral("Please wait")));
   QVERIFY(!cancelButton->isHidden());
   cancelButton->click();
   QCOMPARE(cancelSpy.count(), 1);
   widget.setManualRecognitionActive(false);
+  QVERIFY(recognizeButton->isEnabled());
+  QCOMPARE(recognizeButton->text(), QStringLiteral("Recognize ..."));
+  QVERIFY(recognitionStatus->isHidden());
   QVERIFY(cancelButton->isHidden());
   QVERIFY(!settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
 }
@@ -534,7 +547,7 @@ void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
   QVERIFY(saveButton);
   QVERIFY(saveButton->parentWidget() == regionGroup);
   QVERIFY(saveButton->isEnabled());
-  QCOMPARE(saveButton->text(), QStringLiteral("Save..."));
+  QCOMPARE(saveButton->text(), QStringLiteral("Save region..."));
   saveButton->click();
 
   auto* dialog = widget.findChild<QDialog*>(QStringLiteral("savePageNumberRegionsDialog"));

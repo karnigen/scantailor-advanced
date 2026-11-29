@@ -62,6 +62,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void saveRegion(const QRectF& region);
   void updateResultMessage();
   void updateSummary();
+  void showRecognitionFeedback();
   void showApplyToDialog();
   void showRecognitionDialog();
   void showSaveDialog();
@@ -89,6 +90,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QDoubleSpinBox* m_heightSpin;
   QPushButton* m_applyToButton;
   QLabel* m_engineMessage;
+  QLabel* m_recognitionStatus;
   QLabel* m_resultMessage;
   QLabel* m_warningMessage;
   QLabel* m_statisticsMessage;
