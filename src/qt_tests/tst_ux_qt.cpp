@@ -30,6 +30,7 @@
 #include <QDialogButtonBox>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -464,6 +465,7 @@ void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
   QVERIFY(menu);
   QCOMPARE(QStringList({menu->actions().at(0)->text(), menu->actions().at(1)->text()}),
            QStringList({QStringLiteral("Recognize this page"), QStringLiteral("Save this page")}));
+  QCOMPARE(menu->actions().at(0)->shortcut(), QKeySequence(Qt::Key_Space));
   QPointer<QMenu> menuGuard(menu);
   menu->actions().at(0)->trigger();
   QVERIFY(!menu->isVisible());

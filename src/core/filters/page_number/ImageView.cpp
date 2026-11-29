@@ -6,6 +6,7 @@
 #include <QColor>
 #include <QContextMenuEvent>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -122,6 +123,7 @@ void ImageView::contextMenuEvent(QContextMenuEvent* event) {
   auto* const menu = new QMenu(window());
   connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
   QAction* const recognizeAction = menu->addAction(tr("Recognize this page"));
+  recognizeAction->setShortcut(QKeySequence(Qt::Key_Space));
   QAction* const saveAction = menu->addAction(tr("Save this page"));
   saveAction->setToolTip(tr("Save only this page's region."));
   connect(recognizeAction, &QAction::triggered, menu, &QMenu::close);
