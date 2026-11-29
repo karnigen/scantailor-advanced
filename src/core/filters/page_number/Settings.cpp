@@ -41,11 +41,13 @@ void Settings::clear() {
   m_ollamaModel = QStringLiteral("qwen3-vl:4b");
   m_ollamaHost = QStringLiteral("127.0.0.1");
   m_ollamaPort = 11434;
+  m_automaticRecognitionEnabled = false;
   m_defaultRegion = initialDefaultRegion();
   m_legacySectionRegions.clear();
   m_pageRegions.clear();
   m_pendingFilteredRegions.clear();
   m_regionRevisions.clear();
+  m_recognitionRequests.clear();
   m_configurationRevision = 1;
   ++m_thumbnailRevision;
   m_pageResults.clear();
@@ -95,12 +97,21 @@ void Settings::performRelinking(const AbstractRelinker& relinker) {
     newPageId.imageId().setFilePath(relinker.substitutionPathFor(oldPath));
     newRegionRevisions.emplace(std::move(newPageId), revision);
   }
+  std::unordered_set<PageId> newRecognitionRequests;
+  newRecognitionRequests.reserve(m_recognitionRequests.size());
+  for (const PageId& oldPageId : m_recognitionRequests) {
+    const RelinkablePath oldPath(oldPageId.imageId().filePath(), RelinkablePath::File);
+    PageId newPageId(oldPageId);
+    newPageId.imageId().setFilePath(relinker.substitutionPathFor(oldPath));
+    newRecognitionRequests.insert(std::move(newPageId));
+  }
 
   m_pageResults.swap(newResults);
   m_legacySectionRegions.swap(newSectionRegions);
   m_pageRegions.swap(newPageRegions);
   m_pendingFilteredRegions.swap(newPendingFilteredRegions);
   m_regionRevisions.swap(newRegionRevisions);
+  m_recognitionRequests.swap(newRecognitionRequests);
   ++m_thumbnailRevision;
 }
 
@@ -147,6 +158,14 @@ void Settings::removePagesMissingFrom(const PageSequence& pages) {
   for (auto it = m_pendingFilteredRegions.begin(); it != m_pendingFilteredRegions.end();) {
     if (existingPages.find(it->first) == existingPages.end()) {
       it = m_pendingFilteredRegions.erase(it);
+      changed = true;
+    } else {
+      ++it;
+    }
+  }
+  for (auto it = m_recognitionRequests.begin(); it != m_recognitionRequests.end();) {
+    if (existingPages.find(*it) == existingPages.end()) {
+      it = m_recognitionRequests.erase(it);
       changed = true;
     } else {
       ++it;
@@ -228,6 +247,42 @@ bool Settings::setOllamaEndpoint(const QString& host, const int port) {
     ++m_thumbnailRevision;
   }
   return true;
+}
+
+bool Settings::automaticRecognitionEnabled() const {
+  QMutexLocker locker(&m_mutex);
+  return m_automaticRecognitionEnabled;
+}
+
+void Settings::setAutomaticRecognitionEnabled(const bool enabled) {
+  QMutexLocker locker(&m_mutex);
+  m_automaticRecognitionEnabled = enabled;
+}
+
+void Settings::requestRecognition(const PageId& pageId) {
+  QMutexLocker locker(&m_mutex);
+  m_recognitionRequests.insert(pageId);
+}
+
+void Settings::clearRecognitionRequest(const PageId& pageId) {
+  QMutexLocker locker(&m_mutex);
+  m_recognitionRequests.erase(pageId);
+}
+
+bool Settings::shouldRunOcr(const PageId& pageId,
+                            const std::uint64_t configurationRevision,
+                            const std::uint64_t regionRevision,
+                            const bool batch) const {
+  QMutexLocker locker(&m_mutex);
+  if (m_recognitionRequests.find(pageId) != m_recognitionRequests.end()) {
+    return true;
+  }
+
+  const auto resultIt = m_pageResults.find(pageId);
+  const bool resultIsCurrent = resultIt != m_pageResults.end() && resultIt->second.processed
+                               && resultIt->second.configurationRevision == configurationRevision
+                               && resultIt->second.regionRevision == regionRevision;
+  return !resultIsCurrent && (batch || m_automaticRecognitionEnabled);
 }
 
 QRectF Settings::defaultRegion() const {

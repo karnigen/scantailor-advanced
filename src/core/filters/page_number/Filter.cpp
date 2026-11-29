@@ -117,6 +117,7 @@ QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc)
   filterEl.setAttribute("language", m_settings->language());
   filterEl.setAttribute("ocr-engine", m_settings->ocrBackend() == OcrBackend::Ollama ? "ollama" : "tesseract");
   filterEl.setAttribute("ollama-model", m_settings->ollamaModel());
+  filterEl.setAttribute("automatic-recognition", m_settings->automaticRecognitionEnabled() ? "1" : "0");
 
   appendRegion(doc, filterEl, m_settings->defaultRegion());
 
@@ -175,6 +176,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
     return;
   }
 
+  m_settings->setAutomaticRecognitionEnabled(filterEl.attribute("automatic-recognition") == QLatin1String("1"));
   const QString language = filterEl.attribute("language");
   if (!language.isEmpty()) {
     m_settings->setLanguage(language);

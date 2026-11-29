@@ -271,3 +271,30 @@ void TestUxQt::testPageNumberManualOverrideCanBeCleared() {
   QVERIFY(settings->pageResult(pageId).manualNumber.isEmpty());
   QCOMPARE(settings->displayNumberForPage(pageId), QStringLiteral("8"));
 }
+
+void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
+  auto settings = std::make_shared<page_number::Settings>();
+  auto pages = std::make_shared<ProjectPages>();
+  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  const PageId pageId;
+  page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
+  widget.preUpdateUI(pageId);
+
+  auto* autoRecognition = widget.findChild<QCheckBox*>(QStringLiteral("automaticPageNumberRecognition"));
+  auto* recognizeButton = widget.findChild<QPushButton*>(QStringLiteral("recognizeCurrentPage"));
+  QVERIFY(autoRecognition);
+  QVERIFY(recognizeButton);
+  QVERIFY(!autoRecognition->isChecked());
+  QVERIFY(!settings->automaticRecognitionEnabled());
+  QSignalSpy settingsChangedSpy(&widget, &FilterOptionsWidget::projectSettingsChanged);
+  QVERIFY(settingsChangedSpy.isValid());
+
+  autoRecognition->setChecked(true);
+  QVERIFY(settings->automaticRecognitionEnabled());
+  autoRecognition->setChecked(false);
+  QVERIFY(!settings->automaticRecognitionEnabled());
+  QCOMPARE(settingsChangedSpy.count(), 2);
+
+  QTest::mouseClick(recognizeButton, Qt::LeftButton);
+  QVERIFY(settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
+}

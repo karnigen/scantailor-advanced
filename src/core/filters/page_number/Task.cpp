@@ -144,8 +144,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   const std::uint64_t regionRevision = m_settings->regionRevision(m_pageId);
   PageResult pageResult = m_settings->pageResult(m_pageId);
 
-  if (!pageResult.processed || pageResult.configurationRevision != revision
-      || pageResult.regionRevision != regionRevision) {
+  if (m_settings->shouldRunOcr(m_pageId, revision, regionRevision, m_batchProcessing)) {
     const QString language = m_settings->language();
     const QImage ocrImage = transformForOcr(data);
     QRectF bestBounds;
@@ -193,6 +192,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     }
 
     m_settings->setOcrResult(m_pageId, recognized, bestConfidence, bestBounds, errorMessage, revision, regionRevision);
+    m_settings->clearRecognitionRequest(m_pageId);
     pageResult = m_settings->pageResult(m_pageId);
   }
 

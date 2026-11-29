@@ -68,6 +68,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QRectF m_filteredBounds;
   bool m_hasImageTransform = false;
   QString m_languageDiscoveryError;
+  QCheckBox* m_autoRecognitionCheckBox;
   QComboBox* m_ocrBackendCombo;
   QLabel* m_languageLabel;
   QComboBox* m_languageCombo;

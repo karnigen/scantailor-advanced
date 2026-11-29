@@ -159,6 +159,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void reloadRequested();
 
+  void projectSettingsChanged();
+
   void startBatchProcessing();
 
   void stopBatchProcessing(MainAreaAction mainArea = UPDATE_MAIN_AREA);

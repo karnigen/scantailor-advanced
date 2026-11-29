@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "PageId.h"
@@ -57,6 +58,14 @@ class Settings {
   QString ollamaModel() const;
   bool setOllamaModel(const QString& model);
   bool setOllamaEndpoint(const QString& host, int port);
+  bool automaticRecognitionEnabled() const;
+  void setAutomaticRecognitionEnabled(bool enabled);
+  void requestRecognition(const PageId& pageId);
+  void clearRecognitionRequest(const PageId& pageId);
+  bool shouldRunOcr(const PageId& pageId,
+                    std::uint64_t configurationRevision,
+                    std::uint64_t regionRevision,
+                    bool batch) const;
 
   QRectF defaultRegion() const;
   bool setDefaultRegion(const QRectF& region);
@@ -101,6 +110,7 @@ class Settings {
   QString m_ollamaModel;
   QString m_ollamaHost;
   int m_ollamaPort;
+  bool m_automaticRecognitionEnabled = false;
   QRectF m_defaultRegion;
   std::unordered_map<PageId, QRectF> m_legacySectionRegions;
   std::unordered_map<PageId, QRectF> m_pageRegions;
@@ -109,6 +119,7 @@ class Settings {
   std::uint64_t m_configurationRevision;
   std::uint64_t m_thumbnailRevision;
   std::unordered_map<PageId, PageResult> m_pageResults;
+  std::unordered_set<PageId> m_recognitionRequests;
 };
 
 }  // namespace page_number

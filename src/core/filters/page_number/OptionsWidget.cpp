@@ -36,6 +36,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     : m_settings(std::move(settings)),
       m_pages(std::move(pages)),
       m_pageSelectionAccessor(pageSelectionAccessor),
+      m_autoRecognitionCheckBox(new QCheckBox(tr("Automatically recognize pages"), this)),
       m_ocrBackendCombo(new QComboBox(this)),
       m_languageLabel(new QLabel(tr("Tesseract language"), this)),
       m_languageCombo(new QComboBox(this)),
@@ -50,8 +51,14 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_manualNumber(new QLineEdit(this)),
       m_sectionStart(new QCheckBox(tr("Intentional numbering change (start a new section)"), this)),
       m_confirmNoNumber(new QCheckBox(tr("This page intentionally has no number"), this)),
-      m_retryButton(new QPushButton(tr("Recognize this page again"), this)) {
+      m_retryButton(new QPushButton(tr("Recognize this page"), this)) {
   auto* layout = new QVBoxLayout(this);
+  m_autoRecognitionCheckBox->setObjectName(QStringLiteral("automaticPageNumberRecognition"));
+  m_retryButton->setObjectName(QStringLiteral("recognizeCurrentPage"));
+  m_autoRecognitionCheckBox->setToolTip(
+      tr("Run OCR when opening pages with no current result. Batch processing still recognizes pages without a "
+         "current result. Leave this off while editing regions to keep page navigation responsive."));
+  layout->addWidget(m_autoRecognitionCheckBox);
   auto* form = new QFormLayout;
   layout->addLayout(form);
 
@@ -117,6 +124,11 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       emit reloadRequested();
     }
   });
+  connect(m_autoRecognitionCheckBox, &QCheckBox::toggled, this, [this](const bool enabled) {
+    m_settings->setAutomaticRecognitionEnabled(enabled);
+    emit projectSettingsChanged();
+    emit reloadRequested();
+  });
   connect(m_ocrBackendCombo, &QComboBox::activated, this, [this](const int index) {
     const OcrBackend backend = m_ocrBackendCombo->itemData(index).toString() == QLatin1String("tesseract")
                                    ? OcrBackend::Tesseract
@@ -167,6 +179,10 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
   m_pageId = pageId;
   m_hasImageTransform = false;
   updateOcrControls();
+  {
+    const QSignalBlocker blocker(m_autoRecognitionCheckBox);
+    m_autoRecognitionCheckBox->setChecked(m_settings->automaticRecognitionEnabled());
+  }
   {
     const QSignalBlocker blocker(m_languageCombo);
     const QString language = m_settings->language();
@@ -267,10 +283,10 @@ void OptionsWidget::saveRegion(const QRectF& region) {
 void OptionsWidget::updateResultMessage() {
   const PageResult result = m_settings->pageResult(m_pageId);
   if (!result.processed) {
-    m_resultMessage->setText(tr("No current OCR result. Recognize this page to update it."));
+    m_resultMessage->setText(tr("No current OCR result. Recognize this page or run batch processing."));
   } else if (result.configurationRevision != m_settings->configurationRevision()
              || result.regionRevision != m_settings->regionRevision(m_pageId)) {
-    m_resultMessage->setText(tr("Search settings changed. Recognize this page again to update the result."));
+    m_resultMessage->setText(tr("Search settings changed. Recognize this page or run batch processing."));
   } else if (result.recognizedNumber.isEmpty()) {
     m_resultMessage->setText(tr("No OCR number detected."));
   } else if (result.confidence < 0.0) {
@@ -335,7 +351,7 @@ void OptionsWidget::updateSummary() {
 }
 
 void OptionsWidget::retryRecognition() {
-  m_settings->invalidateRecognition(m_pageId);
+  m_settings->requestRecognition(m_pageId);
   updateResultMessage();
   emit reloadRequested();
 }

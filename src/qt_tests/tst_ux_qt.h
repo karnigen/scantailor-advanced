@@ -20,4 +20,5 @@ class TestUxQt : public QObject {
   void testSettingsDialogSelectsPageNumberOcrModel();
   void testSettingsDialogDiscoversOllamaModels();
   void testPageNumberManualOverrideCanBeCleared();
+  void testPageNumberRecognitionIsManualByDefaultAndCanBeRequested();
 };

@@ -28,6 +28,8 @@ class FilterOptionsWidget : public QWidget {
 
   void invalidateAllThumbnails();
 
+  void projectSettingsChanged();
+
   /**
    * After we've got rid of "Widest Page" / "Tallest Page" links,
    * there is no one using this signal.  It's a candidate for removal.

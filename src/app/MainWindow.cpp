@@ -964,6 +964,7 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   connect(widget, SIGNAL(invalidateThumbnail(const PageId&)), this, SLOT(invalidateThumbnail(const PageId&)));
   connect(widget, SIGNAL(invalidateThumbnail(const PageInfo&)), this, SLOT(invalidateThumbnail(const PageInfo&)));
   connect(widget, SIGNAL(invalidateAllThumbnails()), this, SLOT(invalidateAllThumbnails()));
+  connect(widget, SIGNAL(projectSettingsChanged()), this, SLOT(projectSettingsChanged()));
   connect(widget, SIGNAL(goToPage(const PageId&)), this, SLOT(goToPage(const PageId&)));
 }  // MainWindow::setOptionsWidget
 
@@ -1611,6 +1612,12 @@ void MainWindow::pageOrderingChanged(int idx) {
 void MainWindow::reloadRequested() {
   // Start loading / processing the current page.
   updateMainArea();
+}
+
+void MainWindow::projectSettingsChanged() {
+  if (isProjectLoaded()) {
+    m_projectModifiedTimer.start(300);
+  }
 }
 
 void MainWindow::startBatchProcessing() {

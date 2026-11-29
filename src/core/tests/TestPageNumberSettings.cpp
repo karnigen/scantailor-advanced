@@ -33,6 +33,29 @@ TEST_CASE("PageNumberSettingsTestSuite / validate language arguments and preserv
   CHECK(settings.language() == "eng+deu");
 }
 
+TEST_CASE("PageNumberSettingsTestSuite / run OCR only when enabled, requested, or needed by batch") {
+  page_number::Settings settings;
+  const PageId pageId(ImageId(std::filesystem::path("ocr-policy.tif")));
+  const std::uint64_t configurationRevision = settings.configurationRevision();
+  const std::uint64_t regionRevision = settings.regionRevision(pageId);
+
+  CHECK_FALSE(settings.automaticRecognitionEnabled());
+  CHECK_FALSE(settings.shouldRunOcr(pageId, configurationRevision, regionRevision, false));
+  CHECK(settings.shouldRunOcr(pageId, configurationRevision, regionRevision, true));
+
+  settings.setAutomaticRecognitionEnabled(true);
+  CHECK(settings.shouldRunOcr(pageId, configurationRevision, regionRevision, false));
+  settings.setOcrResult(pageId, QStringLiteral("12"), -1.0, QRectF(), QString(), configurationRevision, regionRevision);
+  CHECK_FALSE(settings.shouldRunOcr(pageId, configurationRevision, regionRevision, false));
+  CHECK_FALSE(settings.shouldRunOcr(pageId, configurationRevision, regionRevision, true));
+
+  settings.requestRecognition(pageId);
+  CHECK(settings.shouldRunOcr(pageId, configurationRevision, regionRevision, false));
+  settings.clearRecognitionRequest(pageId);
+  CHECK_FALSE(settings.shouldRunOcr(pageId, configurationRevision, regionRevision, false));
+  CHECK(settings.shouldRunOcr(pageId, configurationRevision + 1, regionRevision, true));
+}
+
 TEST_CASE("PageNumberSettingsTestSuite / select Ollama or Tesseract and persist supported Qwen models") {
   page_number::Settings settings;
   const std::uint64_t initialRevision = settings.configurationRevision();
