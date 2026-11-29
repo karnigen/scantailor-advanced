@@ -18,6 +18,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -31,6 +32,7 @@
 #include <QWidget>
 #include <QtTest/QtTest>
 
+#include <filesystem>
 #include <memory>
 
 #include "PageSelectionAccessor.h"
@@ -297,4 +299,31 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
 
   QTest::mouseClick(recognizeButton, Qt::LeftButton);
   QVERIFY(settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
+}
+
+void TestUxQt::testPageNumberRegionImageCanBeSavedWithoutOcr() {
+  auto settings = std::make_shared<page_number::Settings>();
+  auto pages = std::make_shared<ProjectPages>();
+  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  const PageId pageId(ImageId(std::filesystem::path("region-export.tif")));
+  QVERIFY(settings->setRegionForPage(pageId, QRectF(0.25, 0.25, 0.5, 0.5)));
+
+  page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
+  widget.preUpdateUI(pageId);
+  QImage sourceImage(8, 8, QImage::Format_RGB32);
+  sourceImage.fill(Qt::white);
+  sourceImage.setPixelColor(2, 2, QColor(Qt::red));
+  widget.setCurrentImageTransform(sourceImage, QTransform(), QRectF(0.0, 0.0, 8.0, 8.0));
+
+  QImage savedRegion;
+  connect(&widget, &page_number::OptionsWidget::saveRegionImageRequested, &widget,
+          [&savedRegion](const PageId&, const QImage& image) { savedRegion = image; });
+  auto* saveButton = widget.findChild<QPushButton*>(QStringLiteral("savePageNumberRegion"));
+  QVERIFY(saveButton);
+  QVERIFY(saveButton->isEnabled());
+  saveButton->click();
+
+  QCOMPARE(savedRegion.size(), QSize(4, 4));
+  QCOMPARE(savedRegion.pixelColor(0, 0), QColor(Qt::red));
+  QVERIFY(!settings->pageResult(pageId).processed);
 }

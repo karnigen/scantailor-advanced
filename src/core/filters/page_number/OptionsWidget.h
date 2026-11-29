@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QImage>
 #include <QRectF>
 #include <QSize>
 #include <QString>
@@ -37,7 +38,7 @@ class OptionsWidget : public FilterOptionsWidget {
 
   void preUpdateUI(const PageId& pageId);
   void postUpdateUI();
-  void setCurrentImageTransform(const QSize& originalImageSize,
+  void setCurrentImageTransform(const QImage& originalImage,
                                 const QTransform& imageToFiltered,
                                 const QRectF& filteredBounds);
   QRectF region() const;
@@ -45,6 +46,7 @@ class OptionsWidget : public FilterOptionsWidget {
 
  signals:
   void regionsChanged();
+  void saveRegionImageRequested(const PageId& pageId, const QImage& image);
 
  private:
   void updateRegionControls();
@@ -63,6 +65,7 @@ class OptionsWidget : public FilterOptionsWidget {
   std::shared_ptr<ProjectPages> m_pages;
   PageSelectionAccessor m_pageSelectionAccessor;
   PageId m_pageId;
+  QImage m_originalImage;
   QSize m_originalImageSize;
   QTransform m_imageToFiltered;
   QRectF m_filteredBounds;
@@ -84,6 +87,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QCheckBox* m_sectionStart;
   QCheckBox* m_confirmNoNumber;
   QPushButton* m_retryButton;
+  QPushButton* m_saveRegionButton;
 };
 
 }  // namespace page_number

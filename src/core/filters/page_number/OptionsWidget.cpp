@@ -51,7 +51,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_manualNumber(new QLineEdit(this)),
       m_sectionStart(new QCheckBox(tr("Intentional numbering change (start a new section)"), this)),
       m_confirmNoNumber(new QCheckBox(tr("This page intentionally has no number"), this)),
-      m_retryButton(new QPushButton(tr("Recognize this page"), this)) {
+      m_retryButton(new QPushButton(tr("Recognize this page"), this)),
+      m_saveRegionButton(new QPushButton(tr("Save region image"), this)) {
   auto* layout = new QVBoxLayout(this);
   m_autoRecognitionCheckBox->setObjectName(QStringLiteral("automaticPageNumberRecognition"));
   m_retryButton->setObjectName(QStringLiteral("recognizeCurrentPage"));
@@ -116,6 +117,10 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_warningMessage->setWordWrap(true);
   layout->addWidget(m_warningMessage);
   layout->addWidget(m_retryButton);
+  m_saveRegionButton->setObjectName(QStringLiteral("savePageNumberRegion"));
+  m_saveRegionButton->setToolTip(tr("Save the current page-number region as a PNG image without running OCR."));
+  m_saveRegionButton->setEnabled(false);
+  layout->addWidget(m_saveRegionButton);
   layout->addStretch(1);
 
   connect(m_languageCombo, &QComboBox::activated, this, [this](const int index) {
@@ -173,11 +178,28 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     emit invalidateAllThumbnails();
   });
   connect(m_retryButton, &QPushButton::clicked, this, [this] { retryRecognition(); });
+  connect(m_saveRegionButton, &QPushButton::clicked, this, [this] {
+    if (m_originalImage.isNull() || !m_hasImageTransform || m_pageId.isNull()) {
+      QMessageBox::warning(this, tr("Save region image"), tr("The current page image is not available."));
+      return;
+    }
+
+    const QRectF pageRegion = region();
+    const QRectF sourceRegion(pageRegion.x() * m_originalImage.width(), pageRegion.y() * m_originalImage.height(),
+                              pageRegion.width() * m_originalImage.width(),
+                              pageRegion.height() * m_originalImage.height());
+    const QImage transformedImage = transformPageForNumberRegion(m_originalImage, m_imageToFiltered, m_filteredBounds);
+    const QRectF transformedRegion = m_imageToFiltered.mapRect(sourceRegion).translated(-m_filteredBounds.topLeft());
+    const QRect cropRect = regionInPixels(transformedRegion, transformedImage.size());
+    emit saveRegionImageRequested(m_pageId, cropRect.isEmpty() ? QImage() : transformedImage.copy(cropRect));
+  });
 }
 
 void OptionsWidget::preUpdateUI(const PageId& pageId) {
   m_pageId = pageId;
   m_hasImageTransform = false;
+  m_originalImage = {};
+  m_saveRegionButton->setEnabled(false);
   updateOcrControls();
   {
     const QSignalBlocker blocker(m_autoRecognitionCheckBox);
@@ -222,13 +244,15 @@ void OptionsWidget::postUpdateUI() {
   updateSummary();
 }
 
-void OptionsWidget::setCurrentImageTransform(const QSize& originalImageSize,
+void OptionsWidget::setCurrentImageTransform(const QImage& originalImage,
                                              const QTransform& imageToFiltered,
                                              const QRectF& filteredBounds) {
-  m_originalImageSize = originalImageSize;
+  m_originalImage = originalImage;
+  m_originalImageSize = originalImage.size();
   m_imageToFiltered = imageToFiltered;
   m_filteredBounds = filteredBounds;
-  m_hasImageTransform = !originalImageSize.isEmpty() && !filteredBounds.isEmpty();
+  m_hasImageTransform = !originalImage.isNull() && !filteredBounds.isEmpty();
+  m_saveRegionButton->setEnabled(m_hasImageTransform);
 }
 
 QRectF OptionsWidget::region() const {

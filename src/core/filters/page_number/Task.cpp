@@ -4,8 +4,6 @@
 #include "Task.h"
 
 #include <QImage>
-#include <QPainter>
-#include <QtMath>
 
 #include <algorithm>
 #include <optional>
@@ -24,41 +22,7 @@
 #include "filters/output/Task.h"
 
 namespace page_number {
-namespace {
-
-QImage transformForOcr(const FilterData& data) {
-  const QRectF& resultingRect = data.xform().resultingRect();
-  const QSize transformedSize(qCeil(resultingRect.width()), qCeil(resultingRect.height()));
-  if (transformedSize.isEmpty()) {
-    return {};
-  }
-
-  QImage transformed(transformedSize, QImage::Format_ARGB32);
-  transformed.setDotsPerMeterX(data.origImage().dotsPerMeterX());
-  transformed.setDotsPerMeterY(data.origImage().dotsPerMeterY());
-  transformed.fill(Qt::white);
-
-  QTransform transform = data.xform().transform();
-  transform.setMatrix(transform.m11(), transform.m12(), transform.m13(), transform.m21(), transform.m22(),
-                      transform.m23(), transform.m31() - resultingRect.left(), transform.m32() - resultingRect.top(),
-                      transform.m33());
-  QPainter painter(&transformed);
-  painter.setRenderHint(QPainter::SmoothPixmapTransform);
-  painter.setWorldTransform(transform);
-  painter.drawImage(QPointF(0.0, 0.0), data.origImage());
-  return transformed;
-}
-
-QRect regionInPixels(const QRectF& region, const QSize& imageSize) {
-  const int left = qFloor(region.x());
-  const int top = qFloor(region.y());
-  const int right = qCeil(region.right());
-  const int bottom = qCeil(region.bottom());
-  return QRect(QPoint(left, top), QPoint(right - 1, bottom - 1))
-      .intersected(QRect(0, 0, imageSize.width(), imageSize.height()));
-}
-
-}  // namespace
+namespace {}  // namespace
 
 class Task::UiUpdater : public FilterResult {
  public:
@@ -84,7 +48,7 @@ class Task::UiUpdater : public FilterResult {
     }
 
     OptionsWidget* const optionsWidget = m_filter->optionsWidget();
-    optionsWidget->setCurrentImageTransform(m_image.size(), m_xform.transform(), m_xform.resultingRect());
+    optionsWidget->setCurrentImageTransform(m_image, m_xform.transform(), m_xform.resultingRect());
     optionsWidget->postUpdateUI();
     ui->setOptionsWidget(optionsWidget, ui->KEEP_OWNERSHIP);
 
@@ -146,7 +110,8 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
 
   if (m_settings->shouldRunOcr(m_pageId, revision, regionRevision, m_batchProcessing)) {
     const QString language = m_settings->language();
-    const QImage ocrImage = transformForOcr(data);
+    const QImage ocrImage
+        = transformPageForNumberRegion(data.origImage(), data.xform().transform(), data.xform().resultingRect());
     QRectF bestBounds;
     QString recognized;
     QString errorMessage = pendingRegionError;

@@ -31,6 +31,7 @@
 #include <QFrame>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QImage>
 #include <QImageReader>
 #include <QIntValidator>
 #include <QKeySequence>
@@ -45,6 +46,7 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QResource>
+#include <QSaveFile>
 #include <QScrollBar>
 #include <QSet>
 #include <QSortFilterProxyModel>
@@ -126,6 +128,7 @@
 #include "filters/output/Task.h"
 #include "filters/page_layout/CacheDrivenTask.h"
 #include "filters/page_layout/Task.h"
+#include "filters/page_number/OptionsWidget.h"
 #include "filters/page_split/CacheDrivenTask.h"
 #include "filters/page_split/Task.h"
 #include "filters/select_content/CacheDrivenTask.h"
@@ -966,6 +969,10 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   connect(widget, SIGNAL(invalidateAllThumbnails()), this, SLOT(invalidateAllThumbnails()));
   connect(widget, SIGNAL(projectSettingsChanged()), this, SLOT(projectSettingsChanged()));
   connect(widget, SIGNAL(goToPage(const PageId&)), this, SLOT(goToPage(const PageId&)));
+  if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(widget)) {
+    connect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImageRequested, this,
+            &MainWindow::savePageNumberRegion);
+  }
 }  // MainWindow::setOptionsWidget
 
 ImageViewBase* MainWindow::findPrimaryImageView(QWidget* root) {
@@ -1618,6 +1625,45 @@ void MainWindow::projectSettingsChanged() {
   if (isProjectLoaded()) {
     m_projectModifiedTimer.start(300);
   }
+}
+
+void MainWindow::savePageNumberRegion(const PageId& pageId, const QImage& image) {
+  const QString title = tr("Save region image");
+  if (image.isNull()) {
+    QMessageBox::warning(this, title, tr("The page-number region is outside the visible page area."));
+    return;
+  }
+  if (m_outFileNameGen.outDir().empty()) {
+    QMessageBox::warning(this, title, tr("The project has no output directory configured."));
+    return;
+  }
+
+  const QString outputDirectory = QDir(core::toQString(m_outFileNameGen.outDir())).filePath(QStringLiteral("ph_num"));
+  if (!QDir().mkpath(outputDirectory)) {
+    QMessageBox::warning(this, title, tr("Could not create output directory:\n%1").arg(outputDirectory));
+    return;
+  }
+  const QString baseName = QFileInfo(m_outFileNameGen.fileNameFor(pageId)).completeBaseName();
+  const QString outputPath = QDir(outputDirectory).filePath(baseName + QStringLiteral("_og.png"));
+  QSaveFile outputFile(outputPath);
+  if (!outputFile.open(QIODevice::WriteOnly)) {
+    QMessageBox::warning(this, title,
+                         tr("Could not save region image to %1:\n%2").arg(outputPath, outputFile.errorString()));
+    return;
+  }
+  if (!image.save(&outputFile, "PNG")) {
+    outputFile.cancelWriting();
+    QMessageBox::warning(this, title, tr("Could not encode the region image as PNG."));
+    return;
+  }
+  if (!outputFile.commit()) {
+    QMessageBox::warning(this, title,
+                         tr("Could not save region image to %1:\n%2").arg(outputPath, outputFile.errorString()));
+    return;
+  }
+
+  QMainWindow::statusBar()->showMessage(tr("Saved page-number region to %1").arg(QDir::toNativeSeparators(outputPath)),
+                                        5000);
 }
 
 void MainWindow::startBatchProcessing() {

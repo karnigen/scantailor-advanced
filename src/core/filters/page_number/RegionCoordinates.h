@@ -3,13 +3,49 @@
 
 #pragma once
 
+#include <QImage>
+#include <QPainter>
 #include <QRectF>
 #include <QSize>
 #include <QTransform>
+#include <QtMath>
 
 #include <optional>
 
 namespace page_number {
+
+inline QImage transformPageForNumberRegion(const QImage& image,
+                                           const QTransform& imageToFiltered,
+                                           const QRectF& filteredBounds) {
+  const QSize transformedSize(qCeil(filteredBounds.width()), qCeil(filteredBounds.height()));
+  if (transformedSize.isEmpty()) {
+    return {};
+  }
+
+  QImage transformed(transformedSize, QImage::Format_ARGB32);
+  transformed.setDotsPerMeterX(image.dotsPerMeterX());
+  transformed.setDotsPerMeterY(image.dotsPerMeterY());
+  transformed.fill(Qt::white);
+
+  QTransform transform = imageToFiltered;
+  transform.setMatrix(transform.m11(), transform.m12(), transform.m13(), transform.m21(), transform.m22(),
+                      transform.m23(), transform.m31() - filteredBounds.left(), transform.m32() - filteredBounds.top(),
+                      transform.m33());
+  QPainter painter(&transformed);
+  painter.setRenderHint(QPainter::SmoothPixmapTransform);
+  painter.setWorldTransform(transform);
+  painter.drawImage(QPointF(0.0, 0.0), image);
+  return transformed;
+}
+
+inline QRect regionInPixels(const QRectF& region, const QSize& imageSize) {
+  const int left = qFloor(region.x());
+  const int top = qFloor(region.y());
+  const int right = qCeil(region.right());
+  const int bottom = qCeil(region.bottom());
+  return QRect(QPoint(left, top), QPoint(right - 1, bottom - 1))
+      .intersected(QRect(0, 0, imageSize.width(), imageSize.height()));
+}
 
 inline std::optional<QRectF> originalToFilteredRegion(const QRectF& originalRegion,
                                                       const QSize& originalImageSize,

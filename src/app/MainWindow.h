@@ -36,6 +36,7 @@
 
 class AbstractFilter;
 class AbstractRelinker;
+class QImage;
 class ThumbnailPixmapCache;
 class ProjectPages;
 class PageSequence;
@@ -160,6 +161,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   void reloadRequested();
 
   void projectSettingsChanged();
+
+  void savePageNumberRegion(const PageId& pageId, const QImage& image);
 
   void startBatchProcessing();
 
