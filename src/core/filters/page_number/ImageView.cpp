@@ -22,7 +22,9 @@ ImageView::ImageView(const QImage& image,
                      const QImage& downscaledImage,
                      const ImageTransformation& xform,
                      const QRectF& resultBounds,
-                     OptionsWidget& optionsWidget)
+                     OptionsWidget& optionsWidget,
+                     const QString& resultNumber,
+                     const bool resultNumberManuallySet)
     : ImageViewBase(image,
                     downscaledImage,
                     ImagePresentation(xform.transform(), xform.resultingPreCropArea(), xform.resultingRect())),
@@ -31,6 +33,8 @@ ImageView::ImageView(const QImage& image,
       m_originalImageSize(image.size()),
       m_region(optionsWidget.region()),
       m_resultBounds(resultBounds),
+      m_resultNumber(resultNumber),
+      m_resultNumberManuallySet(resultNumberManuallySet),
       m_dragHandler(*this),
       m_zoomHandler(*this) {
   setFocusPolicy(Qt::StrongFocus);
@@ -47,6 +51,7 @@ void ImageView::regionsChanged() {
 
 void ImageView::onPaint(QPainter& painter, const InteractionState&) {
   painter.save();
+  QRectF widgetResultRect;
   const QRectF virtualRegion = regionInVirtualCoordinates();
   QPen regionPen(QColor(0x00, 0x9d, 0x9f), 2.0);
   regionPen.setCosmetic(true);
@@ -63,6 +68,7 @@ void ImageView::onPaint(QPainter& painter, const InteractionState&) {
                              m_virtualImageRect.y() + m_resultBounds.y() * m_virtualImageRect.height(),
                              m_resultBounds.width() * m_virtualImageRect.width(),
                              m_resultBounds.height() * m_virtualImageRect.height());
+    widgetResultRect = virtualToWidget().mapRect(virtualRect);
     painter.drawRect(virtualRect);
   }
 
@@ -76,6 +82,35 @@ void ImageView::onPaint(QPainter& painter, const InteractionState&) {
   for (const QPointF& corner : corners) {
     painter.drawRect(
         QRectF(corner.x() - handleRadius, corner.y() - handleRadius, handleRadius * 2.0, handleRadius * 2.0));
+  }
+
+  if (!m_resultNumber.isEmpty() && !widgetResultRect.isEmpty()) {
+    const QString displayNumber = m_resultNumberManuallySet ? m_resultNumber + QLatin1Char('*') : m_resultNumber;
+    QFont font = painter.font();
+    font.setBold(true);
+    font.setPixelSize(15);
+    painter.setFont(font);
+    const QFontMetricsF metrics(font);
+    constexpr double horizontalPadding = 6.0;
+    constexpr double verticalPadding = 4.0;
+    const double badgeWidth = metrics.horizontalAdvance(displayNumber) + horizontalPadding * 2.0;
+    const double badgeHeight = metrics.height() + verticalPadding * 2.0;
+    double badgeX = widgetResultRect.right() + 4.0;
+    double badgeY = widgetResultRect.top() - badgeHeight - 4.0;
+    if (badgeX + badgeWidth > width() - 2.0) {
+      badgeX = widgetResultRect.left() - badgeWidth - 4.0;
+    }
+    if (badgeY < 2.0) {
+      badgeY = widgetResultRect.bottom() + 4.0;
+    }
+    badgeX = std::clamp(badgeX, 2.0, std::max(2.0, width() - badgeWidth - 2.0));
+    badgeY = std::clamp(badgeY, 2.0, std::max(2.0, height() - badgeHeight - 2.0));
+    const QRectF badgeRect(badgeX, badgeY, badgeWidth, badgeHeight);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0xd0, 0x32, 0x32, 230));
+    painter.drawRoundedRect(badgeRect, 3.0, 3.0);
+    painter.setPen(Qt::white);
+    painter.drawText(badgeRect, Qt::AlignCenter, displayNumber);
   }
   painter.restore();
 }

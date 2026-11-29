@@ -34,6 +34,8 @@ class Task::UiUpdater : public FilterResult {
             const QImage& downscaledImage,
             const ImageTransformation& xform,
             const QRectF& resultBounds,
+            const QString& resultNumber,
+            const bool resultNumberManuallySet,
             const bool batch)
       : m_filter(std::move(filter)),
         m_pageId(pageId),
@@ -41,6 +43,8 @@ class Task::UiUpdater : public FilterResult {
         m_downscaledImage(downscaledImage),
         m_xform(xform),
         m_resultBounds(resultBounds),
+        m_resultNumber(resultNumber),
+        m_resultNumberManuallySet(resultNumberManuallySet),
         m_batchProcessing(batch) {}
 
   void updateUI(FilterUiInterface* ui) override {
@@ -54,7 +58,8 @@ class Task::UiUpdater : public FilterResult {
     optionsWidget->postUpdateUI();
     ui->setOptionsWidget(optionsWidget, ui->KEEP_OWNERSHIP);
 
-    auto* view = new ImageView(m_image, m_downscaledImage, m_xform, m_resultBounds, *optionsWidget);
+    auto* view = new ImageView(m_image, m_downscaledImage, m_xform, m_resultBounds, *optionsWidget, m_resultNumber,
+                               m_resultNumberManuallySet);
     ui->setImageWidget(view, ui->TRANSFER_OWNERSHIP);
     QObject::connect(optionsWidget, &OptionsWidget::regionsChanged, view, &ImageView::regionsChanged);
   }
@@ -68,6 +73,8 @@ class Task::UiUpdater : public FilterResult {
   QImage m_downscaledImage;
   ImageTransformation m_xform;
   QRectF m_resultBounds;
+  QString m_resultNumber;
+  bool m_resultNumberManuallySet;
   bool m_batchProcessing;
 };
 
@@ -152,8 +159,10 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
                      .arg(m_regionImageOutputPath, outputFile.errorString()));
     }
 
+    const bool manuallySet = !pageResult.manualNumber.isEmpty();
+    const QString resultNumber = manuallySet ? pageResult.manualNumber : pageResult.recognizedNumber;
     return std::make_shared<UiUpdater>(m_filter, m_pageId, data.origImage(), QImage(), data.xform(), pageResult.bounds,
-                                       m_batchProcessing);
+                                       resultNumber, manuallySet, m_batchProcessing);
   }
 
   if (m_settings->shouldRunOcr(m_pageId, revision, regionRevision, m_batchProcessing)) {
@@ -214,8 +223,10 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   }
 
   const QImage downscaledImage = m_batchProcessing ? QImage() : ImageViewBase::createDownscaledImage(data.origImage());
+  const bool manuallySet = !pageResult.manualNumber.isEmpty();
+  const QString resultNumber = manuallySet ? pageResult.manualNumber : pageResult.recognizedNumber;
   return std::make_shared<UiUpdater>(m_filter, m_pageId, data.origImage(), downscaledImage, data.xform(),
-                                     pageResult.bounds, m_batchProcessing);
+                                     pageResult.bounds, resultNumber, manuallySet, m_batchProcessing);
 }
 
 }  // namespace page_number

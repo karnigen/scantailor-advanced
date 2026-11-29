@@ -5,6 +5,7 @@
 
 #include <QRectF>
 #include <QSize>
+#include <QString>
 
 #include "DragHandler.h"
 #include "ImageTransformation.h"
@@ -24,7 +25,9 @@ class ImageView : public ImageViewBase, private InteractionHandler {
             const QImage& downscaledImage,
             const ImageTransformation& xform,
             const QRectF& resultBounds,
-            OptionsWidget& optionsWidget);
+            OptionsWidget& optionsWidget,
+            const QString& resultNumber = QString(),
+            bool resultNumberManuallySet = false);
 
  public slots:
   void regionsChanged();
@@ -47,6 +50,8 @@ class ImageView : public ImageViewBase, private InteractionHandler {
   QSize m_originalImageSize;
   QRectF m_region;
   QRectF m_resultBounds;
+  QString m_resultNumber;
+  bool m_resultNumberManuallySet;
   DragHandler m_dragHandler;
   ZoomHandler m_zoomHandler;
   QPointF m_dragStartPoint;
