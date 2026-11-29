@@ -16,7 +16,7 @@ class QThreadPool;
 class WorkerThreadPool : public QObject {
   Q_OBJECT
  public:
-  explicit WorkerThreadPool(QObject* parent = nullptr);
+  explicit WorkerThreadPool(QObject* parent = nullptr, int maxThreadCountLimit = 0);
 
   ~WorkerThreadPool() override;
 
@@ -50,4 +50,5 @@ class WorkerThreadPool : public QObject {
   QThreadPool* m_pool;
   int m_pendingTasks = 0;
   SettingsStore m_settings;
+  int m_maxThreadCountLimit = 0;
 };

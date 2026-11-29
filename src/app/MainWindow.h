@@ -165,6 +165,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void savePageNumberRegions(const std::set<PageId>& pages, bool clearOutputDirectory);
 
+  void requestPageNumberRecognition(const PageId& pageId);
+
   void startBatchProcessing();
 
   void stopBatchProcessing(MainAreaAction mainArea = UPDATE_MAIN_AREA);
@@ -334,6 +336,10 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void loadPageInteractive(const PageInfo& page);
 
+  void feedPageNumberRecognitionQueue();
+
+  void cancelPageNumberRecognitionQueue();
+
   void updateWindowTitle();
 
   bool closeProjectInteractive();
@@ -356,7 +362,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
                                         int lastFilterIdx,
                                         bool batch,
                                         bool debug,
-                                        QString pageNumberRegionOutputPath = {});
+                                        QString pageNumberRegionOutputPath = {},
+                                        bool forcePageNumberRecognition = false);
 
   std::shared_ptr<CompositeCacheDrivenTask> createCompositeCacheDrivenTask(int lastFilterIdx);
 
@@ -391,12 +398,16 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   std::unique_ptr<ThumbnailSequence> m_thumbSequence;
   std::unique_ptr<WorkerThreadPool> m_workerThreadPool;
   std::unique_ptr<ProcessingTaskQueue> m_batchQueue;
+  std::unique_ptr<ProcessingTaskQueue> m_pageNumberRecognitionQueue;
+  std::unique_ptr<WorkerThreadPool> m_pageNumberRecognitionWorkerPool;
   bool m_pageNumberRegionExportInProgress = false;
   std::size_t m_pageNumberRegionExportCount = 0;
   QString m_pageNumberRegionOutputDirectory;
   QStringList m_batchFailures;
   QStringList m_batchSkippedPages;
   std::unique_ptr<ProcessingTaskQueue> m_interactiveQueue;
+  BackgroundTaskPtr m_activePageNumberRecognitionTask;
+  std::set<PageId> m_pageNumberRecognitionPages;
   std::weak_ptr<BackgroundTask> m_interactiveTask;
   QStackedLayout* m_imageFrameLayout;
   QStackedLayout* m_optionsFrameLayout;

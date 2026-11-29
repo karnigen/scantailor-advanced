@@ -294,10 +294,11 @@ void Filter::loadDefaultSettings(const PageInfo&) {}
 std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
                                          std::shared_ptr<output::Task> nextTask,
                                          const bool batch,
-                                         QString regionImageOutputPath) {
+                                         QString regionImageOutputPath,
+                                         const bool forceRecognition) {
   return std::make_shared<Task>(std::static_pointer_cast<Filter>(shared_from_this()), std::move(nextTask), m_settings,
                                 pageId, batch, m_settings->regionForPage(pageId, m_pages->toPageSequence(PAGE_VIEW)),
-                                std::move(regionImageOutputPath));
+                                std::move(regionImageOutputPath), forceRecognition);
 }
 
 OptionsWidget* Filter::optionsWidget() {

@@ -426,9 +426,8 @@ void OptionsWidget::updateSummary() {
 }
 
 void OptionsWidget::recognizeCurrentPage() {
-  m_settings->requestRecognition(m_pageId);
-  updateResultMessage();
-  emit reloadRequested();
+  m_resultMessage->setText(tr("Page number recognition queued."));
+  emit pageNumberRecognitionRequested(m_pageId);
 }
 
 void OptionsWidget::saveCurrentPageRegion() {

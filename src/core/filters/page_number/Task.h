@@ -34,7 +34,8 @@ class Task {
        const PageId& pageId,
        bool batch,
        QRectF region,
-       QString regionImageOutputPath = {});
+       QString regionImageOutputPath = {},
+       bool forceRecognition = false);
   ~Task();
 
   FilterResultPtr process(const TaskStatus& status, const FilterData& data, const QPolygonF& contentRectPhys);
@@ -49,6 +50,7 @@ class Task {
   bool m_batchProcessing;
   QRectF m_region;
   QString m_regionImageOutputPath;
+  bool m_forceRecognition;
 };
 
 }  // namespace page_number

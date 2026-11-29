@@ -255,6 +255,8 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
     : m_pages(std::make_shared<ProjectPages>()),
       m_stages(std::make_shared<StageSequence>(m_pages, newPageSelectionAccessor())),
       m_workerThreadPool(std::make_unique<WorkerThreadPool>()),
+      m_pageNumberRecognitionQueue(std::make_unique<ProcessingTaskQueue>()),
+      m_pageNumberRecognitionWorkerPool(std::make_unique<WorkerThreadPool>(nullptr, 1)),
       m_interactiveQueue(std::make_unique<ProcessingTaskQueue>()),
       m_outOfMemoryDialog(std::make_unique<OutOfMemoryDialog>()),
       m_curFilter(0),
@@ -445,6 +447,7 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
 
   connect(m_workerThreadPool.get(), &WorkerThreadPool::taskResult, this, &MainWindow::filterResult);
   connect(m_workerThreadPool.get(), &WorkerThreadPool::idle, this, &MainWindow::finishWaitingForCancelledTasks);
+  connect(m_pageNumberRecognitionWorkerPool.get(), &WorkerThreadPool::taskResult, this, &MainWindow::filterResult);
 
   connect(m_thumbSequence.get(),
           SIGNAL(newSelectionLeader(const PageInfo&, const QRectF&, ThumbnailSequence::SelectionFlags)), this,
@@ -536,11 +539,13 @@ MainWindow::~MainWindow() {
     m_pdfOptimizationThread->wait();
   }
   qApp->removeEventFilter(this);
+  cancelPageNumberRecognitionQueue();
   m_interactiveQueue->cancelAndClear();
   if (m_batchQueue) {
     m_batchQueue->cancelAndClear();
   }
   m_workerThreadPool->shutdown();
+  m_pageNumberRecognitionWorkerPool->shutdown();
 
   removeWidgetsFromLayout(m_imageFrameLayout);
   removeWidgetsFromLayout(m_optionsFrameLayout);
@@ -564,6 +569,7 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
                                     const std::filesystem::path& projectFilePath,
                                     const ProjectReader* projectReader) {
   stopBatchProcessing(CLEAR_MAIN_AREA);
+  cancelPageNumberRecognitionQueue();
   m_interactiveQueue->cancelAndClear();
 
   if (!outDir.empty()) {
@@ -970,6 +976,8 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   connect(widget, SIGNAL(projectSettingsChanged()), this, SLOT(projectSettingsChanged()));
   connect(widget, SIGNAL(goToPage(const PageId&)), this, SLOT(goToPage(const PageId&)));
   if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(widget)) {
+    connect(pageNumberOptions, &page_number::OptionsWidget::pageNumberRecognitionRequested, this,
+            &MainWindow::requestPageNumberRecognition);
     connect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
             &MainWindow::savePageNumberRegions, Qt::UniqueConnection);
   }
@@ -1685,6 +1693,7 @@ void MainWindow::savePageNumberRegions(const std::set<PageId>& requestedPages, c
 
   m_batchFailures.clear();
   m_batchSkippedPages.clear();
+  cancelPageNumberRecognitionQueue();
   m_interactiveQueue->cancelAndClear();
   m_batchQueue = std::make_unique<ProcessingTaskQueue>();
   m_pageNumberRegionExportInProgress = true;
@@ -1728,6 +1737,50 @@ void MainWindow::savePageNumberRegions(const std::set<PageId>& requestedPages, c
   updateMainArea();
 }
 
+void MainWindow::requestPageNumberRecognition(const PageId& pageId) {
+  if (!isProjectLoaded() || isBatchProcessingInProgress() || pageId.isNull()
+      || m_pageNumberRecognitionPages.find(pageId) != m_pageNumberRecognitionPages.end()) {
+    return;
+  }
+
+  PageInfo requestedPage;
+  for (const PageInfo& page : m_pages->toPageSequence(PAGE_VIEW)) {
+    if (page.id() == pageId) {
+      requestedPage = page;
+      break;
+    }
+  }
+  if (requestedPage.isNull()) {
+    QMainWindow::statusBar()->showMessage(tr("The requested page is no longer in the project."), 10000);
+    return;
+  }
+
+  m_pageNumberRecognitionPages.insert(pageId);
+  m_pageNumberRecognitionQueue->addProcessingTask(
+      requestedPage,
+      createCompositeTask(requestedPage, m_stages->pageNumberFilterIdx(), /*batch=*/false, /*debug=*/false, {},
+                          /*forcePageNumberRecognition=*/true));
+  QMainWindow::statusBar()->showMessage(tr("Page number recognition queued."));
+  feedPageNumberRecognitionQueue();
+}
+
+void MainWindow::feedPageNumberRecognitionQueue() {
+  if (m_activePageNumberRecognitionTask) {
+    return;
+  }
+
+  m_activePageNumberRecognitionTask = m_pageNumberRecognitionQueue->takeForProcessing();
+  if (m_activePageNumberRecognitionTask) {
+    m_pageNumberRecognitionWorkerPool->submitTask(m_activePageNumberRecognitionTask);
+  }
+}
+
+void MainWindow::cancelPageNumberRecognitionQueue() {
+  m_pageNumberRecognitionQueue->cancelAndClear();
+  m_activePageNumberRecognitionTask.reset();
+  m_pageNumberRecognitionPages.clear();
+}
+
 void MainWindow::startBatchProcessing() {
   if (m_waitingForCancelledTasks || isBatchProcessingInProgress() || !isProjectLoaded()) {
     return;
@@ -1735,6 +1788,7 @@ void MainWindow::startBatchProcessing() {
 
   m_batchFailures.clear();
   m_batchSkippedPages.clear();
+  cancelPageNumberRecognitionQueue();
   m_interactiveQueue->cancelAndClear();
 
   m_batchQueue = std::make_unique<ProcessingTaskQueue>();
@@ -1858,6 +1912,41 @@ void MainWindow::stopBatchProcessing(MainAreaAction mainArea) {
 void MainWindow::filterResult(const BackgroundTaskPtr& task,
                               const FilterResultPtr& result,
                               const QString& errorMessage) {
+  const PageInfo recognitionPage = m_pageNumberRecognitionQueue->pageInfoForTask(task);
+  if (!recognitionPage.isNull()) {
+    m_pageNumberRecognitionQueue->processingFinished(task);
+    if (m_activePageNumberRecognitionTask == task) {
+      m_activePageNumberRecognitionTask.reset();
+    }
+    m_pageNumberRecognitionPages.erase(recognitionPage.id());
+
+    if (!task->isCancelled()) {
+      const PageInfo selectedPage(m_thumbSequence->selectionLeader());
+      const bool pageIsVisible = !isBatchProcessingInProgress() && m_curFilter == m_stages->pageNumberFilterIdx()
+                                 && selectedPage.id() == recognitionPage.id();
+      if (result && pageIsVisible) {
+        result->updateUI(this);
+      } else {
+        invalidateAllThumbnails();
+        const QString failureDescription = result ? result->failureDescription() : QString();
+        if (!result || !failureDescription.isEmpty() || !errorMessage.isEmpty()) {
+          const QString details = !failureDescription.isEmpty()
+                                      ? failureDescription
+                                      : (errorMessage.isEmpty() ? tr("An unknown error occurred.") : errorMessage);
+          QMainWindow::statusBar()->showMessage(tr("Page number recognition failed: %1").arg(details), 10000);
+        }
+        if (m_curFilter == m_stages->pageNumberFilterIdx()) {
+          if (auto* optionsWidget = qobject_cast<page_number::OptionsWidget*>(m_optionsWidget)) {
+            optionsWidget->postUpdateUI();
+          }
+        }
+      }
+    }
+
+    feedPageNumberRecognitionQueue();
+    return;
+  }
+
   const bool isBatchTask = m_batchQueue && task->type() == BackgroundTask::BATCH;
   const PageInfo batchPage = isBatchTask ? m_batchQueue->pageInfoForTask(task) : PageInfo();
 
@@ -2882,6 +2971,8 @@ void MainWindow::disconnectFilterOptionsWidget() {
   disconnect(m_optionsWidget, SIGNAL(invalidateAllThumbnails()), this, SLOT(invalidateAllThumbnails()));
   disconnect(m_optionsWidget, SIGNAL(goToPage(const PageId&)), this, SLOT(goToPage(const PageId&)));
   if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(m_optionsWidget)) {
+    disconnect(pageNumberOptions, &page_number::OptionsWidget::pageNumberRecognitionRequested, this,
+               &MainWindow::requestPageNumberRecognition);
     disconnect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
                &MainWindow::savePageNumberRegions);
   }
@@ -3880,6 +3971,7 @@ void MainWindow::insertImage(const ImageInfo& newImage, BeforeOrAfter beforeOrAf
 }
 
 void MainWindow::removeFromProject(const std::set<PageId>& pages) {
+  cancelPageNumberRecognitionQueue();
   m_interactiveQueue->cancelAndRemove(pages);
   if (m_batchQueue) {
     m_batchQueue->cancelAndRemove(pages);
@@ -3962,7 +4054,8 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
                                                   const int lastFilterIdx,
                                                   const bool batch,
                                                   bool debug,
-                                                  QString pageNumberRegionOutputPath) {
+                                                  QString pageNumberRegionOutputPath,
+                                                  const bool forcePageNumberRecognition) {
   std::shared_ptr<fix_orientation::Task> fixOrientationTask;
   std::shared_ptr<page_split::Task> pageSplitTask;
   std::shared_ptr<deskew::Task> deskewTask;
@@ -3980,8 +4073,8 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     debug = false;
   }
   if (lastFilterIdx >= m_stages->pageNumberFilterIdx()) {
-    pageNumberTask
-        = m_stages->pageNumberFilter()->createTask(page.id(), outputTask, batch, std::move(pageNumberRegionOutputPath));
+    pageNumberTask = m_stages->pageNumberFilter()->createTask(
+        page.id(), outputTask, batch, std::move(pageNumberRegionOutputPath), forcePageNumberRecognition);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->pageLayoutFilterIdx()) {

@@ -84,14 +84,16 @@ Task::Task(std::shared_ptr<Filter> filter,
            const PageId& pageId,
            const bool batch,
            QRectF region,
-           QString regionImageOutputPath)
+           QString regionImageOutputPath,
+           const bool forceRecognition)
     : m_filter(std::move(filter)),
       m_nextTask(std::move(nextTask)),
       m_settings(std::move(settings)),
       m_pageId(pageId),
       m_batchProcessing(batch),
       m_region(std::move(region)),
-      m_regionImageOutputPath(std::move(regionImageOutputPath)) {}
+      m_regionImageOutputPath(std::move(regionImageOutputPath)),
+      m_forceRecognition(forceRecognition) {}
 
 Task::~Task() = default;
 
@@ -165,7 +167,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
                                        resultNumber, manuallySet, m_batchProcessing);
   }
 
-  if (m_settings->shouldRunOcr(m_pageId, revision, regionRevision, m_batchProcessing)) {
+  if (m_forceRecognition || m_settings->shouldRunOcr(m_pageId, revision, regionRevision, m_batchProcessing)) {
     const QString language = m_settings->language();
     const QImage ocrImage
         = transformPageForNumberRegion(data.origImage(), data.xform().transform(), data.xform().resultingRect());

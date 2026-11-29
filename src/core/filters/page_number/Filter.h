@@ -46,7 +46,8 @@ class Filter : public AbstractFilter {
   std::shared_ptr<Task> createTask(const PageId& pageId,
                                    std::shared_ptr<output::Task> nextTask,
                                    bool batch,
-                                   QString regionImageOutputPath = {});
+                                   QString regionImageOutputPath = {},
+                                   bool forceRecognition = false);
   OptionsWidget* optionsWidget();
   std::shared_ptr<Settings> settings() const { return m_settings; }
 

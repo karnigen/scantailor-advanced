@@ -370,6 +370,12 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   QVERIFY(!settings->automaticRecognitionEnabled());
   QSignalSpy settingsChangedSpy(&widget, &FilterOptionsWidget::projectSettingsChanged);
   QVERIFY(settingsChangedSpy.isValid());
+  int recognitionRequestCount = 0;
+  connect(&widget, &page_number::OptionsWidget::pageNumberRecognitionRequested, &widget,
+          [&recognitionRequestCount, &pageId](const PageId& requestedPage) {
+            QCOMPARE(requestedPage, pageId);
+            ++recognitionRequestCount;
+          });
 
   autoRecognition->setChecked(true);
   QVERIFY(settings->automaticRecognitionEnabled());
@@ -378,7 +384,8 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   QCOMPARE(settingsChangedSpy.count(), 2);
 
   QTest::mouseClick(recognizeButton, Qt::LeftButton);
-  QVERIFY(settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
+  QCOMPARE(recognitionRequestCount, 1);
+  QVERIFY(!settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
 }
 
 void TestUxQt::testPageNumberCandidateEmphasizesNumberWithoutUnavailableText() {
@@ -404,6 +411,12 @@ void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
   const PageId pageId(ImageId(std::filesystem::path("page-number-shortcuts.tif")));
   page_number::OptionsWidget optionsWidget(settings, pages, pageSelectionAccessor);
   optionsWidget.preUpdateUI(pageId);
+  int recognitionRequestCount = 0;
+  connect(&optionsWidget, &page_number::OptionsWidget::pageNumberRecognitionRequested, &optionsWidget,
+          [&recognitionRequestCount, &pageId](const PageId& requestedPage) {
+            QCOMPARE(requestedPage, pageId);
+            ++recognitionRequestCount;
+          });
 
   QImage image(20, 20, QImage::Format_RGB32);
   image.fill(Qt::white);
@@ -419,8 +432,7 @@ void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
   imageView->setFocus();
 
   QTest::keyClick(imageView.data(), Qt::Key_Space);
-  QVERIFY(settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
-  settings->clearRecognitionRequest(pageId);
+  QCOMPARE(recognitionRequestCount, 1);
 
   std::set<PageId> savedPages;
   bool clearOutputDirectory = true;
@@ -450,8 +462,7 @@ void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
   QApplication::processEvents();
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
   QVERIFY(menuGuard.isNull());
-  QVERIFY(settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
-  settings->clearRecognitionRequest(pageId);
+  QCOMPARE(recognitionRequestCount, 2);
 
   menu = openContextMenu();
   QVERIFY(menu);

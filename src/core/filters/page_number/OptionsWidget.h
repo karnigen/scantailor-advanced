@@ -50,6 +50,7 @@ class OptionsWidget : public FilterOptionsWidget {
  signals:
   void regionsChanged();
   void saveRegionImagesRequested(const std::set<PageId>& pages, bool clearOutputDirectory);
+  void pageNumberRecognitionRequested(const PageId& pageId);
 
  private:
   void updateRegionControls();
