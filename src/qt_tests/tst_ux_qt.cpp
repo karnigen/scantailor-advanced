@@ -381,6 +381,22 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   QVERIFY(settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
 }
 
+void TestUxQt::testPageNumberCandidateEmphasizesNumberWithoutUnavailableText() {
+  auto settings = std::make_shared<page_number::Settings>();
+  auto pages = std::make_shared<ProjectPages>();
+  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  const PageId pageId;
+  settings->setOcrResult(pageId, QStringLiteral("11"), -1.0, QRectF(), QString(), settings->configurationRevision());
+
+  page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
+  widget.preUpdateUI(pageId);
+
+  auto* resultMessage = widget.findChild<QLabel*>(QStringLiteral("pageNumberResultMessage"));
+  QVERIFY(resultMessage);
+  QCOMPARE(resultMessage->text(), QStringLiteral("OCR candidate: <b><big>11</big></b>"));
+  QVERIFY(!resultMessage->text().contains(QStringLiteral("unavailable")));
+}
+
 void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
   auto settings = std::make_shared<page_number::Settings>();
   auto pages = std::make_shared<ProjectPages>();

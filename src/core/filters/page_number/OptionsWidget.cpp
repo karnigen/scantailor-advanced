@@ -123,6 +123,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   verificationGroup->setObjectName(QStringLiteral("pageNumberVerificationGroup"));
   auto* verificationLayout = new QVBoxLayout(verificationGroup);
   m_resultMessage->setWordWrap(true);
+  m_resultMessage->setObjectName(QStringLiteral("pageNumberResultMessage"));
+  m_resultMessage->setTextFormat(Qt::RichText);
   m_resultMessage->setToolTip(
       tr("Tesseract confidence is an OCR score from 0 to 100, not a calibrated probability. Ollama does not provide "
          "a confidence score. Low-confidence results are reported as text warnings. An asterisk on a thumbnail marks "
@@ -328,10 +330,14 @@ void OptionsWidget::updateResultMessage() {
   } else if (result.recognizedNumber.isEmpty()) {
     m_resultMessage->setText(tr("No OCR number detected."));
   } else if (result.confidence < 0.0) {
-    m_resultMessage->setText(tr("OCR candidate: %1 (confidence unavailable)").arg(result.recognizedNumber));
+    const QString emphasizedNumber
+        = QStringLiteral("<b><big>%1</big></b>").arg(result.recognizedNumber.toHtmlEscaped());
+    m_resultMessage->setText(tr("OCR candidate: %1").arg(emphasizedNumber));
   } else {
+    const QString emphasizedNumber
+        = QStringLiteral("<b><big>%1</big></b>").arg(result.recognizedNumber.toHtmlEscaped());
     m_resultMessage->setText(
-        tr("OCR candidate: %1 (confidence %2%)").arg(result.recognizedNumber).arg(result.confidence, 0, 'f', 1));
+        tr("OCR candidate: %1 (confidence %2%)").arg(emphasizedNumber).arg(result.confidence, 0, 'f', 1));
   }
 }
 

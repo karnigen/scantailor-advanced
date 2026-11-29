@@ -22,6 +22,7 @@ class TestUxQt : public QObject {
   void testPageNumberOcrUsesConfiguredTimeout();
   void testPageNumberManualOverrideCanBeCleared();
   void testPageNumberRecognitionIsManualByDefaultAndCanBeRequested();
+  void testPageNumberCandidateEmphasizesNumberWithoutUnavailableText();
   void testPageNumberImageViewContextMenuAndSpaceShortcut();
   void testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr();
   void testPageNumberStatisticsSummarizeProjectResults();
