@@ -48,5 +48,6 @@ class TestMainWindowAsync : public QObject {
   void fixDpiDialogPersistsProjectDpiOnAccept();
   void processingIndicatorPreservesUnderlyingContent();
   void batchProcessingBenchmark();
+  void saveRegionSignalDoesNotDuplicateAfterOptionsWidgetReinstall();
   void stageSwitchBenchmark();
 };

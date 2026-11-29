@@ -4,7 +4,9 @@
 #include "ImageView.h"
 
 #include <QColor>
+#include <QContextMenuEvent>
 #include <QKeyEvent>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPen>
@@ -32,6 +34,7 @@ ImageView::ImageView(const QImage& image,
       m_dragHandler(*this),
       m_zoomHandler(*this) {
   setFocusPolicy(Qt::StrongFocus);
+  setContextMenuPolicy(Qt::DefaultContextMenu);
   rootInteractionHandler().makeLastFollower(*this);
   rootInteractionHandler().makeLastFollower(m_dragHandler);
   rootInteractionHandler().makeLastFollower(m_zoomHandler);
@@ -77,6 +80,24 @@ void ImageView::onPaint(QPainter& painter, const InteractionState&) {
   painter.restore();
 }
 
+void ImageView::contextMenuEvent(QContextMenuEvent* event) {
+  const QPoint globalPosition = event->globalPos();
+  event->accept();
+
+  auto* const menu = new QMenu(window());
+  connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+  QAction* const recognizeAction = menu->addAction(tr("Recognize this page"));
+  QAction* const saveAction = menu->addAction(tr("Save this page"));
+  saveAction->setToolTip(tr("Save only this page's region."));
+  connect(recognizeAction, &QAction::triggered, menu, &QMenu::close);
+  connect(saveAction, &QAction::triggered, menu, &QMenu::close);
+  connect(recognizeAction, &QAction::triggered, &m_optionsWidget, &OptionsWidget::recognizeCurrentPage,
+          Qt::QueuedConnection);
+  connect(saveAction, &QAction::triggered, &m_optionsWidget, &OptionsWidget::saveCurrentPageRegion,
+          Qt::QueuedConnection);
+  menu->popup(globalPosition);
+}
+
 QPointF ImageView::normalizedOriginalPoint(const QPointF& widgetPoint) const {
   const QPointF virtualPoint = widgetToVirtual().map(widgetPoint);
   const QPointF originalPoint = virtualToImage().map(virtualPoint);
@@ -119,6 +140,14 @@ void ImageView::updateDraggedRegion(const QPointF& widgetPoint) {
 }
 
 void ImageView::keyPressEvent(QKeyEvent* event) {
+  if (event->key() == Qt::Key_Space && event->modifiers() == Qt::NoModifier) {
+    if (!event->isAutoRepeat()) {
+      m_optionsWidget.recognizeCurrentPage();
+    }
+    event->accept();
+    return;
+  }
+
   double step = event->modifiers().testFlag(Qt::ControlModifier) ? 0.001 : 0.005;
   QPointF delta;
   switch (event->key()) {

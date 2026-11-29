@@ -971,7 +971,7 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   connect(widget, SIGNAL(goToPage(const PageId&)), this, SLOT(goToPage(const PageId&)));
   if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(widget)) {
     connect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
-            &MainWindow::savePageNumberRegions);
+            &MainWindow::savePageNumberRegions, Qt::UniqueConnection);
   }
 }  // MainWindow::setOptionsWidget
 
@@ -2881,6 +2881,10 @@ void MainWindow::disconnectFilterOptionsWidget() {
              SLOT(invalidateThumbnail(const PageInfo&)));
   disconnect(m_optionsWidget, SIGNAL(invalidateAllThumbnails()), this, SLOT(invalidateAllThumbnails()));
   disconnect(m_optionsWidget, SIGNAL(goToPage(const PageId&)), this, SLOT(goToPage(const PageId&)));
+  if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(m_optionsWidget)) {
+    disconnect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
+               &MainWindow::savePageNumberRegions);
+  }
 }
 
 void MainWindow::updateProjectActions() {

@@ -197,7 +197,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     updateSummary();
     emit invalidateAllThumbnails();
   });
-  connect(m_retryButton, &QPushButton::clicked, this, [this] { retryRecognition(); });
+  connect(m_retryButton, &QPushButton::clicked, this, &OptionsWidget::recognizeCurrentPage);
   connect(m_saveRegionButton, &QPushButton::clicked, this, &OptionsWidget::showSaveDialog);
 }
 
@@ -378,10 +378,14 @@ void OptionsWidget::updateSummary() {
   m_warningMessage->setText(messages.join(QLatin1Char('\n')));
 }
 
-void OptionsWidget::retryRecognition() {
+void OptionsWidget::recognizeCurrentPage() {
   m_settings->requestRecognition(m_pageId);
   updateResultMessage();
   emit reloadRequested();
+}
+
+void OptionsWidget::saveCurrentPageRegion() {
+  emit saveRegionImagesRequested({m_pageId}, false);
 }
 
 void OptionsWidget::showApplyToDialog() {

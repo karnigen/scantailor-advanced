@@ -11,6 +11,8 @@
 #include "ImageViewBase.h"
 #include "ZoomHandler.h"
 
+class QContextMenuEvent;
+
 namespace page_number {
 class OptionsWidget;
 
@@ -31,6 +33,7 @@ class ImageView : public ImageViewBase, private InteractionHandler {
   enum RegionEdge { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
 
   void onPaint(QPainter& painter, const InteractionState& interaction) override;
+  void contextMenuEvent(QContextMenuEvent* event) override;
   void keyPressEvent(QKeyEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;

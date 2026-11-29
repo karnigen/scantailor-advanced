@@ -43,6 +43,10 @@ class OptionsWidget : public FilterOptionsWidget {
   QRectF region() const;
   void setRegionFromView(const QRectF& region);
 
+ public slots:
+  void recognizeCurrentPage();
+  void saveCurrentPageRegion();
+
  signals:
   void regionsChanged();
   void saveRegionImagesRequested(const std::set<PageId>& pages, bool clearOutputDirectory);
@@ -54,7 +58,6 @@ class OptionsWidget : public FilterOptionsWidget {
   void saveRegion(const QRectF& region);
   void updateResultMessage();
   void updateSummary();
-  void retryRecognition();
   void showApplyToDialog();
   void showSaveDialog();
   void applyToPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);

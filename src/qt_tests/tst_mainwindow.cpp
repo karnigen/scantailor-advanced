@@ -11,6 +11,7 @@
 #include <ImageInfo.h>
 #include <ImageTransformation.h>
 #include <Margins.h>
+#include <PageSelectionAccessor.h>
 #include <PageSequence.h>
 #include <ProcessingIndicationWidget.h>
 #include <ProcessingTaskQueue.h>
@@ -23,6 +24,8 @@
 #include <filters/page_layout/Alignment.h>
 #include <filters/page_layout/ImageView.h>
 #include <filters/page_layout/Params.h>
+#include <filters/page_number/OptionsWidget.h>
+#include <filters/page_number/Settings.h>
 #include <filters/select_content/CacheDrivenTask.h>
 #include <filters/select_content/Dependencies.h>
 #include <filters/select_content/Settings.h>
@@ -2091,6 +2094,35 @@ void TestMainWindowAsync::batchProcessingBenchmark() {
                            .arg(stage)
                            .arg(static_cast<qulonglong>(window.allPages().numPages()))
                            .arg(elapsedMs);
+}
+
+void TestMainWindowAsync::saveRegionSignalDoesNotDuplicateAfterOptionsWidgetReinstall() {
+  MainWindow window;
+  auto settings = std::make_shared<page_number::Settings>();
+  auto pages = std::make_shared<ProjectPages>();
+  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  const PageId pageId(ImageId(std::filesystem::path("save-region-connection.tif")));
+  auto* optionsWidget = new page_number::OptionsWidget(settings, pages, pageSelectionAccessor);
+  optionsWidget->preUpdateUI(pageId);
+
+  window.setOptionsWidget(optionsWidget, MainWindow::KEEP_OWNERSHIP);
+  window.removeFilterOptionsWidget();
+  window.setOptionsWidget(optionsWidget, MainWindow::KEEP_OWNERSHIP);
+
+  int warningCount = 0;
+  QTimer warningTimer;
+  QObject::connect(&warningTimer, &QTimer::timeout, &window, [&warningCount] {
+    auto* const messageBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (messageBox) {
+      ++warningCount;
+      messageBox->accept();
+    }
+  });
+  warningTimer.start(1);
+  optionsWidget->saveCurrentPageRegion();
+  warningTimer.stop();
+
+  QCOMPARE(warningCount, 1);
 }
 
 void TestMainWindowAsync::stageSwitchBenchmark() {

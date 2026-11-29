@@ -10,29 +10,40 @@
 #include <SettingsDialog.h>
 #include <ThumbnailViewMode.h>
 #include <core/ApplicationSettings.h>
+#include <core/ImageTransformation.h>
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
+#include <filters/page_number/ImageView.h>
 #include <filters/page_number/OcrEngine.h>
 #include <filters/page_number/OptionsWidget.h>
 #include <filters/page_number/Settings.h>
+#include <imageproc/Dpi.h>
 
+#include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QContextMenuEvent>
+#include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTimer>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QWidget>
 #include <QtTest/QtTest>
 
@@ -366,6 +377,76 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
 
   QTest::mouseClick(recognizeButton, Qt::LeftButton);
   QVERIFY(settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
+}
+
+void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
+  auto settings = std::make_shared<page_number::Settings>();
+  auto pages = std::make_shared<ProjectPages>();
+  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  const PageId pageId(ImageId(std::filesystem::path("page-number-shortcuts.tif")));
+  page_number::OptionsWidget optionsWidget(settings, pages, pageSelectionAccessor);
+  optionsWidget.preUpdateUI(pageId);
+
+  QImage image(20, 20, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  optionsWidget.setCurrentImageTransform(image.size(), QTransform(), QRectF(0.0, 0.0, 20.0, 20.0));
+  const ImageTransformation transformation(QRectF(0.0, 0.0, 20.0, 20.0), Dpi(300, 300));
+  QWidget host;
+  QVBoxLayout hostLayout(&host);
+  QPointer<page_number::ImageView> imageView
+      = new page_number::ImageView(image, image, transformation, QRectF(), optionsWidget);
+  hostLayout.addWidget(imageView.data());
+  host.resize(240, 240);
+  host.show();
+  imageView->setFocus();
+
+  QTest::keyClick(imageView.data(), Qt::Key_Space);
+  QVERIFY(settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
+  settings->clearRecognitionRequest(pageId);
+
+  std::set<PageId> savedPages;
+  bool clearOutputDirectory = true;
+  int saveRequestCount = 0;
+  connect(&optionsWidget, &page_number::OptionsWidget::saveRegionImagesRequested, &optionsWidget,
+          [&savedPages, &clearOutputDirectory, &saveRequestCount, &imageView](const std::set<PageId>& requestedPages,
+                                                                              const bool clear) {
+            savedPages = requestedPages;
+            clearOutputDirectory = clear;
+            ++saveRequestCount;
+            delete imageView.data();
+          });
+  const auto openContextMenu = [&host, &imageView] {
+    const QPoint localPos(10, 10);
+    QContextMenuEvent event(QContextMenuEvent::Mouse, localPos, imageView->viewport()->mapToGlobal(localPos));
+    QApplication::sendEvent(imageView->viewport(), &event);
+    return host.findChild<QMenu*>();
+  };
+
+  QMenu* menu = openContextMenu();
+  QVERIFY(menu);
+  QCOMPARE(QStringList({menu->actions().at(0)->text(), menu->actions().at(1)->text()}),
+           QStringList({QStringLiteral("Recognize this page"), QStringLiteral("Save this page")}));
+  QPointer<QMenu> menuGuard(menu);
+  menu->actions().at(0)->trigger();
+  QVERIFY(!menu->isVisible());
+  QApplication::processEvents();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  QVERIFY(menuGuard.isNull());
+  QVERIFY(settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
+  settings->clearRecognitionRequest(pageId);
+
+  menu = openContextMenu();
+  QVERIFY(menu);
+  menuGuard = menu;
+  menu->actions().at(1)->trigger();
+  QVERIFY(!menu->isVisible());
+  QApplication::processEvents();
+  QCOMPARE(savedPages, std::set<PageId>{pageId});
+  QCOMPARE(saveRequestCount, 1);
+  QVERIFY(!clearOutputDirectory);
+  QVERIFY(imageView.isNull());
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  QVERIFY(menuGuard.isNull());
 }
 
 void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
