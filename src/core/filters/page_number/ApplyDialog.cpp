@@ -33,26 +33,25 @@ ApplyDialog::ApplyDialog(QWidget* parent, const PageId& currentPage, const PageS
 void ApplyDialog::onSubmit() {
   const bool applyRegion = applyRegionCheckBox->isChecked();
   const bool applyNoNumber = applyNoNumberCheckBox->isChecked();
-  const bool applyDocumentNumber = applyDocumentNumberCheckBox->isChecked();
   std::set<PageId> pages;
 
   if (allPagesRB->isChecked()) {
     m_pages.selectAll().swap(pages);
-    emit appliedToAllPages(pages, applyRegion, applyNoNumber, applyDocumentNumber);
+    emit appliedToAllPages(pages, applyRegion, applyNoNumber);
   } else if (thisPageAndFollowersRB->isChecked()) {
     m_pages.selectPagePlusFollowers(m_currentPage).swap(pages);
-    emit appliedTo(pages, applyRegion, applyNoNumber, applyDocumentNumber);
+    emit appliedTo(pages, applyRegion, applyNoNumber);
   } else if (selectedPagesRB->isChecked()) {
-    emit appliedTo(m_selectedPages, applyRegion, applyNoNumber, applyDocumentNumber);
+    emit appliedTo(m_selectedPages, applyRegion, applyNoNumber);
   } else if (thisEveryOtherRB->isChecked()) {
     m_pages.selectThisPageAndFollowingEveryOther(m_currentPage).swap(pages);
-    emit appliedTo(pages, applyRegion, applyNoNumber, applyDocumentNumber);
+    emit appliedTo(pages, applyRegion, applyNoNumber);
   } else if (everyOtherRB->isChecked()) {
     m_pages.selectEveryOther(m_currentPage).swap(pages);
-    emit appliedTo(pages, applyRegion, applyNoNumber, applyDocumentNumber);
+    emit appliedTo(pages, applyRegion, applyNoNumber);
   } else if (everyOtherSelectedRB->isChecked()) {
     m_pages.selectEveryOtherInSubsetFromPage(m_currentPage, m_selectedPages).swap(pages);
-    emit appliedTo(pages, applyRegion, applyNoNumber, applyDocumentNumber);
+    emit appliedTo(pages, applyRegion, applyNoNumber);
   }
   accept();
 }

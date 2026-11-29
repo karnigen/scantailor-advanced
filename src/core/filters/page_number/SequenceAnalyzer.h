@@ -18,7 +18,6 @@ struct PageObservation {
   QString manualNumber;
   bool confirmedSectionStart = false;
   bool confirmedNoNumber = false;
-  bool documentNumber = false;
   double baseline = 0.0;
 };
 

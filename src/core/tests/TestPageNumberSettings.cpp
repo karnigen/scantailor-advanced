@@ -80,10 +80,8 @@ TEST_CASE("PageNumberSettingsTestSuite / keep manual and unnumbered confirmation
   CHECK(settings.pageResult(pageId).confirmedNoNumber);
   CHECK(settings.setManualNumber(pageId, "18"));
   CHECK_FALSE(settings.pageResult(pageId).confirmedNoNumber);
-  settings.setDocumentNumber(pageId, true);
-  CHECK(settings.pageResult(pageId).documentNumber);
   CHECK(settings.setManualNumber(pageId, "19"));
-  CHECK_FALSE(settings.pageResult(pageId).documentNumber);
+  CHECK(settings.pageResult(pageId).manualNumber == "19");
   settings.setConfirmedSectionStart(pageId, true);
   CHECK(settings.pageResult(pageId).confirmedSectionStart);
 }
@@ -227,7 +225,7 @@ TEST_CASE("PageNumberSettingsTestSuite / discard OCR results from an outdated pa
   CHECK(settings.pageResult(second).processed);
 }
 
-TEST_CASE("PageNumberSettingsTestSuite / ignore document numbers without breaking page-number continuity") {
+TEST_CASE("PageNumberSettingsTestSuite / include every OCR number in the sequence") {
   const std::vector<PageId> pages{PageId(ImageId(std::filesystem::path("page-1.tif"))),
                                   PageId(ImageId(std::filesystem::path("document.tif"))),
                                   PageId(ImageId(std::filesystem::path("page-2.tif")))};
@@ -236,11 +234,10 @@ TEST_CASE("PageNumberSettingsTestSuite / ignore document numbers without breakin
   settings.setOcrResult(pages[0], "1", 90.0, QRectF(), QString(), revision);
   settings.setOcrResult(pages[1], "4821", 90.0, QRectF(), QString(), revision);
   settings.setOcrResult(pages[2], "2", 90.0, QRectF(), QString(), revision);
-  settings.setDocumentNumber(pages[1], true);
 
   const auto numbers = settings.thumbnailNumbers(pages);
   CHECK(numbers.at(pages[1]).text == "4821");
   CHECK_FALSE(numbers.at(pages[0]).warning);
-  CHECK_FALSE(numbers.at(pages[1]).warning);
-  CHECK_FALSE(numbers.at(pages[2]).warning);
+  CHECK(numbers.at(pages[1]).warning);
+  CHECK(numbers.at(pages[2]).warning);
 }

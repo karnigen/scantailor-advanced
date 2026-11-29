@@ -136,8 +136,8 @@ QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc)
     const auto regionIt = pageRegions.find(pageId);
     const auto pendingRegionIt = pendingFilteredRegions.find(pageId);
     if (!result.processed && result.recognizedNumber.isEmpty() && result.manualNumber.isEmpty()
-        && !result.confirmedSectionStart && !result.confirmedNoNumber && !result.documentNumber
-        && regionIt == pageRegions.end() && pendingRegionIt == pendingFilteredRegions.end()) {
+        && !result.confirmedSectionStart && !result.confirmedNoNumber && regionIt == pageRegions.end()
+        && pendingRegionIt == pendingFilteredRegions.end()) {
       return;
     }
 
@@ -148,7 +148,6 @@ QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc)
     pageEl.setAttribute("manual", result.manualNumber);
     pageEl.setAttribute("section-start", result.confirmedSectionStart ? "1" : "0");
     pageEl.setAttribute("no-number", result.confirmedNoNumber ? "1" : "0");
-    pageEl.setAttribute("document-number", result.documentNumber ? "1" : "0");
     pageEl.setAttribute("processed", result.processed ? "1" : "0");
     pageEl.setAttribute("error", result.errorMessage);
     if (pendingRegionIt != pendingFilteredRegions.end()) {
@@ -279,7 +278,6 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
     }
     m_settings->setConfirmedSectionStart(pageId, pageEl.attribute("section-start") == QLatin1String("1"));
     m_settings->setConfirmedNoNumber(pageId, pageEl.attribute("no-number") == QLatin1String("1"));
-    m_settings->setDocumentNumber(pageId, pageEl.attribute("document-number") == QLatin1String("1"));
   }
 
   const std::uint64_t configurationRevision = m_settings->configurationRevision();

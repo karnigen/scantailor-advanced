@@ -31,7 +31,6 @@ struct PageResult {
   QString manualNumber;
   bool confirmedSectionStart = false;
   bool confirmedNoNumber = false;
-  bool documentNumber = false;
   bool processed = false;
   std::uint64_t configurationRevision = 0;
   std::uint64_t regionRevision = 0;
@@ -91,7 +90,6 @@ class Settings {
   bool setManualNumber(const PageId& pageId, const QString& number);
   void setConfirmedSectionStart(const PageId& pageId, bool confirmed);
   void setConfirmedNoNumber(const PageId& pageId, bool confirmed);
-  void setDocumentNumber(const PageId& pageId, bool documentNumber);
   void invalidateRecognition(const PageId& pageId);
 
   static bool isValidRegion(const QRectF& region);

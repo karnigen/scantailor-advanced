@@ -55,9 +55,9 @@ class OptionsWidget : public FilterOptionsWidget {
   void updateSummary();
   void retryRecognition();
   void showApplyToDialog();
-  void applyToPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyDocumentNumber);
-  void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyDocumentNumber);
-  void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyDocumentNumber);
+  void applyToPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
+  void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
+  void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
 
   std::shared_ptr<Settings> m_settings;
   std::shared_ptr<ProjectPages> m_pages;
@@ -82,7 +82,6 @@ class OptionsWidget : public FilterOptionsWidget {
   QLineEdit* m_manualNumber;
   QCheckBox* m_sectionStart;
   QCheckBox* m_confirmNoNumber;
-  QCheckBox* m_documentNumber;
   QPushButton* m_retryButton;
 };
 

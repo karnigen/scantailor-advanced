@@ -50,7 +50,6 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_manualNumber(new QLineEdit(this)),
       m_sectionStart(new QCheckBox(tr("Intentional numbering change (start a new section)"), this)),
       m_confirmNoNumber(new QCheckBox(tr("This page intentionally has no number"), this)),
-      m_documentNumber(new QCheckBox(tr("This is a document number (ignore in page sequence)"), this)),
       m_retryButton(new QPushButton(tr("Recognize this page again"), this)) {
   auto* layout = new QVBoxLayout(this);
   auto* form = new QFormLayout;
@@ -103,7 +102,6 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[0-9]{0,6}")), m_manualNumber));
   form->addRow(tr("Confirmed page number"), m_manualNumber);
   layout->addWidget(m_confirmNoNumber);
-  layout->addWidget(m_documentNumber);
   m_sectionStart->setToolTip(
       tr("Treat this page as the beginning of a new numbering section. This suppresses a sequence warning here and "
          "checks following page numbers from this number."));
@@ -139,9 +137,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     if (m_settings->setManualNumber(m_pageId, m_manualNumber->text())) {
       if (!m_manualNumber->text().isEmpty()) {
         const QSignalBlocker noNumberBlocker(m_confirmNoNumber);
-        const QSignalBlocker documentNumberBlocker(m_documentNumber);
         m_confirmNoNumber->setChecked(false);
-        m_documentNumber->setChecked(false);
       }
       updateSummary();
       emit invalidateAllThumbnails();
@@ -159,18 +155,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     m_settings->setConfirmedNoNumber(m_pageId, confirmed);
     if (confirmed) {
       const QSignalBlocker manualBlocker(m_manualNumber);
-      const QSignalBlocker documentNumberBlocker(m_documentNumber);
       m_manualNumber->clear();
-      m_documentNumber->setChecked(false);
-    }
-    updateSummary();
-    emit invalidateAllThumbnails();
-  });
-  connect(m_documentNumber, &QCheckBox::toggled, this, [this](const bool documentNumber) {
-    m_settings->setDocumentNumber(m_pageId, documentNumber);
-    if (documentNumber) {
-      const QSignalBlocker noNumberBlocker(m_confirmNoNumber);
-      m_confirmNoNumber->setChecked(false);
     }
     updateSummary();
     emit invalidateAllThumbnails();
@@ -203,11 +188,9 @@ void OptionsWidget::postUpdateUI() {
     const QSignalBlocker manualBlocker(m_manualNumber);
     const QSignalBlocker sectionBlocker(m_sectionStart);
     const QSignalBlocker noNumberBlocker(m_confirmNoNumber);
-    const QSignalBlocker documentNumberBlocker(m_documentNumber);
     m_manualNumber->setText(result.manualNumber);
     m_sectionStart->setChecked(result.confirmedSectionStart);
     m_confirmNoNumber->setChecked(result.confirmedNoNumber);
-    m_documentNumber->setChecked(result.documentNumber);
   }
 
   if (!result.errorMessage.isEmpty()) {
@@ -315,8 +298,7 @@ void OptionsWidget::updateSummary() {
                                && result.regionRevision == m_settings->regionRevision(page.id());
     observations.push_back({currentResult ? result.recognizedNumber : QString(),
                             currentResult ? result.confidence : -1.0, result.manualNumber, result.confirmedSectionStart,
-                            result.confirmedNoNumber, result.documentNumber,
-                            currentResult ? result.bounds.bottom() : 0.0});
+                            result.confirmedNoNumber, currentResult ? result.bounds.bottom() : 0.0});
   }
 
   QStringList messages;
@@ -366,11 +348,8 @@ void OptionsWidget::showApplyToDialog() {
   dialog->show();
 }
 
-void OptionsWidget::applyToPages(const std::set<PageId>& pages,
-                                 const bool applyRegion,
-                                 const bool applyNoNumber,
-                                 const bool applyDocumentNumber) {
-  if (pages.empty() || (!applyRegion && !applyNoNumber && !applyDocumentNumber)) {
+void OptionsWidget::applyToPages(const std::set<PageId>& pages, const bool applyRegion, const bool applyNoNumber) {
+  if (pages.empty() || (!applyRegion && !applyNoNumber)) {
     return;
   }
 
@@ -390,7 +369,6 @@ void OptionsWidget::applyToPages(const std::set<PageId>& pages,
   }
 
   const bool confirmedNoNumber = m_confirmNoNumber->isChecked();
-  const bool documentNumber = m_documentNumber->isChecked();
   bool currentPageAffected = false;
   for (const PageId& pageId : pages) {
     if (applyRegion) {
@@ -399,10 +377,6 @@ void OptionsWidget::applyToPages(const std::set<PageId>& pages,
     }
     if (applyNoNumber) {
       m_settings->setConfirmedNoNumber(pageId, confirmedNoNumber);
-      currentPageAffected = currentPageAffected || pageId == m_pageId;
-    }
-    if (applyDocumentNumber) {
-      m_settings->setDocumentNumber(pageId, documentNumber);
       currentPageAffected = currentPageAffected || pageId == m_pageId;
     }
   }
@@ -414,18 +388,12 @@ void OptionsWidget::applyToPages(const std::set<PageId>& pages,
   emit invalidateAllThumbnails();
 }
 
-void OptionsWidget::appliedTo(const std::set<PageId>& pages,
-                              const bool applyRegion,
-                              const bool applyNoNumber,
-                              const bool applyDocumentNumber) {
-  applyToPages(pages, applyRegion, applyNoNumber, applyDocumentNumber);
+void OptionsWidget::appliedTo(const std::set<PageId>& pages, const bool applyRegion, const bool applyNoNumber) {
+  applyToPages(pages, applyRegion, applyNoNumber);
 }
 
-void OptionsWidget::appliedToAllPages(const std::set<PageId>& pages,
-                                      const bool applyRegion,
-                                      const bool applyNoNumber,
-                                      const bool applyDocumentNumber) {
-  applyToPages(pages, applyRegion, applyNoNumber, applyDocumentNumber);
+void OptionsWidget::appliedToAllPages(const std::set<PageId>& pages, const bool applyRegion, const bool applyNoNumber) {
+  applyToPages(pages, applyRegion, applyNoNumber);
 }
 
 }  // namespace page_number

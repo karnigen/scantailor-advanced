@@ -23,8 +23,8 @@ class ApplyDialog : public QDialog, private Ui::ApplyDialog {
   ApplyDialog(QWidget* parent, const PageId& currentPage, const PageSelectionAccessor& pageSelectionAccessor);
 
  signals:
-  void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyDocumentNumber);
-  void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyDocumentNumber);
+  void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
+  void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
 
  private slots:
   void onSubmit();

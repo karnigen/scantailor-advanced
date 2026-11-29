@@ -450,8 +450,7 @@ std::unordered_map<PageId, ThumbnailNumber> Settings::thumbnailNumbers(
 
     observations.push_back({currentResult ? result.recognizedNumber : QString(),
                             currentResult ? result.confidence : -1.0, result.manualNumber, result.confirmedSectionStart,
-                            result.confirmedNoNumber, result.documentNumber,
-                            currentResult ? result.bounds.bottom() : 0.0});
+                            result.confirmedNoNumber, currentResult ? result.bounds.bottom() : 0.0});
   }
 
   for (const PageWarning& warning : SequenceAnalyzer::analyze(observations)) {
@@ -502,12 +501,10 @@ bool Settings::setManualNumber(const PageId& pageId, const QString& number) {
 
   QMutexLocker locker(&m_mutex);
   PageResult& result = m_pageResults[pageId];
-  const bool changed
-      = result.manualNumber != number || (!number.isEmpty() && (result.confirmedNoNumber || result.documentNumber));
+  const bool changed = result.manualNumber != number || (!number.isEmpty() && result.confirmedNoNumber);
   result.manualNumber = number;
   if (!number.isEmpty()) {
     result.confirmedNoNumber = false;
-    result.documentNumber = false;
   }
   if (changed) {
     ++m_thumbnailRevision;
@@ -530,25 +527,10 @@ void Settings::setConfirmedSectionStart(const PageId& pageId, const bool confirm
 void Settings::setConfirmedNoNumber(const PageId& pageId, const bool confirmed) {
   QMutexLocker locker(&m_mutex);
   PageResult& result = m_pageResults[pageId];
-  const bool changed = result.confirmedNoNumber != confirmed
-                       || (confirmed && (!result.manualNumber.isEmpty() || result.documentNumber));
+  const bool changed = result.confirmedNoNumber != confirmed || (confirmed && !result.manualNumber.isEmpty());
   result.confirmedNoNumber = confirmed;
   if (confirmed) {
     result.manualNumber.clear();
-    result.documentNumber = false;
-  }
-  if (changed) {
-    ++m_thumbnailRevision;
-  }
-}
-
-void Settings::setDocumentNumber(const PageId& pageId, const bool documentNumber) {
-  QMutexLocker locker(&m_mutex);
-  PageResult& result = m_pageResults[pageId];
-  const bool changed = result.documentNumber != documentNumber || (documentNumber && result.confirmedNoNumber);
-  result.documentNumber = documentNumber;
-  if (documentNumber) {
-    result.confirmedNoNumber = false;
   }
   if (changed) {
     ++m_thumbnailRevision;

@@ -33,7 +33,6 @@
      <layout class="QVBoxLayout" name="applyPartsLayout">
       <item><widget class="QCheckBox" name="applyRegionCheckBox"><property name="text"><string>Page number region</string></property><property name="checked"><bool>true</bool></property></widget></item>
       <item><widget class="QCheckBox" name="applyNoNumberCheckBox"><property name="text"><string>Intentionally has no number</string></property><property name="checked"><bool>true</bool></property></widget></item>
-      <item><widget class="QCheckBox" name="applyDocumentNumberCheckBox"><property name="text"><string>Document number (ignore in page sequence)</string></property><property name="checked"><bool>true</bool></property></widget></item>
      </layout>
     </widget>
    </item>

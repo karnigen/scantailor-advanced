@@ -22,7 +22,7 @@ bool hasWarning(const std::vector<page_number::PageWarning>& warnings,
 }
 
 PageObservation recognized(const QString& number, const double confidence = 90.0, const double baseline = 0.5) {
-  return {number, confidence, QString(), false, false, false, baseline};
+  return {number, confidence, QString(), false, false, baseline};
 }
 
 }  // namespace
@@ -78,15 +78,13 @@ TEST_CASE("PageNumberSequenceTestSuite / skip intentionally unnumbered pages wit
   CHECK_FALSE(hasWarning(warnings, 2, WarningKind::Gap));
 }
 
-TEST_CASE("PageNumberSequenceTestSuite / ignore document numbers without resetting page sequence") {
+TEST_CASE("PageNumberSequenceTestSuite / compare every recognized page number in sequence") {
   std::vector<PageObservation> pages{recognized("7"), recognized("9123"), recognized("8")};
-  pages[1].documentNumber = true;
 
   const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
 
-  CHECK_FALSE(hasWarning(warnings, 1, WarningKind::Gap));
-  CHECK_FALSE(hasWarning(warnings, 2, WarningKind::Gap));
-  CHECK_FALSE(hasWarning(warnings, 2, WarningKind::OutOfOrder));
+  CHECK(hasWarning(warnings, 1, WarningKind::Gap));
+  CHECK(hasWarning(warnings, 2, WarningKind::OutOfOrder));
 }
 
 TEST_CASE("PageNumberSequenceTestSuite / detect baseline outliers and honor manual overrides") {
