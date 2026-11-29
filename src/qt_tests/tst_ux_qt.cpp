@@ -355,18 +355,20 @@ void TestUxQt::testPageNumberManualOverrideCanBeCleared() {
 void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   auto settings = std::make_shared<page_number::Settings>();
   auto pages = std::make_shared<ProjectPages>();
-  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  const PageSelectionAccessor pageSelectionAccessor(std::make_shared<EmptyPageSelectionProvider>());
   const PageId pageId;
   page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
   widget.preUpdateUI(pageId);
 
   auto* recognitionGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberRecognitionGroup"));
   auto* autoRecognition = widget.findChild<QCheckBox*>(QStringLiteral("automaticPageNumberRecognition"));
-  auto* recognizeButton = widget.findChild<QPushButton*>(QStringLiteral("recognizeCurrentPage"));
+  auto* recognizeButton = widget.findChild<QPushButton*>(QStringLiteral("recognizePages"));
+  auto* cancelButton = widget.findChild<QPushButton*>(QStringLiteral("cancelPageNumberRecognition"));
   auto* processingIndicator = widget.findChild<QLabel*>(QStringLiteral("pageNumberProcessingIndicator"));
   QVERIFY(recognitionGroup);
   QVERIFY(autoRecognition);
   QVERIFY(recognizeButton);
+  QVERIFY(cancelButton);
   QVERIFY(processingIndicator);
   const QString idleTooltip = processingIndicator->toolTip();
   QVERIFY(!idleTooltip.isEmpty());
@@ -375,6 +377,8 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   widget.setProcessingActive(false);
   QCOMPARE(processingIndicator->toolTip(), idleTooltip);
   QVERIFY(recognizeButton->parentWidget() == recognitionGroup);
+  QCOMPARE(recognizeButton->text(), QStringLiteral("Recognize ..."));
+  QVERIFY(cancelButton->isHidden());
   QVERIFY(!autoRecognition->isChecked());
   QVERIFY(!settings->automaticRecognitionEnabled());
   QSignalSpy settingsChangedSpy(&widget, &FilterOptionsWidget::projectSettingsChanged);
@@ -392,8 +396,23 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   QVERIFY(!settings->automaticRecognitionEnabled());
   QCOMPARE(settingsChangedSpy.count(), 2);
 
-  QTest::mouseClick(recognizeButton, Qt::LeftButton);
+  QSignalSpy cancelSpy(&widget, &page_number::OptionsWidget::pageNumberRecognitionCanceled);
+  QVERIFY(cancelSpy.isValid());
+  recognizeButton->click();
+  auto* recognitionDialog = widget.findChild<QDialog*>(QStringLiteral("pageNumberRecognitionDialog"));
+  QVERIFY(recognitionDialog);
+  auto* buttonBox = recognitionDialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
+  QVERIFY(buttonBox);
+  auto* recognizeDialogButton = buttonBox->button(QDialogButtonBox::Ok);
+  QVERIFY(recognizeDialogButton);
+  recognizeDialogButton->click();
   QCOMPARE(recognitionRequestCount, 1);
+  widget.setManualRecognitionActive(true);
+  QVERIFY(!cancelButton->isHidden());
+  cancelButton->click();
+  QCOMPARE(cancelSpy.count(), 1);
+  widget.setManualRecognitionActive(false);
+  QVERIFY(cancelButton->isHidden());
   QVERIFY(!settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
 }
 

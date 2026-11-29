@@ -38,6 +38,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void preUpdateUI(const PageId& pageId);
   void postUpdateUI();
   void setProcessingActive(bool active);
+  void setManualRecognitionActive(bool active);
   void setCurrentImageTransform(const QSize& originalImageSize,
                                 const QTransform& imageToFiltered,
                                 const QRectF& filteredBounds);
@@ -52,6 +53,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void regionsChanged();
   void saveRegionImagesRequested(const std::set<PageId>& pages, bool clearOutputDirectory);
   void pageNumberRecognitionRequested(const PageId& pageId);
+  void pageNumberRecognitionCanceled();
 
  private:
   void updateRegionControls();
@@ -61,6 +63,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void updateResultMessage();
   void updateSummary();
   void showApplyToDialog();
+  void showRecognitionDialog();
   void showSaveDialog();
   void applyToPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
   void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
@@ -92,7 +95,8 @@ class OptionsWidget : public FilterOptionsWidget {
   QLineEdit* m_manualNumber;
   QCheckBox* m_sectionStart;
   QCheckBox* m_confirmNoNumber;
-  QPushButton* m_retryButton;
+  QPushButton* m_recognizeButton;
+  QPushButton* m_cancelRecognitionButton;
   QPushButton* m_saveRegionButton;
 };
 

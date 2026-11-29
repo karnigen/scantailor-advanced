@@ -55,7 +55,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_manualNumber(new QLineEdit(this)),
       m_sectionStart(new QCheckBox(tr("Intentional numbering change (start a new section)"), this)),
       m_confirmNoNumber(new QCheckBox(tr("This page intentionally has no number"), this)),
-      m_retryButton(new QPushButton(tr("Recognize this page"), this)),
+      m_recognizeButton(new QPushButton(tr("Recognize ..."), this)),
+      m_cancelRecognitionButton(new QPushButton(tr("Cancel OCR"), this)),
       m_saveRegionButton(new QPushButton(tr("Save..."), this)) {
   auto* layout = new QVBoxLayout(this);
 
@@ -63,7 +64,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   recognitionGroup->setObjectName(QStringLiteral("pageNumberRecognitionGroup"));
   auto* recognitionLayout = new QVBoxLayout(recognitionGroup);
   m_autoRecognitionCheckBox->setObjectName(QStringLiteral("automaticPageNumberRecognition"));
-  m_retryButton->setObjectName(QStringLiteral("recognizeCurrentPage"));
+  m_recognizeButton->setObjectName(QStringLiteral("recognizePages"));
+  m_cancelRecognitionButton->setObjectName(QStringLiteral("cancelPageNumberRecognition"));
+  m_cancelRecognitionButton->setVisible(false);
   m_autoRecognitionCheckBox->setToolTip(
       tr("Run OCR when opening pages with no current result. Batch processing still recognizes pages without a "
          "current result. Leave this off while editing regions to keep page navigation responsive."));
@@ -93,7 +96,10 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   updateOcrControls();
   m_engineMessage->setWordWrap(true);
   recognitionLayout->addWidget(m_engineMessage);
-  recognitionLayout->addWidget(m_retryButton);
+  auto* recognitionActionsLayout = new QHBoxLayout;
+  recognitionActionsLayout->addWidget(m_recognizeButton, 1);
+  recognitionActionsLayout->addWidget(m_cancelRecognitionButton);
+  recognitionLayout->addLayout(recognitionActionsLayout);
   layout->addWidget(recognitionGroup);
 
   auto* regionGroup = new CollapsibleGroupBox(tr("Search region"), this);
@@ -219,7 +225,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     updateSummary();
     emit invalidateAllThumbnails();
   });
-  connect(m_retryButton, &QPushButton::clicked, this, &OptionsWidget::recognizeCurrentPage);
+  connect(m_recognizeButton, &QPushButton::clicked, this, &OptionsWidget::showRecognitionDialog);
+  connect(m_cancelRecognitionButton, &QPushButton::clicked, this, &OptionsWidget::pageNumberRecognitionCanceled);
   connect(m_saveRegionButton, &QPushButton::clicked, this, &OptionsWidget::showSaveDialog);
 }
 
@@ -278,6 +285,10 @@ void OptionsWidget::setProcessingActive(const bool active) {
   m_processingIndicator->setToolTip(active ? tr("Page computation or OCR is running.")
                                            : tr("No page computation or OCR is running."));
   m_processingIndicator->setAccessibleDescription(m_processingIndicator->toolTip());
+}
+
+void OptionsWidget::setManualRecognitionActive(const bool active) {
+  m_cancelRecognitionButton->setVisible(active);
 }
 
 void OptionsWidget::setCurrentImageTransform(const QSize& originalImageSize,
@@ -447,6 +458,21 @@ void OptionsWidget::updateSummary() {
 void OptionsWidget::recognizeCurrentPage() {
   m_resultMessage->setText(tr("Page number recognition queued."));
   emit pageNumberRecognitionRequested(m_pageId);
+}
+
+void OptionsWidget::showRecognitionDialog() {
+  auto* dialog = new ApplyDialog(this, m_pageId, m_pageSelectionAccessor, ApplyDialog::Mode::RecognizePages);
+  dialog->setAttribute(Qt::WA_DeleteOnClose);
+  connect(dialog, &ApplyDialog::recognitionRequested, this, [this](const std::set<PageId>& pages) {
+    if (pages.empty()) {
+      return;
+    }
+    m_resultMessage->setText(tr("Page number recognition queued."));
+    for (const PageId& pageId : pages) {
+      emit pageNumberRecognitionRequested(pageId);
+    }
+  });
+  dialog->show();
 }
 
 void OptionsWidget::saveCurrentPageRegion() {

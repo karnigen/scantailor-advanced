@@ -20,11 +20,17 @@ class ApplyDialog : public QDialog, private Ui::ApplyDialog {
   Q_OBJECT
 
  public:
-  ApplyDialog(QWidget* parent, const PageId& currentPage, const PageSelectionAccessor& pageSelectionAccessor);
+  enum class Mode { ApplySettings, RecognizePages };
+
+  ApplyDialog(QWidget* parent,
+              const PageId& currentPage,
+              const PageSelectionAccessor& pageSelectionAccessor,
+              Mode mode = Mode::ApplySettings);
 
  signals:
   void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
   void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
+  void recognitionRequested(const std::set<PageId>& pages);
 
  private slots:
   void onSubmit();
@@ -34,6 +40,7 @@ class ApplyDialog : public QDialog, private Ui::ApplyDialog {
   PageId m_currentPage;
   std::set<PageId> m_selectedPages;
   QButtonGroup* m_scopeGroup;
+  Mode m_mode;
 };
 
 }  // namespace page_number

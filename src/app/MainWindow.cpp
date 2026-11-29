@@ -982,8 +982,12 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(widget)) {
     pageNumberOptions->setProcessingActive(!m_workerThreadPool->isIdle()
                                            || !m_pageNumberRecognitionWorkerPool->isIdle());
+    pageNumberOptions->setManualRecognitionActive(!m_pageNumberRecognitionPages.empty()
+                                                  && !isBatchProcessingInProgress());
     connect(pageNumberOptions, &page_number::OptionsWidget::pageNumberRecognitionRequested, this,
             &MainWindow::requestPageNumberRecognition);
+    connect(pageNumberOptions, &page_number::OptionsWidget::pageNumberRecognitionCanceled, this,
+            &MainWindow::cancelPageNumberRecognitionQueue);
     connect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
             &MainWindow::savePageNumberRegions, Qt::UniqueConnection);
   }
@@ -1785,6 +1789,7 @@ void MainWindow::updatePageNumberProcessingIndicator() {
   auto* optionsWidget = qobject_cast<page_number::OptionsWidget*>(m_optionsWidget);
   if (optionsWidget) {
     optionsWidget->setProcessingActive(!m_workerThreadPool->isIdle() || !m_pageNumberRecognitionWorkerPool->isIdle());
+    optionsWidget->setManualRecognitionActive(!m_pageNumberRecognitionPages.empty() && !isBatchProcessingInProgress());
   }
 }
 
@@ -1792,6 +1797,7 @@ void MainWindow::cancelPageNumberRecognitionQueue() {
   m_pageNumberRecognitionQueue->cancelAndClear();
   m_activePageNumberRecognitionTask.reset();
   m_pageNumberRecognitionPages.clear();
+  updatePageNumberProcessingIndicator();
 }
 
 void MainWindow::startBatchProcessing() {
@@ -1932,6 +1938,7 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
       m_activePageNumberRecognitionTask.reset();
     }
     m_pageNumberRecognitionPages.erase(recognitionPage.id());
+    updatePageNumberProcessingIndicator();
 
     if (!task->isCancelled()) {
       const PageInfo selectedPage(m_thumbSequence->selectionLeader());

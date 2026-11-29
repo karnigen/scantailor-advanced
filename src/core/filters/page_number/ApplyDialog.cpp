@@ -3,17 +3,31 @@
 
 #include "ApplyDialog.h"
 
+#include <QPushButton>
+
 #include "PageSelectionAccessor.h"
 
 namespace page_number {
 
-ApplyDialog::ApplyDialog(QWidget* parent, const PageId& currentPage, const PageSelectionAccessor& pageSelectionAccessor)
+ApplyDialog::ApplyDialog(QWidget* parent,
+                         const PageId& currentPage,
+                         const PageSelectionAccessor& pageSelectionAccessor,
+                         const Mode mode)
     : QDialog(parent),
       m_pages(pageSelectionAccessor.allPages()),
       m_currentPage(currentPage),
       m_selectedPages(pageSelectionAccessor.selectedPages()),
-      m_scopeGroup(new QButtonGroup(this)) {
+      m_scopeGroup(new QButtonGroup(this)),
+      m_mode(mode) {
   setupUi(this);
+  if (m_mode == Mode::RecognizePages) {
+    setObjectName(QStringLiteral("pageNumberRecognitionDialog"));
+    setWindowTitle(tr("Recognize page numbers"));
+    scopeGroupBox->setTitle(tr("Recognize"));
+    thisPageRB->setText(tr("This page only"));
+    applyPartsGroupBox->hide();
+    buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Recognize"));
+  }
   m_scopeGroup->addButton(thisPageRB);
   m_scopeGroup->addButton(allPagesRB);
   m_scopeGroup->addButton(thisPageAndFollowersRB);
@@ -34,23 +48,32 @@ void ApplyDialog::onSubmit() {
   const bool applyRegion = applyRegionCheckBox->isChecked();
   const bool applyNoNumber = applyNoNumberCheckBox->isChecked();
   std::set<PageId> pages;
+  bool allPages = false;
 
   if (allPagesRB->isChecked()) {
     m_pages.selectAll().swap(pages);
-    emit appliedToAllPages(pages, applyRegion, applyNoNumber);
+    allPages = true;
   } else if (thisPageAndFollowersRB->isChecked()) {
     m_pages.selectPagePlusFollowers(m_currentPage).swap(pages);
-    emit appliedTo(pages, applyRegion, applyNoNumber);
   } else if (selectedPagesRB->isChecked()) {
-    emit appliedTo(m_selectedPages, applyRegion, applyNoNumber);
+    pages = m_selectedPages;
+  } else if (thisPageRB->isChecked()) {
+    pages.insert(m_currentPage);
   } else if (thisEveryOtherRB->isChecked()) {
     m_pages.selectThisPageAndFollowingEveryOther(m_currentPage).swap(pages);
-    emit appliedTo(pages, applyRegion, applyNoNumber);
   } else if (everyOtherRB->isChecked()) {
     m_pages.selectEveryOther(m_currentPage).swap(pages);
-    emit appliedTo(pages, applyRegion, applyNoNumber);
   } else if (everyOtherSelectedRB->isChecked()) {
     m_pages.selectEveryOtherInSubsetFromPage(m_currentPage, m_selectedPages).swap(pages);
+  }
+
+  if (m_mode == Mode::RecognizePages) {
+    if (!pages.empty()) {
+      emit recognitionRequested(pages);
+    }
+  } else if (allPages) {
+    emit appliedToAllPages(pages, applyRegion, applyNoNumber);
+  } else if (!thisPageRB->isChecked()) {
     emit appliedTo(pages, applyRegion, applyNoNumber);
   }
   accept();
