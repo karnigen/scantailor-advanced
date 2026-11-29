@@ -8,11 +8,12 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
-#include <QIntValidator>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QRegularExpressionValidator>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
@@ -98,7 +99,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
          "a confidence score. Low-confidence results are reported as text warnings; the toolbar's asterisk is a "
          "separate statistical-outlier highlight."));
   layout->addWidget(m_resultMessage);
-  m_manualNumber->setValidator(new QIntValidator(0, 999999, m_manualNumber));
+  m_manualNumber->setValidator(
+      new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[0-9]{0,6}")), m_manualNumber));
   form->addRow(tr("Confirmed page number"), m_manualNumber);
   layout->addWidget(m_confirmNoNumber);
   layout->addWidget(m_documentNumber);

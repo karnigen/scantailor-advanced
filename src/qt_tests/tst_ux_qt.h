@@ -19,4 +19,5 @@ class TestUxQt : public QObject {
   void testSettingsDialogRestoresTiffCompressionDefaults();
   void testSettingsDialogSelectsPageNumberOcrModel();
   void testSettingsDialogDiscoversOllamaModels();
+  void testPageNumberManualOverrideCanBeCleared();
 };

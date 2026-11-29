@@ -12,6 +12,8 @@
 #include <core/ApplicationSettings.h>
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
+#include <filters/page_number/OptionsWidget.h>
+#include <filters/page_number/Settings.h>
 
 #include <QCheckBox>
 #include <QClipboard>
@@ -28,6 +30,11 @@
 #include <QToolButton>
 #include <QWidget>
 #include <QtTest/QtTest>
+
+#include <memory>
+
+#include "PageSelectionAccessor.h"
+#include "ProjectPages.h"
 
 void TestUxQt::testButtonClickEmitsSignal() {
   QPushButton button("Click me");
@@ -238,4 +245,30 @@ void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
   QCOMPARE(modelBox->findData(QStringLiteral("qwen3-vl:8b")) >= 0, true);
   QCOMPARE(settings.getOllamaModels(), QStringList{QStringLiteral("qwen3-vl:8b")});
   settings.setOllamaModels(originalModels);
+}
+
+void TestUxQt::testPageNumberManualOverrideCanBeCleared() {
+  auto settings = std::make_shared<page_number::Settings>();
+  auto pages = std::make_shared<ProjectPages>();
+  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  const PageId pageId;
+  settings->setOcrResult(pageId, QStringLiteral("8"), 90.0, QRectF(), QString(),
+                         settings->configurationRevision());
+  QVERIFY(settings->setManualNumber(pageId, QStringLiteral("7")));
+
+  page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
+  widget.preUpdateUI(pageId);
+  widget.show();
+
+  auto* manualNumber = widget.findChild<QLineEdit*>();
+  QVERIFY(manualNumber);
+  QCOMPARE(manualNumber->text(), QStringLiteral("7"));
+  manualNumber->setFocus();
+  manualNumber->selectAll();
+  QTest::keyClick(manualNumber, Qt::Key_Backspace);
+  QCOMPARE(manualNumber->text(), QString());
+  QTest::keyClick(manualNumber, Qt::Key_Return);
+
+  QVERIFY(settings->pageResult(pageId).manualNumber.isEmpty());
+  QCOMPARE(settings->displayNumberForPage(pageId), QStringLiteral("8"));
 }
