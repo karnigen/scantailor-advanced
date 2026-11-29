@@ -85,6 +85,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QLabel* m_engineMessage;
   QLabel* m_resultMessage;
   QLabel* m_warningMessage;
+  QLabel* m_statisticsMessage;
   QLineEdit* m_manualNumber;
   QCheckBox* m_sectionStart;
   QCheckBox* m_confirmNoNumber;

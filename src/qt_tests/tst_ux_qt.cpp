@@ -50,6 +50,8 @@
 #include <filesystem>
 #include <memory>
 
+#include "ImageInfo.h"
+#include "ImageMetadata.h"
 #include "PageRange.h"
 #include "PageSelectionAccessor.h"
 #include "PageSelectionProvider.h"
@@ -491,4 +493,43 @@ void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
   QCOMPARE(savedPages, std::set<PageId>{pageId});
   QVERIFY(clearOutputDirectory);
   QVERIFY(!settings->pageResult(pageId).processed);
+}
+
+void TestUxQt::testPageNumberStatisticsSummarizeProjectResults() {
+  const ImageMetadata metadata(QSize(100, 100), Dpi(300, 300));
+  std::vector<ImageInfo> images;
+  for (int index = 0; index < 6; ++index) {
+    images.emplace_back(ImageId(std::filesystem::path("page-number-statistics-" + std::to_string(index) + ".tif")),
+                        metadata, 1, false, false);
+  }
+  auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  const PageSequence pageSequence = pages->toPageSequence(PAGE_VIEW);
+  std::vector<PageId> pageIds;
+  for (const PageInfo& page : pageSequence) {
+    pageIds.push_back(page.id());
+  }
+
+  auto settings = std::make_shared<page_number::Settings>();
+  const std::uint64_t configurationRevision = settings->configurationRevision();
+  settings->setOcrResult(pageIds[0], QStringLiteral("1"), 90.0, QRectF(), QString(), configurationRevision);
+  settings->setOcrResult(pageIds[1], QStringLiteral("4"), 90.0, QRectF(), QString(), configurationRevision);
+  QVERIFY(settings->setManualNumber(pageIds[2], QStringLiteral("5")));
+  settings->setOcrResult(pageIds[4], QString(), -1.0, QRectF(), QStringLiteral("OCR failed"), configurationRevision);
+  settings->setConfirmedNoNumber(pageIds[5], true);
+
+  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
+  widget.preUpdateUI(pageIds[0]);
+
+  auto* statisticsGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberStatisticsGroup"));
+  auto* statistics = widget.findChild<QLabel*>(QStringLiteral("pageNumberStatistics"));
+  QVERIFY(statisticsGroup);
+  QVERIFY(statistics);
+  const QString text = statistics->text();
+  QVERIFY(text.contains(QStringLiteral("OCR recognized: 2")));
+  QVERIFY(text.contains(QStringLiteral("Manually set: 1")));
+  QVERIFY(text.contains(QStringLiteral("Undetermined: 1")));
+  QVERIFY(text.contains(QStringLiteral("OCR errors: 1")));
+  QVERIFY(text.contains(QStringLiteral("Pages with warnings: 3")));
+  QVERIFY(text.contains(QStringLiteral("Missing page numbers: 2")));
 }

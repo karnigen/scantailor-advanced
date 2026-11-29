@@ -24,6 +24,7 @@ struct PageObservation {
 struct PageWarning {
   std::size_t pageIndex;
   WarningKind kind;
+  std::size_t missingNumberCount = 0;
 };
 
 class SequenceAnalyzer {

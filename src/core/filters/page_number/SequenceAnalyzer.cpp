@@ -106,8 +106,8 @@ std::vector<PageWarning> SequenceAnalyzer::analyze(const std::vector<PageObserva
         finishSegment();
       } else if (*number < *previousNumber) {
         warnings.push_back({index, WarningKind::OutOfOrder});
-      } else if (*number > *previousNumber + 1) {
-        warnings.push_back({index, WarningKind::Gap});
+      } else if (*number > *previousNumber && *number - *previousNumber > 1) {
+        warnings.push_back({index, WarningKind::Gap, static_cast<std::size_t>(*number - *previousNumber - 1)});
       }
     }
 

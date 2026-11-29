@@ -24,4 +24,5 @@ class TestUxQt : public QObject {
   void testPageNumberRecognitionIsManualByDefaultAndCanBeRequested();
   void testPageNumberImageViewContextMenuAndSpaceShortcut();
   void testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr();
+  void testPageNumberStatisticsSummarizeProjectResults();
 };

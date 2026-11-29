@@ -38,6 +38,20 @@ TEST_CASE("PageNumberSequenceTestSuite / identify gaps duplicates and out of ord
   CHECK(hasWarning(warnings, 4, WarningKind::OutOfOrder));
 }
 
+TEST_CASE("PageNumberSequenceTestSuite / count missing numbers in a sequence gap") {
+  const std::vector<PageObservation> pages{recognized("1"), recognized("4")};
+
+  const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
+
+  for (const page_number::PageWarning& warning : warnings) {
+    if (warning.pageIndex == 1 && warning.kind == WarningKind::Gap) {
+      CHECK(warning.missingNumberCount == 2);
+      return;
+    }
+  }
+  FAIL("Expected a sequence gap warning");
+}
+
 TEST_CASE("PageNumberSequenceTestSuite / suggest a section boundary on a reset to one") {
   const std::vector<PageObservation> pages{recognized("23"), recognized("1"), recognized("2")};
 

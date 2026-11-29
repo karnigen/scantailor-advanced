@@ -50,6 +50,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_engineMessage(new QLabel(this)),
       m_resultMessage(new QLabel(this)),
       m_warningMessage(new QLabel(this)),
+      m_statisticsMessage(new QLabel(this)),
       m_manualNumber(new QLineEdit(this)),
       m_sectionStart(new QCheckBox(tr("Intentional numbering change (start a new section)"), this)),
       m_confirmNoNumber(new QCheckBox(tr("This page intentionally has no number"), this)),
@@ -141,6 +142,15 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_warningMessage->setWordWrap(true);
   verificationLayout->addWidget(m_warningMessage);
   layout->addWidget(verificationGroup);
+
+  auto* statisticsGroup = new CollapsibleGroupBox(tr("Page number statistics"), this);
+  statisticsGroup->setObjectName(QStringLiteral("pageNumberStatisticsGroup"));
+  auto* statisticsLayout = new QVBoxLayout(statisticsGroup);
+  m_statisticsMessage->setObjectName(QStringLiteral("pageNumberStatistics"));
+  m_statisticsMessage->setWordWrap(true);
+  statisticsLayout->addWidget(m_statisticsMessage);
+  layout->addWidget(statisticsGroup);
+
   layout->addStretch(1);
 
   connect(m_languageCombo, &QComboBox::activated, this, [this](const int index) {
@@ -331,6 +341,10 @@ void OptionsWidget::updateSummary() {
   const std::uint64_t configurationRevision = m_settings->configurationRevision();
   std::size_t currentPageIndex = 0;
   bool currentPageFound = false;
+  int recognizedCount = 0;
+  int manualCount = 0;
+  int undeterminedCount = 0;
+  int errorCount = 0;
   observations.reserve(static_cast<std::size_t>(std::distance(pageSequence.begin(), pageSequence.end())));
   for (const PageInfo& page : pageSequence) {
     if (page.id() == m_pageId) {
@@ -340,6 +354,17 @@ void OptionsWidget::updateSummary() {
     const PageResult result = m_settings->pageResult(page.id());
     const bool currentResult = result.processed && result.configurationRevision == configurationRevision
                                && result.regionRevision == m_settings->regionRevision(page.id());
+    if (!result.confirmedNoNumber) {
+      if (!result.manualNumber.isEmpty()) {
+        ++manualCount;
+      } else if (currentResult && !result.errorMessage.isEmpty()) {
+        ++errorCount;
+      } else if (currentResult && !result.recognizedNumber.isEmpty()) {
+        ++recognizedCount;
+      } else {
+        ++undeterminedCount;
+      }
+    }
     observations.push_back({currentResult ? result.recognizedNumber : QString(),
                             currentResult ? result.confidence : -1.0, result.manualNumber, result.confirmedSectionStart,
                             result.confirmedNoNumber, currentResult ? result.bounds.bottom() : 0.0});
@@ -347,7 +372,13 @@ void OptionsWidget::updateSummary() {
 
   QStringList messages;
   const std::vector<PageWarning> warnings = SequenceAnalyzer::analyze(observations);
+  std::vector<bool> warningPages(observations.size(), false);
+  std::size_t missingNumberCount = 0;
   for (const PageWarning& warning : warnings) {
+    if (warning.pageIndex < warningPages.size()) {
+      warningPages[warning.pageIndex] = true;
+    }
+    missingNumberCount += warning.missingNumberCount;
     if (!currentPageFound || warning.pageIndex != currentPageIndex) {
       continue;
     }
@@ -376,6 +407,16 @@ void OptionsWidget::updateSummary() {
     }
   }
   m_warningMessage->setText(messages.join(QLatin1Char('\n')));
+  const int warningPageCount = static_cast<int>(std::count(warningPages.begin(), warningPages.end(), true));
+  m_statisticsMessage->setText(
+      tr("OCR recognized: %1\nManually set: %2\nUndetermined: %3\nOCR errors: %4\nPages with warnings: %5\n"
+         "Missing page numbers: %6")
+          .arg(recognizedCount)
+          .arg(manualCount)
+          .arg(undeterminedCount)
+          .arg(errorCount)
+          .arg(warningPageCount)
+          .arg(static_cast<qulonglong>(missingNumberCount)));
 }
 
 void OptionsWidget::recognizeCurrentPage() {
