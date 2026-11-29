@@ -369,13 +369,12 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   auto* autoRecognition = widget.findChild<QCheckBox*>(QStringLiteral("automaticPageNumberRecognition"));
   auto* recognizeButton = widget.findChild<QPushButton*>(QStringLiteral("recognizePages"));
   auto* cancelButton = widget.findChild<QPushButton*>(QStringLiteral("cancelPageNumberRecognition"));
-  auto* recognitionStatus = widget.findChild<QLabel*>(QStringLiteral("pageNumberRecognitionStatus"));
   auto* processingIndicator = widget.findChild<QLabel*>(QStringLiteral("pageNumberProcessingIndicator"));
   QVERIFY(recognitionGroup);
   QVERIFY(autoRecognition);
   QVERIFY(recognizeButton);
   QVERIFY(cancelButton);
-  QVERIFY(recognitionStatus);
+  QVERIFY(!widget.findChild<QLabel*>(QStringLiteral("pageNumberRecognitionStatus")));
   QVERIFY(processingIndicator);
   auto* regionGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberSearchRegionGroup"));
   QVERIFY(regionGroup);
@@ -454,16 +453,15 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   widget.setManualRecognitionActive(true);
   QVERIFY(!recognizeButton->isEnabled());
   QCOMPARE(recognizeButton->text(), QStringLiteral("OCR running..."));
-  QVERIFY(!recognitionStatus->isHidden());
-  QCOMPARE(recognitionStatus->text(), QStringLiteral("OCR queued or running"));
-  QVERIFY(recognitionStatus->toolTip().contains(QStringLiteral("Please wait")));
+  QVERIFY(recognizeButton->toolTip().contains(QStringLiteral("OCR is running or queued")));
+  QVERIFY(cancelButton->toolTip().contains(QStringLiteral("OCR is running or queued")));
   QVERIFY(!cancelButton->isHidden());
   cancelButton->click();
   QCOMPARE(cancelSpy.count(), 1);
   widget.setManualRecognitionActive(false);
   QVERIFY(recognizeButton->isEnabled());
   QCOMPARE(recognizeButton->text(), QStringLiteral("Recognize ..."));
-  QVERIFY(recognitionStatus->isHidden());
+  QVERIFY(recognizeButton->toolTip().isEmpty());
   QVERIFY(cancelButton->isHidden());
   QVERIFY(!settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
 }

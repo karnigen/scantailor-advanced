@@ -90,7 +90,6 @@ class OptionsWidget : public FilterOptionsWidget {
   QDoubleSpinBox* m_heightSpin;
   QPushButton* m_applyToButton;
   QLabel* m_engineMessage;
-  QLabel* m_recognitionStatus;
   QLabel* m_resultMessage;
   QLabel* m_warningMessage;
   QLabel* m_statisticsMessage;

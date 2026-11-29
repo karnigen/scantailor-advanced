@@ -50,7 +50,6 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_heightSpin(new QDoubleSpinBox(this)),
       m_applyToButton(new QPushButton(tr("Apply to ..."), this)),
       m_engineMessage(new QLabel(this)),
-      m_recognitionStatus(new QLabel(this)),
       m_resultMessage(new QLabel(this)),
       m_warningMessage(new QLabel(this)),
       m_statisticsMessage(new QLabel(this)),
@@ -104,11 +103,6 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   updateOcrControls();
   m_engineMessage->setWordWrap(true);
   recognitionLayout->addWidget(m_engineMessage);
-  m_recognitionStatus->setObjectName(QStringLiteral("pageNumberRecognitionStatus"));
-  m_recognitionStatus->setWordWrap(true);
-  m_recognitionStatus->setStyleSheet(QStringLiteral("font-weight: bold;"));
-  m_recognitionStatus->hide();
-  recognitionLayout->addWidget(m_recognitionStatus);
   auto* recognitionActionsLayout = new QHBoxLayout;
   recognitionActionsLayout->addWidget(m_recognizeButton, 1);
   recognitionActionsLayout->addWidget(m_cancelRecognitionButton);
@@ -326,10 +320,10 @@ void OptionsWidget::setProcessingActive(const bool active) {
 void OptionsWidget::setManualRecognitionActive(const bool active) {
   m_recognizeButton->setEnabled(!active);
   m_recognizeButton->setText(active ? tr("OCR running...") : tr("Recognize ..."));
+  m_recognizeButton->setToolTip(active ? tr("Page number OCR is running or queued. Please wait.") : QString());
+  m_cancelRecognitionButton->setToolTip(
+      tr("Page number OCR is running or queued. Cancel the current and queued requests."));
   m_cancelRecognitionButton->setVisible(active);
-  m_recognitionStatus->setText(active ? tr("OCR queued or running") : QString());
-  m_recognitionStatus->setToolTip(active ? tr("Page number OCR is running or queued. Please wait.") : QString());
-  m_recognitionStatus->setVisible(active);
 }
 
 void OptionsWidget::setCurrentImageTransform(const QSize& originalImageSize,
