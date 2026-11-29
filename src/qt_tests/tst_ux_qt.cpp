@@ -325,7 +325,7 @@ void TestUxQt::testPageNumberManualOverrideCanBeCleared() {
   widget.preUpdateUI(pageId);
   widget.show();
 
-  auto* manualNumber = widget.findChild<QLineEdit*>();
+  auto* manualNumber = widget.findChild<QLineEdit*>(QStringLiteral("confirmedPageNumberEdit"));
   QVERIFY(manualNumber);
   QCOMPARE(manualNumber->text(), QStringLiteral("7"));
   manualNumber->setFocus();
@@ -346,10 +346,13 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
   widget.preUpdateUI(pageId);
 
+  auto* recognitionGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberRecognitionGroup"));
   auto* autoRecognition = widget.findChild<QCheckBox*>(QStringLiteral("automaticPageNumberRecognition"));
   auto* recognizeButton = widget.findChild<QPushButton*>(QStringLiteral("recognizeCurrentPage"));
+  QVERIFY(recognitionGroup);
   QVERIFY(autoRecognition);
   QVERIFY(recognizeButton);
+  QVERIFY(recognizeButton->parentWidget() == recognitionGroup);
   QVERIFY(!autoRecognition->isChecked());
   QVERIFY(!settings->automaticRecognitionEnabled());
   QSignalSpy settingsChangedSpy(&widget, &FilterOptionsWidget::projectSettingsChanged);
@@ -385,7 +388,12 @@ void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
             clearOutputDirectory = clear;
           });
   auto* saveButton = widget.findChild<QPushButton*>(QStringLiteral("savePageNumberRegion"));
+  auto* regionGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberSearchRegionGroup"));
+  auto* verificationGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberVerificationGroup"));
+  QVERIFY(regionGroup);
+  QVERIFY(verificationGroup);
   QVERIFY(saveButton);
+  QVERIFY(saveButton->parentWidget() == regionGroup);
   QVERIFY(saveButton->isEnabled());
   QCOMPARE(saveButton->text(), QStringLiteral("Save..."));
   saveButton->click();

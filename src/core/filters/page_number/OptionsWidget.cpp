@@ -21,6 +21,7 @@
 #include <optional>
 
 #include "ApplyDialog.h"
+#include "CollapsibleGroupBox.h"
 #include "OcrEngine.h"
 #include "PageSequence.h"
 #include "ProjectPages.h"
@@ -55,34 +56,45 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_retryButton(new QPushButton(tr("Recognize this page"), this)),
       m_saveRegionButton(new QPushButton(tr("Save..."), this)) {
   auto* layout = new QVBoxLayout(this);
+
+  auto* recognitionGroup = new CollapsibleGroupBox(tr("Page number recognition"), this);
+  recognitionGroup->setObjectName(QStringLiteral("pageNumberRecognitionGroup"));
+  auto* recognitionLayout = new QVBoxLayout(recognitionGroup);
   m_autoRecognitionCheckBox->setObjectName(QStringLiteral("automaticPageNumberRecognition"));
   m_retryButton->setObjectName(QStringLiteral("recognizeCurrentPage"));
   m_autoRecognitionCheckBox->setToolTip(
       tr("Run OCR when opening pages with no current result. Batch processing still recognizes pages without a "
          "current result. Leave this off while editing regions to keep page navigation responsive."));
-  layout->addWidget(m_autoRecognitionCheckBox);
-  auto* form = new QFormLayout;
-  layout->addLayout(form);
+  recognitionLayout->addWidget(m_autoRecognitionCheckBox);
+  auto* recognitionForm = new QFormLayout;
+  recognitionLayout->addLayout(recognitionForm);
 
   m_ocrBackendCombo->addItem(tr("Ollama (Qwen3-VL)"), QStringLiteral("ollama"));
   m_ocrBackendCombo->addItem(tr("Tesseract (fallback)"), QStringLiteral("tesseract"));
-  form->addRow(tr("OCR engine"), m_ocrBackendCombo);
+  recognitionForm->addRow(tr("OCR engine"), m_ocrBackendCombo);
 
   QStringList languages = OcrEngine::availableLanguages(&m_languageDiscoveryError);
   if (!languages.contains(QStringLiteral("eng"))) {
     languages.prepend(QStringLiteral("eng"));
   }
   m_languageCombo->addItems(languages);
-  form->addRow(m_languageLabel, m_languageCombo);
+  recognitionForm->addRow(m_languageLabel, m_languageCombo);
   updateOcrControls();
   m_engineMessage->setWordWrap(true);
-  layout->addWidget(m_engineMessage);
+  recognitionLayout->addWidget(m_engineMessage);
+  recognitionLayout->addWidget(m_retryButton);
+  layout->addWidget(recognitionGroup);
 
+  auto* regionGroup = new CollapsibleGroupBox(tr("Search region"), this);
+  regionGroup->setObjectName(QStringLiteral("pageNumberSearchRegionGroup"));
+  auto* regionLayout = new QVBoxLayout(regionGroup);
   auto* regionLabel = new QLabel(tr("Search region on the original page (percentages):"), this);
   regionLabel->setToolTip(
       tr("Drag inside the region to move it. Drag a corner or edge to resize. Focus the image and use arrow keys to "
          "move the region; Shift+arrow resizes it and Ctrl uses finer steps."));
-  layout->addWidget(regionLabel);
+  regionLayout->addWidget(regionLabel);
+  auto* regionForm = new QFormLayout;
+  regionLayout->addLayout(regionForm);
   const auto configurePercentSpin = [](QDoubleSpinBox* spin) {
     spin->setRange(0.0, 100.0);
     spin->setDecimals(1);
@@ -95,33 +107,40 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   configurePercentSpin(m_heightSpin);
   m_widthSpin->setMinimum(0.1);
   m_heightSpin->setMinimum(0.1);
-  form->addRow(tr("X"), m_xSpin);
-  form->addRow(tr("Y"), m_ySpin);
-  form->addRow(tr("Width"), m_widthSpin);
-  form->addRow(tr("Height"), m_heightSpin);
+  regionForm->addRow(tr("X"), m_xSpin);
+  regionForm->addRow(tr("Y"), m_ySpin);
+  regionForm->addRow(tr("Width"), m_widthSpin);
+  regionForm->addRow(tr("Height"), m_heightSpin);
   m_saveRegionButton->setObjectName(QStringLiteral("savePageNumberRegion"));
   m_saveRegionButton->setToolTip(tr("Save page-number region images without running OCR."));
   m_saveRegionButton->setEnabled(false);
-  form->addRow(m_saveRegionButton);
-  layout->addWidget(m_applyToButton);
+  regionForm->addRow(m_saveRegionButton);
+  regionLayout->addWidget(m_applyToButton);
+  layout->addWidget(regionGroup);
 
+  auto* verificationGroup = new CollapsibleGroupBox(tr("Page number verification"), this);
+  verificationGroup->setObjectName(QStringLiteral("pageNumberVerificationGroup"));
+  auto* verificationLayout = new QVBoxLayout(verificationGroup);
   m_resultMessage->setWordWrap(true);
   m_resultMessage->setToolTip(
       tr("Tesseract confidence is an OCR score from 0 to 100, not a calibrated probability. Ollama does not provide "
          "a confidence score. Low-confidence results are reported as text warnings; the toolbar's asterisk is a "
          "separate statistical-outlier highlight."));
-  layout->addWidget(m_resultMessage);
+  verificationLayout->addWidget(m_resultMessage);
+  m_manualNumber->setObjectName(QStringLiteral("confirmedPageNumberEdit"));
   m_manualNumber->setValidator(
       new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[0-9]{0,6}")), m_manualNumber));
-  form->addRow(tr("Confirmed page number"), m_manualNumber);
-  layout->addWidget(m_confirmNoNumber);
+  auto* verificationForm = new QFormLayout;
+  verificationLayout->addLayout(verificationForm);
+  verificationForm->addRow(tr("Confirmed page number"), m_manualNumber);
+  verificationLayout->addWidget(m_confirmNoNumber);
   m_sectionStart->setToolTip(
       tr("Treat this page as the beginning of a new numbering section. This suppresses a sequence warning here and "
          "checks following page numbers from this number."));
-  layout->addWidget(m_sectionStart);
+  verificationLayout->addWidget(m_sectionStart);
   m_warningMessage->setWordWrap(true);
-  layout->addWidget(m_warningMessage);
-  layout->addWidget(m_retryButton);
+  verificationLayout->addWidget(m_warningMessage);
+  layout->addWidget(verificationGroup);
   layout->addStretch(1);
 
   connect(m_languageCombo, &QComboBox::activated, this, [this](const int index) {
