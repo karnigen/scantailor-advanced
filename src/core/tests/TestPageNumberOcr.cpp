@@ -47,8 +47,8 @@ TEST_CASE("PageNumberOcrTestSuite / retain only ASCII digits in OCR token") {
   CHECK(candidates[0].number == "24");
 }
 
-TEST_CASE("PageNumberOcrTestSuite / parse an Ollama Qwen page number") {
-  const QByteArray response(R"({"response":"{\"number\":\"204\"}"})");
+TEST_CASE("PageNumberOcrTestSuite / parse a plain Ollama Qwen page number") {
+  const QByteArray response(R"({"response":"204"})");
   std::vector<page_number::OcrCandidate> candidates;
   QString errorMessage;
 
@@ -61,8 +61,20 @@ TEST_CASE("PageNumberOcrTestSuite / parse an Ollama Qwen page number") {
   CHECK(errorMessage.isEmpty());
 }
 
+TEST_CASE("PageNumberOcrTestSuite / extract digits from a verbose dashed Ollama answer") {
+  const QByteArray response(R"({"response":"The page number is -5-."})");
+  std::vector<page_number::OcrCandidate> candidates;
+  QString errorMessage;
+
+  REQUIRE(page_number::OcrEngine::parseOllamaResponse(response, &candidates, &errorMessage));
+
+  REQUIRE(candidates.size() == 1);
+  CHECK(candidates[0].number == "5");
+  CHECK(errorMessage.isEmpty());
+}
+
 TEST_CASE("PageNumberOcrTestSuite / treat an explicit Ollama NONE answer as no detected number") {
-  const QByteArray response(R"({"response":"{\"number\":\"NONE\"}"})");
+  const QByteArray response(R"({"response":"NONE."})");
   std::vector<page_number::OcrCandidate> candidates;
   QString errorMessage;
 
@@ -72,8 +84,8 @@ TEST_CASE("PageNumberOcrTestSuite / treat an explicit Ollama NONE answer as no d
   CHECK(errorMessage.isEmpty());
 }
 
-TEST_CASE("PageNumberOcrTestSuite / reject Ollama answers that are not page numbers") {
-  const QByteArray response(R"({"response":"{\"number\":\"page 204\"}"})");
+TEST_CASE("PageNumberOcrTestSuite / reject Ollama answers without digits or NONE") {
+  const QByteArray response(R"({"response":"I cannot read this page number."})");
   std::vector<page_number::OcrCandidate> candidates;
   QString errorMessage;
 

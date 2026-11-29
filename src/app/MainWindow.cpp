@@ -1638,13 +1638,13 @@ void MainWindow::savePageNumberRegion(const PageId& pageId, const QImage& image)
     return;
   }
 
-  const QString outputDirectory = QDir(core::toQString(m_outFileNameGen.outDir())).filePath(QStringLiteral("ph_num"));
+  const QString outputDirectory = QDir(core::toQString(m_outFileNameGen.outDir())).filePath(QStringLiteral("num_reg"));
   if (!QDir().mkpath(outputDirectory)) {
     QMessageBox::warning(this, title, tr("Could not create output directory:\n%1").arg(outputDirectory));
     return;
   }
   const QString baseName = QFileInfo(m_outFileNameGen.fileNameFor(pageId)).completeBaseName();
-  const QString outputPath = QDir(outputDirectory).filePath(baseName + QStringLiteral("_og.png"));
+  const QString outputPath = QDir(outputDirectory).filePath(baseName + QStringLiteral("_pg.png"));
   QSaveFile outputFile(outputPath);
   if (!outputFile.open(QIODevice::WriteOnly)) {
     QMessageBox::warning(this, title,

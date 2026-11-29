@@ -221,37 +221,30 @@ bool OcrEngine::parseOllamaResponse(const QByteArray& response,
     return false;
   }
 
-  const QString answer = apiDocument.object().value(QStringLiteral("response")).toString().trimmed();
-  const int jsonStart = answer.indexOf(QLatin1Char('{'));
-  const int jsonEnd = answer.lastIndexOf(QLatin1Char('}'));
-  if (jsonStart < 0 || jsonEnd <= jsonStart) {
-    *errorMessage = apiDocument.object().value(QStringLiteral("done_reason")).toString() == QLatin1String("length")
-                        ? QStringLiteral("The Ollama model reached the OCR token limit before returning an answer.")
-                        : QStringLiteral("Qwen returned an invalid OCR result.");
-    return false;
-  }
-
-  QJsonParseError answerParseError;
-  const QJsonDocument answerDocument
-      = QJsonDocument::fromJson(answer.mid(jsonStart, jsonEnd - jsonStart + 1).toUtf8(), &answerParseError);
-  if (answerParseError.error != QJsonParseError::NoError || !answerDocument.isObject()) {
-    *errorMessage = QStringLiteral("Qwen returned malformed OCR JSON.");
-    return false;
-  }
-
-  const QString number = answerDocument.object().value(QStringLiteral("number")).toString().trimmed();
-  if (number.isEmpty() || number.compare(QStringLiteral("NONE"), Qt::CaseInsensitive) == 0) {
+  const QJsonObject apiResponse = apiDocument.object();
+  const QString answer = apiResponse.value(QStringLiteral("response")).toString().trimmed();
+  static const QRegularExpression numberPattern(QStringLiteral("[0-9]+"));
+  const QRegularExpressionMatch numberMatch = numberPattern.match(answer);
+  if (numberMatch.hasMatch()) {
+    const QString number = numberMatch.captured();
+    if (number.size() > 6) {
+      *errorMessage = QStringLiteral("Qwen returned more than six page-number digits.");
+      return false;
+    }
+    candidates->push_back({number, -1.0, QRect()});
     return true;
   }
 
-  static const QRegularExpression numberPattern(QStringLiteral("^[0-9]{1,6}$"));
-  if (!numberPattern.match(number).hasMatch()) {
-    *errorMessage = QStringLiteral("Qwen returned a result that is not a page number.");
-    return false;
+  static const QRegularExpression noNumberPattern(QStringLiteral("\\bNONE\\b"),
+                                                  QRegularExpression::CaseInsensitiveOption);
+  if (noNumberPattern.match(answer).hasMatch()) {
+    return true;
   }
 
-  candidates->push_back({number, -1.0, QRect()});
-  return true;
+  *errorMessage = apiResponse.value(QStringLiteral("done_reason")).toString() == QLatin1String("length")
+                      ? QStringLiteral("The Ollama model reached the OCR token limit before returning an answer.")
+                      : QStringLiteral("Qwen returned no page-number digits.");
+  return false;
 }
 
 bool OcrEngine::recognizeOllama(const QImage& image,
@@ -281,14 +274,9 @@ bool OcrEngine::recognizeOllama(const QImage& image,
 
   QJsonObject requestObject;
   requestObject.insert(QStringLiteral("model"), model);
-  requestObject.insert(
-      QStringLiteral("prompt"),
-      QStringLiteral("Read the page number visible in this cropped scan. Return exactly one JSON object with the key "
-                     "\"number\". Its value must be only the visible ASCII digits, or \"NONE\" if no page number "
-                     "is clearly visible. Do not guess, explain, or include other text."));
+  requestObject.insert(QStringLiteral("prompt"), QStringLiteral("Read the number."));
   requestObject.insert(QStringLiteral("images"), QJsonArray{QString::fromLatin1(imageData.toBase64())});
   requestObject.insert(QStringLiteral("stream"), false);
-  requestObject.insert(QStringLiteral("format"), QStringLiteral("json"));
   requestObject.insert(QStringLiteral("think"), false);
   requestObject.insert(QStringLiteral("options"),
                        QJsonObject{{QStringLiteral("temperature"), 0.0}, {QStringLiteral("num_predict"), -1}});
