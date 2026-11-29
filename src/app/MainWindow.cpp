@@ -23,6 +23,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QEventLoop>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemModel>
@@ -46,7 +47,6 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QResource>
-#include <QSaveFile>
 #include <QScrollBar>
 #include <QSet>
 #include <QSortFilterProxyModel>
@@ -970,8 +970,8 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   connect(widget, SIGNAL(projectSettingsChanged()), this, SLOT(projectSettingsChanged()));
   connect(widget, SIGNAL(goToPage(const PageId&)), this, SLOT(goToPage(const PageId&)));
   if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(widget)) {
-    connect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImageRequested, this,
-            &MainWindow::savePageNumberRegion);
+    connect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
+            &MainWindow::savePageNumberRegions);
   }
 }  // MainWindow::setOptionsWidget
 
@@ -1627,10 +1627,14 @@ void MainWindow::projectSettingsChanged() {
   }
 }
 
-void MainWindow::savePageNumberRegion(const PageId& pageId, const QImage& image) {
-  const QString title = tr("Save region image");
-  if (image.isNull()) {
-    QMessageBox::warning(this, title, tr("The page-number region is outside the visible page area."));
+void MainWindow::savePageNumberRegions(const std::set<PageId>& requestedPages, const bool clearOutputDirectory) {
+  const QString title = tr("Save page-number regions");
+  if (m_waitingForCancelledTasks || isBatchProcessingInProgress() || !isProjectLoaded()) {
+    QMessageBox::warning(this, title, tr("Page processing is already in progress."));
+    return;
+  }
+  if (requestedPages.empty()) {
+    QMessageBox::warning(this, title, tr("No pages were selected."));
     return;
   }
   if (m_outFileNameGen.outDir().empty()) {
@@ -1638,32 +1642,90 @@ void MainWindow::savePageNumberRegion(const PageId& pageId, const QImage& image)
     return;
   }
 
+  std::vector<PageInfo> pagesToSave;
+  std::set<PageId> foundPages;
+  const PageSequence sequence(m_thumbSequence->toPageSequence());
+  for (const PageInfo& page : sequence) {
+    if (requestedPages.find(page.id()) != requestedPages.end()) {
+      pagesToSave.push_back(page);
+      foundPages.insert(page.id());
+    }
+  }
+  if (foundPages.size() != requestedPages.size()) {
+    QMessageBox::warning(this, title, tr("One or more selected pages are no longer in the project."));
+    return;
+  }
+
   const QString outputDirectory = QDir(core::toQString(m_outFileNameGen.outDir())).filePath(QStringLiteral("num_reg"));
+  const QFileInfo outputDirectoryInfo(outputDirectory);
+  if (outputDirectoryInfo.isSymLink()) {
+    QMessageBox::warning(this, title, tr("The output directory must not be a symbolic link:\n%1").arg(outputDirectory));
+    return;
+  }
   if (!QDir().mkpath(outputDirectory)) {
     QMessageBox::warning(this, title, tr("Could not create output directory:\n%1").arg(outputDirectory));
     return;
   }
-  const QString baseName = QFileInfo(m_outFileNameGen.fileNameFor(pageId)).completeBaseName();
-  const QString outputPath = QDir(outputDirectory).filePath(baseName + QStringLiteral("_pg.png"));
-  QSaveFile outputFile(outputPath);
-  if (!outputFile.open(QIODevice::WriteOnly)) {
-    QMessageBox::warning(this, title,
-                         tr("Could not save region image to %1:\n%2").arg(outputPath, outputFile.errorString()));
-    return;
+
+  if (clearOutputDirectory) {
+    const QDir directory(outputDirectory);
+    const QFileInfoList entries
+        = directory.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    for (const QFileInfo& entry : entries) {
+      const QString path = entry.absoluteFilePath();
+      const bool removed = entry.isSymLink() ? QFile::remove(path)
+                           : entry.isDir()   ? QDir(path).removeRecursively()
+                                             : QFile::remove(path);
+      if (!removed) {
+        QMessageBox::warning(this, title, tr("Could not remove previous region image:\n%1").arg(path));
+        return;
+      }
+    }
   }
-  if (!image.save(&outputFile, "PNG")) {
-    outputFile.cancelWriting();
-    QMessageBox::warning(this, title, tr("Could not encode the region image as PNG."));
-    return;
+
+  m_batchFailures.clear();
+  m_batchSkippedPages.clear();
+  m_interactiveQueue->cancelAndClear();
+  m_batchQueue = std::make_unique<ProcessingTaskQueue>();
+  m_pageNumberRegionExportInProgress = true;
+  m_pageNumberRegionExportCount = pagesToSave.size();
+  m_pageNumberRegionOutputDirectory = outputDirectory;
+  updateProjectActions();
+  for (const PageInfo& page : pagesToSave) {
+    for (int i = 0; i < m_stages->count(); i++) {
+      m_stages->filterAt(i)->loadDefaultSettings(page);
+    }
+    const QString baseName = QFileInfo(m_outFileNameGen.fileNameFor(page.id())).completeBaseName();
+    const QString outputPath = QDir(outputDirectory).filePath(baseName + QStringLiteral("_pg.png"));
+    m_batchQueue->addProcessingTask(
+        page, createCompositeTask(page, m_stages->pageNumberFilterIdx(), /*batch=*/true, /*debug=*/false, outputPath));
   }
-  if (!outputFile.commit()) {
-    QMessageBox::warning(this, title,
-                         tr("Could not save region image to %1:\n%2").arg(outputPath, outputFile.errorString()));
+
+  focusButton->setChecked(true);
+  removeFilterOptionsWidget();
+  filterList->setBatchProcessingInProgress(true);
+  filterList->setEnabled(false);
+
+  BackgroundTaskPtr task(m_batchQueue->takeForProcessing());
+  if (task) {
+    do {
+      m_workerThreadPool->submitTask(task);
+      if (!m_workerThreadPool->hasSpareCapacity()) {
+        break;
+      }
+    } while ((task = m_batchQueue->takeForProcessing()));
+  } else {
+    m_batchFailures.append(tr("No page-number region export task was queued."));
+    stopBatchProcessing();
     return;
   }
 
-  QMainWindow::statusBar()->showMessage(tr("Saved page-number region to %1").arg(QDir::toNativeSeparators(outputPath)),
-                                        5000);
+  const PageInfo selectedPage(m_batchQueue->selectedPage());
+  if (!selectedPage.isNull()) {
+    m_thumbSequence->setSelection(selectedPage.id());
+  }
+  QMainWindow::statusBar()->showMessage(tr("Saving %1 page-number region image(s)...").arg(pagesToSave.size()));
+  updateMainArea();
 }
 
 void MainWindow::startBatchProcessing() {
@@ -1719,6 +1781,9 @@ void MainWindow::stopBatchProcessing(MainAreaAction mainArea) {
     return;
   }
 
+  const bool wasPageNumberRegionExport = m_pageNumberRegionExportInProgress;
+  const std::size_t pageNumberRegionExportCount = m_pageNumberRegionExportCount;
+  const QString pageNumberRegionOutputDirectory = m_pageNumberRegionOutputDirectory;
   const bool interrupted = !m_batchQueue->allProcessed();
   const QStringList batchFailures(std::move(m_batchFailures));
   const QStringList batchSkippedPages(std::move(m_batchSkippedPages));
@@ -1732,6 +1797,9 @@ void MainWindow::stopBatchProcessing(MainAreaAction mainArea) {
 
   m_batchQueue->cancelAndClear();
   m_batchQueue.reset();
+  m_pageNumberRegionExportInProgress = false;
+  m_pageNumberRegionExportCount = 0;
+  m_pageNumberRegionOutputDirectory.clear();
   updateProjectActions();
 
   filterList->setBatchProcessingInProgress(false);
@@ -1755,6 +1823,16 @@ void MainWindow::stopBatchProcessing(MainAreaAction mainArea) {
 
   if (!m_waitingForCancelledTasks) {
     resetThumbSequence(currentPageOrderProvider());
+  }
+
+  if (wasPageNumberRegionExport && mainArea != CLEAR_MAIN_AREA) {
+    const QString message
+        = interrupted ? tr("Page-number region export was cancelled.")
+                      : (batchFailures.isEmpty() ? tr("Saved %1 page-number region image(s) to %2.")
+                                                       .arg(pageNumberRegionExportCount)
+                                                       .arg(QDir::toNativeSeparators(pageNumberRegionOutputDirectory))
+                                                 : tr("Page-number region export finished with errors."));
+    QMainWindow::statusBar()->showMessage(message, 10000);
   }
 
   if ((!batchFailures.isEmpty() || !batchSkippedPages.isEmpty()) && mainArea != CLEAR_MAIN_AREA) {
@@ -3879,7 +3957,8 @@ void MainWindow::eraseOutputFiles(const std::set<PageId>& pages) {
 BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
                                                   const int lastFilterIdx,
                                                   const bool batch,
-                                                  bool debug) {
+                                                  bool debug,
+                                                  QString pageNumberRegionOutputPath) {
   std::shared_ptr<fix_orientation::Task> fixOrientationTask;
   std::shared_ptr<page_split::Task> pageSplitTask;
   std::shared_ptr<deskew::Task> deskewTask;
@@ -3897,7 +3976,8 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     debug = false;
   }
   if (lastFilterIdx >= m_stages->pageNumberFilterIdx()) {
-    pageNumberTask = m_stages->pageNumberFilter()->createTask(page.id(), outputTask, batch);
+    pageNumberTask
+        = m_stages->pageNumberFilter()->createTask(page.id(), outputTask, batch, std::move(pageNumberRegionOutputPath));
     debug = false;
   }
   if (lastFilterIdx >= m_stages->pageLayoutFilterIdx()) {

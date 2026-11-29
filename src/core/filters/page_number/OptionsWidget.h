@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <QImage>
 #include <QRectF>
 #include <QSize>
 #include <QString>
@@ -38,7 +37,7 @@ class OptionsWidget : public FilterOptionsWidget {
 
   void preUpdateUI(const PageId& pageId);
   void postUpdateUI();
-  void setCurrentImageTransform(const QImage& originalImage,
+  void setCurrentImageTransform(const QSize& originalImageSize,
                                 const QTransform& imageToFiltered,
                                 const QRectF& filteredBounds);
   QRectF region() const;
@@ -46,7 +45,7 @@ class OptionsWidget : public FilterOptionsWidget {
 
  signals:
   void regionsChanged();
-  void saveRegionImageRequested(const PageId& pageId, const QImage& image);
+  void saveRegionImagesRequested(const std::set<PageId>& pages, bool clearOutputDirectory);
 
  private:
   void updateRegionControls();
@@ -57,6 +56,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void updateSummary();
   void retryRecognition();
   void showApplyToDialog();
+  void showSaveDialog();
   void applyToPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
   void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
   void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
@@ -65,7 +65,6 @@ class OptionsWidget : public FilterOptionsWidget {
   std::shared_ptr<ProjectPages> m_pages;
   PageSelectionAccessor m_pageSelectionAccessor;
   PageId m_pageId;
-  QImage m_originalImage;
   QSize m_originalImageSize;
   QTransform m_imageToFiltered;
   QRectF m_filteredBounds;

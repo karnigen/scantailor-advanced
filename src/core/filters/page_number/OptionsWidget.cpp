@@ -25,6 +25,7 @@
 #include "PageSequence.h"
 #include "ProjectPages.h"
 #include "RegionCoordinates.h"
+#include "SaveDialog.h"
 #include "SequenceAnalyzer.h"
 #include "Settings.h"
 
@@ -52,7 +53,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_sectionStart(new QCheckBox(tr("Intentional numbering change (start a new section)"), this)),
       m_confirmNoNumber(new QCheckBox(tr("This page intentionally has no number"), this)),
       m_retryButton(new QPushButton(tr("Recognize this page"), this)),
-      m_saveRegionButton(new QPushButton(tr("Save region image"), this)) {
+      m_saveRegionButton(new QPushButton(tr("Save..."), this)) {
   auto* layout = new QVBoxLayout(this);
   m_autoRecognitionCheckBox->setObjectName(QStringLiteral("automaticPageNumberRecognition"));
   m_retryButton->setObjectName(QStringLiteral("recognizeCurrentPage"));
@@ -118,7 +119,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   layout->addWidget(m_warningMessage);
   layout->addWidget(m_retryButton);
   m_saveRegionButton->setObjectName(QStringLiteral("savePageNumberRegion"));
-  m_saveRegionButton->setToolTip(tr("Save the current page-number region as a PNG image without running OCR."));
+  m_saveRegionButton->setToolTip(tr("Save page-number region images without running OCR."));
   m_saveRegionButton->setEnabled(false);
   layout->addWidget(m_saveRegionButton);
   layout->addStretch(1);
@@ -178,27 +179,12 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     emit invalidateAllThumbnails();
   });
   connect(m_retryButton, &QPushButton::clicked, this, [this] { retryRecognition(); });
-  connect(m_saveRegionButton, &QPushButton::clicked, this, [this] {
-    if (m_originalImage.isNull() || !m_hasImageTransform || m_pageId.isNull()) {
-      QMessageBox::warning(this, tr("Save region image"), tr("The current page image is not available."));
-      return;
-    }
-
-    const QRectF pageRegion = region();
-    const QRectF sourceRegion(pageRegion.x() * m_originalImage.width(), pageRegion.y() * m_originalImage.height(),
-                              pageRegion.width() * m_originalImage.width(),
-                              pageRegion.height() * m_originalImage.height());
-    const QImage transformedImage = transformPageForNumberRegion(m_originalImage, m_imageToFiltered, m_filteredBounds);
-    const QRectF transformedRegion = m_imageToFiltered.mapRect(sourceRegion).translated(-m_filteredBounds.topLeft());
-    const QRect cropRect = regionInPixels(transformedRegion, transformedImage.size());
-    emit saveRegionImageRequested(m_pageId, cropRect.isEmpty() ? QImage() : transformedImage.copy(cropRect));
-  });
+  connect(m_saveRegionButton, &QPushButton::clicked, this, &OptionsWidget::showSaveDialog);
 }
 
 void OptionsWidget::preUpdateUI(const PageId& pageId) {
   m_pageId = pageId;
   m_hasImageTransform = false;
-  m_originalImage = {};
   m_saveRegionButton->setEnabled(false);
   updateOcrControls();
   {
@@ -244,14 +230,13 @@ void OptionsWidget::postUpdateUI() {
   updateSummary();
 }
 
-void OptionsWidget::setCurrentImageTransform(const QImage& originalImage,
+void OptionsWidget::setCurrentImageTransform(const QSize& originalImageSize,
                                              const QTransform& imageToFiltered,
                                              const QRectF& filteredBounds) {
-  m_originalImage = originalImage;
-  m_originalImageSize = originalImage.size();
+  m_originalImageSize = originalImageSize;
   m_imageToFiltered = imageToFiltered;
   m_filteredBounds = filteredBounds;
-  m_hasImageTransform = !originalImage.isNull() && !filteredBounds.isEmpty();
+  m_hasImageTransform = !originalImageSize.isEmpty() && !filteredBounds.isEmpty();
   m_saveRegionButton->setEnabled(m_hasImageTransform);
 }
 
@@ -385,6 +370,13 @@ void OptionsWidget::showApplyToDialog() {
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   connect(dialog, &ApplyDialog::appliedTo, this, &OptionsWidget::appliedTo);
   connect(dialog, &ApplyDialog::appliedToAllPages, this, &OptionsWidget::appliedToAllPages);
+  dialog->show();
+}
+
+void OptionsWidget::showSaveDialog() {
+  auto* dialog = new SaveDialog(this, m_pageId, m_pageSelectionAccessor);
+  dialog->setAttribute(Qt::WA_DeleteOnClose);
+  connect(dialog, &SaveDialog::saveRequested, this, &OptionsWidget::saveRegionImagesRequested);
   dialog->show();
 }
 

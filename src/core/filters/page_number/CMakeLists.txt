@@ -1,7 +1,8 @@
 set(CMAKE_AUTOUIC ON)
 
 set(ui_files
-    ApplyDialog.ui)
+    ApplyDialog.ui
+    SaveDialog.ui)
 
 set(sources
     ApplyDialog.cpp ApplyDialog.h
@@ -9,6 +10,7 @@ set(sources
     ImageView.cpp ImageView.h
     OcrEngine.cpp OcrEngine.h
     OptionsWidget.cpp OptionsWidget.h
+    SaveDialog.cpp SaveDialog.h
     SequenceAnalyzer.cpp SequenceAnalyzer.h
     Settings.cpp Settings.h
     Task.cpp Task.h)

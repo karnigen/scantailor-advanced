@@ -12,12 +12,16 @@
 #include <core/ApplicationSettings.h>
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
+#include <filters/page_number/OcrEngine.h>
 #include <filters/page_number/OptionsWidget.h>
 #include <filters/page_number/Settings.h>
 
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -35,8 +39,22 @@
 #include <filesystem>
 #include <memory>
 
+#include "PageRange.h"
 #include "PageSelectionAccessor.h"
+#include "PageSelectionProvider.h"
+#include "PageSequence.h"
 #include "ProjectPages.h"
+
+namespace {
+
+class EmptyPageSelectionProvider : public PageSelectionProvider {
+ public:
+  PageSequence allPages() const override { return {}; }
+  std::set<PageId> selectedPages() const override { return {}; }
+  std::vector<PageRange> selectedRanges() const override { return {}; }
+};
+
+}  // namespace
 
 void TestUxQt::testButtonClickEmitsSignal() {
   QPushButton button("Click me");
@@ -179,6 +197,7 @@ void TestUxQt::testSettingsDialogSelectsPageNumberOcrModel() {
   const QString originalModel = settings.getPageNumberOcrModel();
   const QString originalHost = settings.getOllamaHost();
   const int originalPort = settings.getOllamaPort();
+  const int originalTimeout = settings.getPageNumberOcrTimeoutSeconds();
   const QStringList originalModels = settings.getOllamaModels();
   settings.setOllamaModels({QStringLiteral("qwen3-vl:2b"), QStringLiteral("qwen3-vl:4b")});
 
@@ -186,26 +205,32 @@ void TestUxQt::testSettingsDialogSelectsPageNumberOcrModel() {
   auto* modelBox = dialog.findChild<QComboBox*>(QStringLiteral("pageNumberOcrModelBox"));
   auto* hostEdit = dialog.findChild<QLineEdit*>(QStringLiteral("ollamaHostEdit"));
   auto* portBox = dialog.findChild<QSpinBox*>(QStringLiteral("ollamaPortSB"));
+  auto* timeoutBox = dialog.findChild<QSpinBox*>(QStringLiteral("pageNumberOcrTimeoutSB"));
   QVERIFY(modelBox);
   QVERIFY(hostEdit);
   QVERIFY(portBox);
+  QVERIFY(timeoutBox);
   QCOMPARE(modelBox->currentData().toString(), originalModel);
   QCOMPARE(hostEdit->text(), originalHost);
   QCOMPARE(portBox->value(), originalPort);
+  QCOMPARE(timeoutBox->value(), originalTimeout);
 
   const int modelIndex = modelBox->findData(QStringLiteral("qwen3-vl:4b"));
   QVERIFY(modelIndex >= 0);
   modelBox->setCurrentIndex(modelIndex);
   hostEdit->setText(QStringLiteral("localhost"));
   portBox->setValue(11435);
+  timeoutBox->setValue(25);
   dialog.accept();
   QCOMPARE(settings.getPageNumberOcrModel(), QStringLiteral("qwen3-vl:4b"));
   QCOMPARE(settings.getOllamaHost(), QStringLiteral("localhost"));
   QCOMPARE(settings.getOllamaPort(), 11435);
+  QCOMPARE(settings.getPageNumberOcrTimeoutSeconds(), 25);
 
   QVERIFY(settings.setPageNumberOcrModel(originalModel));
   QVERIFY(settings.setOllamaHost(originalHost));
   QVERIFY(settings.setOllamaPort(originalPort));
+  QVERIFY(settings.setPageNumberOcrTimeoutSeconds(originalTimeout));
   settings.setOllamaModels(originalModels);
 }
 
@@ -247,6 +272,45 @@ void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
   QCOMPARE(modelBox->findData(QStringLiteral("qwen3-vl:8b")) >= 0, true);
   QCOMPARE(settings.getOllamaModels(), QStringList{QStringLiteral("qwen3-vl:8b")});
   settings.setOllamaModels(originalModels);
+}
+
+void TestUxQt::testPageNumberOcrUsesConfiguredTimeout() {
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  connect(&server, &QTcpServer::newConnection, &server, [&server] {
+    QTcpSocket* const socket = server.nextPendingConnection();
+    connect(socket, &QTcpSocket::readyRead, socket, [socket] { socket->readAll(); });
+  });
+
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const QString originalHost = settings.getOllamaHost();
+  const int originalPort = settings.getOllamaPort();
+  const int originalTimeout = settings.getPageNumberOcrTimeoutSeconds();
+  struct RestoreOllamaSettings {
+    ApplicationSettings& settings;
+    QString host;
+    int port;
+    int timeout;
+    ~RestoreOllamaSettings() {
+      settings.setOllamaHost(host);
+      settings.setOllamaPort(port);
+      settings.setPageNumberOcrTimeoutSeconds(timeout);
+    }
+  } restore{settings, originalHost, originalPort, originalTimeout};
+
+  QVERIFY(settings.setOllamaHost(QStringLiteral("127.0.0.1")));
+  QVERIFY(settings.setOllamaPort(server.serverPort()));
+  QVERIFY(settings.setPageNumberOcrTimeoutSeconds(1));
+
+  QImage image(8, 8, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  std::vector<page_number::OcrCandidate> candidates;
+  QString errorMessage;
+  QElapsedTimer timer;
+  timer.start();
+  QVERIFY(!page_number::OcrEngine::recognizeOllama(image, QStringLiteral("qwen3-vl:2b"), &candidates, &errorMessage));
+  QVERIFY(errorMessage.contains(QStringLiteral("timed out after 1 seconds")));
+  QVERIFY(timer.elapsed() >= 900);
 }
 
 void TestUxQt::testPageNumberManualOverrideCanBeCleared() {
@@ -301,29 +365,41 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   QVERIFY(settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
 }
 
-void TestUxQt::testPageNumberRegionImageCanBeSavedWithoutOcr() {
+void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
   auto settings = std::make_shared<page_number::Settings>();
   auto pages = std::make_shared<ProjectPages>();
-  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  const PageSelectionAccessor pageSelectionAccessor(std::make_shared<EmptyPageSelectionProvider>());
   const PageId pageId(ImageId(std::filesystem::path("region-export.tif")));
   QVERIFY(settings->setRegionForPage(pageId, QRectF(0.25, 0.25, 0.5, 0.5)));
 
   page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
   widget.preUpdateUI(pageId);
   QImage sourceImage(8, 8, QImage::Format_RGB32);
-  sourceImage.fill(Qt::white);
-  sourceImage.setPixelColor(2, 2, QColor(Qt::red));
-  widget.setCurrentImageTransform(sourceImage, QTransform(), QRectF(0.0, 0.0, 8.0, 8.0));
+  widget.setCurrentImageTransform(sourceImage.size(), QTransform(), QRectF(0.0, 0.0, 8.0, 8.0));
 
-  QImage savedRegion;
-  connect(&widget, &page_number::OptionsWidget::saveRegionImageRequested, &widget,
-          [&savedRegion](const PageId&, const QImage& image) { savedRegion = image; });
+  std::set<PageId> savedPages;
+  bool clearOutputDirectory = false;
+  connect(&widget, &page_number::OptionsWidget::saveRegionImagesRequested, &widget,
+          [&savedPages, &clearOutputDirectory](const std::set<PageId>& pagesToSave, const bool clear) {
+            savedPages = pagesToSave;
+            clearOutputDirectory = clear;
+          });
   auto* saveButton = widget.findChild<QPushButton*>(QStringLiteral("savePageNumberRegion"));
   QVERIFY(saveButton);
   QVERIFY(saveButton->isEnabled());
+  QCOMPARE(saveButton->text(), QStringLiteral("Save..."));
   saveButton->click();
 
-  QCOMPARE(savedRegion.size(), QSize(4, 4));
-  QCOMPARE(savedRegion.pixelColor(0, 0), QColor(Qt::red));
+  auto* dialog = widget.findChild<QDialog*>(QStringLiteral("savePageNumberRegionsDialog"));
+  QVERIFY(dialog);
+  auto* clearOutputCheckBox = dialog->findChild<QCheckBox*>(QStringLiteral("clearOutputDirectoryCheckBox"));
+  QVERIFY(clearOutputCheckBox);
+  clearOutputCheckBox->setChecked(true);
+  auto* buttonBox = dialog->findChild<QDialogButtonBox*>();
+  QVERIFY(buttonBox);
+  buttonBox->button(QDialogButtonBox::Ok)->click();
+
+  QCOMPARE(savedPages, std::set<PageId>{pageId});
+  QVERIFY(clearOutputDirectory);
   QVERIFY(!settings->pageResult(pageId).processed);
 }

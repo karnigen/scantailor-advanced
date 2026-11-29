@@ -807,7 +807,33 @@ Higher limits can exhaust memory.</string>
             </property>
            </widget>
           </item>
-          <item row="4" column="0" colspan="2">
+          <item row="4" column="0">
+           <widget class="QLabel" name="pageNumberOcrTimeoutLabel">
+            <property name="text">
+             <string>Request timeout (seconds):</string>
+            </property>
+            <property name="buddy">
+             <cstring>pageNumberOcrTimeoutSB</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="1">
+           <widget class="QSpinBox" name="pageNumberOcrTimeoutSB">
+            <property name="toolTip">
+             <string>Stop waiting after this many seconds. If OCR times out, enter the page number manually.</string>
+            </property>
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>300</number>
+            </property>
+            <property name="value">
+             <number>20</number>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="0" colspan="2">
            <widget class="QLabel" name="ollamaModelsStatusLabel">
             <property name="text">
              <string/>

@@ -274,7 +274,7 @@ bool OcrEngine::recognizeOllama(const QImage& image,
 
   QJsonObject requestObject;
   requestObject.insert(QStringLiteral("model"), model);
-  requestObject.insert(QStringLiteral("prompt"), QStringLiteral("Read the number."));
+  requestObject.insert(QStringLiteral("prompt"), QStringLiteral("Read number."));
   requestObject.insert(QStringLiteral("images"), QJsonArray{QString::fromLatin1(imageData.toBase64())});
   requestObject.insert(QStringLiteral("stream"), false);
   requestObject.insert(QStringLiteral("think"), false);
@@ -282,6 +282,7 @@ bool OcrEngine::recognizeOllama(const QImage& image,
                        QJsonObject{{QStringLiteral("temperature"), 0.0}, {QStringLiteral("num_predict"), -1}});
 
   const ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const int timeoutSeconds = settings.getPageNumberOcrTimeoutSeconds();
   QUrl endpoint;
   endpoint.setScheme(QStringLiteral("http"));
   endpoint.setHost(settings.getOllamaHost());
@@ -311,7 +312,7 @@ bool OcrEngine::recognizeOllama(const QImage& image,
         return;
       }
     }
-    if (timer.elapsed() >= 30000) {
+    if (timer.elapsed() >= timeoutSeconds * 1000) {
       timedOut = true;
       reply->abort();
       eventLoop.quit();
@@ -329,7 +330,10 @@ bool OcrEngine::recognizeOllama(const QImage& image,
   }
   if (timedOut) {
     reply->deleteLater();
-    *errorMessage = QStringLiteral("Ollama OCR timed out after 30 seconds.");
+    *errorMessage = QStringLiteral(
+                        "Ollama OCR timed out after %1 seconds. Enter the page number manually or "
+                        "increase the timeout in Settings.")
+                        .arg(timeoutSeconds);
     return false;
   }
 

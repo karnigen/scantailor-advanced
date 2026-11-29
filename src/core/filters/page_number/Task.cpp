@@ -4,9 +4,11 @@
 #include "Task.h"
 
 #include <QImage>
+#include <QSaveFile>
 
 #include <algorithm>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include "ApplicationSettings.h"
 
@@ -48,7 +50,7 @@ class Task::UiUpdater : public FilterResult {
     }
 
     OptionsWidget* const optionsWidget = m_filter->optionsWidget();
-    optionsWidget->setCurrentImageTransform(m_image, m_xform.transform(), m_xform.resultingRect());
+    optionsWidget->setCurrentImageTransform(m_image.size(), m_xform.transform(), m_xform.resultingRect());
     optionsWidget->postUpdateUI();
     ui->setOptionsWidget(optionsWidget, ui->KEEP_OWNERSHIP);
 
@@ -74,19 +76,21 @@ Task::Task(std::shared_ptr<Filter> filter,
            std::shared_ptr<Settings> settings,
            const PageId& pageId,
            const bool batch,
-           QRectF region)
+           QRectF region,
+           QString regionImageOutputPath)
     : m_filter(std::move(filter)),
       m_nextTask(std::move(nextTask)),
       m_settings(std::move(settings)),
       m_pageId(pageId),
       m_batchProcessing(batch),
-      m_region(std::move(region)) {}
+      m_region(std::move(region)),
+      m_regionImageOutputPath(std::move(regionImageOutputPath)) {}
 
 Task::~Task() = default;
 
 FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, const QPolygonF& contentRectPhys) {
   status.throwIfCancelled();
-  if (m_settings->ocrBackend() == OcrBackend::Ollama) {
+  if (m_regionImageOutputPath.isEmpty() && m_settings->ocrBackend() == OcrBackend::Ollama) {
     const ApplicationSettings& settings = ApplicationSettings::getInstance();
     m_settings->setOllamaModel(settings.getPageNumberOcrModel());
     m_settings->setOllamaEndpoint(settings.getOllamaHost(), settings.getOllamaPort());
@@ -107,6 +111,50 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   const std::uint64_t revision = m_settings->configurationRevision();
   const std::uint64_t regionRevision = m_settings->regionRevision(m_pageId);
   PageResult pageResult = m_settings->pageResult(m_pageId);
+
+  if (!m_regionImageOutputPath.isEmpty()) {
+    const auto failExport = [](const QString& message) { throw std::runtime_error(message.toUtf8().constData()); };
+    if (!pendingRegionError.isEmpty()) {
+      failExport(pendingRegionError);
+    }
+    if (!Settings::isValidRegion(m_region)) {
+      failExport(QStringLiteral("No search region is configured."));
+    }
+
+    const QImage transformedImage
+        = transformPageForNumberRegion(data.origImage(), data.xform().transform(), data.xform().resultingRect());
+    if (transformedImage.isNull()) {
+      failExport(QStringLiteral("Could not transform the page image."));
+    }
+    const QSize sourceSize = data.origImage().size();
+    const QRectF sourceRegion(m_region.x() * sourceSize.width(), m_region.y() * sourceSize.height(),
+                              m_region.width() * sourceSize.width(), m_region.height() * sourceSize.height());
+    const QRectF transformedRegion
+        = data.xform().transform().mapRect(sourceRegion).translated(-data.xform().resultingRect().topLeft());
+    const QRect cropRect = regionInPixels(transformedRegion, transformedImage.size());
+    if (cropRect.isEmpty()) {
+      failExport(QStringLiteral("The page number region is outside the visible page area."));
+    }
+
+    status.throwIfCancelled();
+    const QImage numberImage = transformedImage.copy(cropRect);
+    QSaveFile outputFile(m_regionImageOutputPath);
+    if (!outputFile.open(QIODevice::WriteOnly)) {
+      failExport(QStringLiteral("Could not save region image to %1: %2")
+                     .arg(m_regionImageOutputPath, outputFile.errorString()));
+    }
+    if (!numberImage.save(&outputFile, "PNG")) {
+      outputFile.cancelWriting();
+      failExport(QStringLiteral("Could not encode the region image as PNG."));
+    }
+    if (!outputFile.commit()) {
+      failExport(QStringLiteral("Could not save region image to %1: %2")
+                     .arg(m_regionImageOutputPath, outputFile.errorString()));
+    }
+
+    return std::make_shared<UiUpdater>(m_filter, m_pageId, data.origImage(), QImage(), data.xform(), pageResult.bounds,
+                                       m_batchProcessing);
+  }
 
   if (m_settings->shouldRunOcr(m_pageId, revision, regionRevision, m_batchProcessing)) {
     const QString language = m_settings->language();

@@ -101,6 +101,10 @@ class ApplicationSettings {
 
   bool setPageNumberOcrModel(const QString& model);
 
+  int getPageNumberOcrTimeoutSeconds() const;
+
+  bool setPageNumberOcrTimeoutSeconds(int timeoutSeconds);
+
   QString getOllamaHost() const;
 
   bool setOllamaHost(const QString& host);
@@ -163,6 +167,7 @@ class ApplicationSettings {
   static const bool DEFAULT_SINGLE_COLUMN_THUMBNAIL_DISPLAY;
   static const QString DEFAULT_LANGUAGE;
   static const QString DEFAULT_PAGE_NUMBER_OCR_MODEL;
+  static const int DEFAULT_PAGE_NUMBER_OCR_TIMEOUT_SECONDS;
   static const QString DEFAULT_OLLAMA_HOST;
   static const QString DEFAULT_UNITS;
   static const QString DEFAULT_PROFILE;
@@ -188,6 +193,7 @@ class ApplicationSettings {
   static const QString SINGLE_COLUMN_THUMBNAIL_DISPLAY_KEY;
   static const QString LANGUAGE_KEY;
   static const QString PAGE_NUMBER_OCR_MODEL_KEY;
+  static const QString PAGE_NUMBER_OCR_TIMEOUT_SECONDS_KEY;
   static const QString OLLAMA_HOST_KEY;
   static const QString OLLAMA_PORT_KEY;
   static const QString OLLAMA_MODELS_KEY;

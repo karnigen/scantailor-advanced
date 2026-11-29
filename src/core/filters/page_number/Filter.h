@@ -6,6 +6,8 @@
 #include <QCoreApplication>
 #include <memory>
 
+#include <QString>
+
 #include "AbstractFilter.h"
 #include "NonCopyable.h"
 #include "PageId.h"
@@ -41,7 +43,10 @@ class Filter : public AbstractFilter {
   void loadSettings(const ProjectReader& reader, const QDomElement& filtersEl) override;
   void loadDefaultSettings(const PageInfo& pageInfo) override;
 
-  std::shared_ptr<Task> createTask(const PageId& pageId, std::shared_ptr<output::Task> nextTask, bool batch);
+  std::shared_ptr<Task> createTask(const PageId& pageId,
+                                   std::shared_ptr<output::Task> nextTask,
+                                   bool batch,
+                                   QString regionImageOutputPath = {});
   OptionsWidget* optionsWidget();
   std::shared_ptr<Settings> settings() const { return m_settings; }
 

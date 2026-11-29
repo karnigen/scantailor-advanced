@@ -12,6 +12,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <atomic>
+#include <cstddef>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -162,7 +163,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void projectSettingsChanged();
 
-  void savePageNumberRegion(const PageId& pageId, const QImage& image);
+  void savePageNumberRegions(const std::set<PageId>& pages, bool clearOutputDirectory);
 
   void startBatchProcessing();
 
@@ -351,7 +352,11 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void eraseOutputFiles(const std::set<PageId>& pages);
 
-  BackgroundTaskPtr createCompositeTask(const PageInfo& page, int lastFilterIdx, bool batch, bool debug);
+  BackgroundTaskPtr createCompositeTask(const PageInfo& page,
+                                        int lastFilterIdx,
+                                        bool batch,
+                                        bool debug,
+                                        QString pageNumberRegionOutputPath = {});
 
   std::shared_ptr<CompositeCacheDrivenTask> createCompositeCacheDrivenTask(int lastFilterIdx);
 
@@ -386,6 +391,9 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   std::unique_ptr<ThumbnailSequence> m_thumbSequence;
   std::unique_ptr<WorkerThreadPool> m_workerThreadPool;
   std::unique_ptr<ProcessingTaskQueue> m_batchQueue;
+  bool m_pageNumberRegionExportInProgress = false;
+  std::size_t m_pageNumberRegionExportCount = 0;
+  QString m_pageNumberRegionOutputDirectory;
   QStringList m_batchFailures;
   QStringList m_batchSkippedPages;
   std::unique_ptr<ProcessingTaskQueue> m_interactiveQueue;

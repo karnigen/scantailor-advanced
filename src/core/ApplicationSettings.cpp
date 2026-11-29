@@ -30,6 +30,7 @@ const QSizeF ApplicationSettings::DEFAULT_MAX_LOGICAL_THUMBNAIL_SIZE = QSizeF(25
 const bool ApplicationSettings::DEFAULT_SINGLE_COLUMN_THUMBNAIL_DISPLAY = false;
 const QString ApplicationSettings::DEFAULT_LANGUAGE = QLocale::system().name();
 const QString ApplicationSettings::DEFAULT_PAGE_NUMBER_OCR_MODEL = "qwen3-vl:2b";
+const int ApplicationSettings::DEFAULT_PAGE_NUMBER_OCR_TIMEOUT_SECONDS = 20;
 const QString ApplicationSettings::DEFAULT_OLLAMA_HOST = "127.0.0.1";
 const QString ApplicationSettings::DEFAULT_UNITS = "mm";
 const QString ApplicationSettings::DEFAULT_PROFILE = "Default";
@@ -55,6 +56,7 @@ const QString ApplicationSettings::MAX_LOGICAL_THUMBNAIL_SIZE_KEY = "max_logical
 const QString ApplicationSettings::SINGLE_COLUMN_THUMBNAIL_DISPLAY_KEY = "single_column_thumbnail_display";
 const QString ApplicationSettings::LANGUAGE_KEY = "language";
 const QString ApplicationSettings::PAGE_NUMBER_OCR_MODEL_KEY = "page_number_ocr_model";
+const QString ApplicationSettings::PAGE_NUMBER_OCR_TIMEOUT_SECONDS_KEY = "page_number_ocr_timeout_seconds";
 const QString ApplicationSettings::OLLAMA_HOST_KEY = "ollama_host";
 const QString ApplicationSettings::OLLAMA_PORT_KEY = "ollama_port";
 const QString ApplicationSettings::OLLAMA_MODELS_KEY = "ollama_models";
@@ -238,6 +240,20 @@ bool ApplicationSettings::setPageNumberOcrModel(const QString& model) {
     return false;
   }
   m_settings.setValue(getKey(PAGE_NUMBER_OCR_MODEL_KEY), normalizedModel);
+  return true;
+}
+
+int ApplicationSettings::getPageNumberOcrTimeoutSeconds() const {
+  const int timeoutSeconds
+      = m_settings.intValue(getKey(PAGE_NUMBER_OCR_TIMEOUT_SECONDS_KEY), DEFAULT_PAGE_NUMBER_OCR_TIMEOUT_SECONDS);
+  return timeoutSeconds >= 1 && timeoutSeconds <= 300 ? timeoutSeconds : DEFAULT_PAGE_NUMBER_OCR_TIMEOUT_SECONDS;
+}
+
+bool ApplicationSettings::setPageNumberOcrTimeoutSeconds(const int timeoutSeconds) {
+  if (timeoutSeconds < 1 || timeoutSeconds > 300) {
+    return false;
+  }
+  m_settings.setValue(getKey(PAGE_NUMBER_OCR_TIMEOUT_SECONDS_KEY), timeoutSeconds);
   return true;
 }
 

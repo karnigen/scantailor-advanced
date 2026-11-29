@@ -5,6 +5,7 @@
 
 #include <QPolygonF>
 #include <QRectF>
+#include <QString>
 
 #include <vector>
 
@@ -32,7 +33,8 @@ class Task {
        std::shared_ptr<Settings> settings,
        const PageId& pageId,
        bool batch,
-       QRectF region);
+       QRectF region,
+       QString regionImageOutputPath = {});
   ~Task();
 
   FilterResultPtr process(const TaskStatus& status, const FilterData& data, const QPolygonF& contentRectPhys);
@@ -46,6 +48,7 @@ class Task {
   PageId m_pageId;
   bool m_batchProcessing;
   QRectF m_region;
+  QString m_regionImageOutputPath;
 };
 
 }  // namespace page_number
