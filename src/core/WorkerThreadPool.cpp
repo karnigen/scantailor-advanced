@@ -123,7 +123,11 @@ void WorkerThreadPool::submitTask(const BackgroundTaskPtr& task) {
 
   updateNumberOfThreads();
   auto* runnable = new Runnable(*this, task);
+  const bool wasIdle = m_pendingTasks == 0;
   ++m_pendingTasks;
+  if (wasIdle) {
+    emit busyChanged(true);
+  }
   m_pool->start(runnable);
 }  // WorkerThreadPool::submitTask
 
@@ -132,6 +136,7 @@ void WorkerThreadPool::customEvent(QEvent* event) {
     --m_pendingTasks;
     emit taskResult(evt->task(), evt->result(), evt->errorMessage());
     if (m_pendingTasks == 0) {
+      emit busyChanged(false);
       emit idle();
     }
   }

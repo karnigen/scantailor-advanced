@@ -37,6 +37,7 @@ class OptionsWidget : public FilterOptionsWidget {
 
   void preUpdateUI(const PageId& pageId);
   void postUpdateUI();
+  void setProcessingActive(bool active);
   void setCurrentImageTransform(const QSize& originalImageSize,
                                 const QTransform& imageToFiltered,
                                 const QRectF& filteredBounds);
@@ -76,6 +77,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QString m_languageDiscoveryError;
   QCheckBox* m_autoRecognitionCheckBox;
   QComboBox* m_ocrBackendCombo;
+  QLabel* m_processingIndicator;
   QLabel* m_languageLabel;
   QComboBox* m_languageCombo;
   QDoubleSpinBox* m_xSpin;

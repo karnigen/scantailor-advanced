@@ -40,6 +40,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_pageSelectionAccessor(pageSelectionAccessor),
       m_autoRecognitionCheckBox(new QCheckBox(tr("Automatically recognize pages"), this)),
       m_ocrBackendCombo(new QComboBox(this)),
+      m_processingIndicator(new QLabel(this)),
       m_languageLabel(new QLabel(tr("Tesseract language"), this)),
       m_languageCombo(new QComboBox(this)),
       m_xSpin(new QDoubleSpinBox(this)),
@@ -72,7 +73,16 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 
   m_ocrBackendCombo->addItem(tr("Ollama (Qwen3-VL)"), QStringLiteral("ollama"));
   m_ocrBackendCombo->addItem(tr("Tesseract (fallback)"), QStringLiteral("tesseract"));
-  recognitionForm->addRow(tr("OCR engine"), m_ocrBackendCombo);
+  auto* engineSelectorLayout = new QHBoxLayout;
+  engineSelectorLayout->setContentsMargins(0, 0, 0, 0);
+  engineSelectorLayout->setSpacing(6);
+  engineSelectorLayout->addWidget(m_ocrBackendCombo, 1);
+  m_processingIndicator->setObjectName(QStringLiteral("pageNumberProcessingIndicator"));
+  m_processingIndicator->setFixedSize(12, 12);
+  m_processingIndicator->setAccessibleName(tr("Page processing status"));
+  engineSelectorLayout->addWidget(m_processingIndicator, 0, Qt::AlignVCenter);
+  recognitionForm->addRow(tr("OCR engine"), engineSelectorLayout);
+  setProcessingActive(false);
 
   QStringList languages = OcrEngine::availableLanguages(&m_languageDiscoveryError);
   if (!languages.contains(QStringLiteral("eng"))) {
@@ -259,6 +269,15 @@ void OptionsWidget::postUpdateUI() {
   }
   updateResultMessage();
   updateSummary();
+}
+
+void OptionsWidget::setProcessingActive(const bool active) {
+  m_processingIndicator->setStyleSheet(
+      active ? QStringLiteral("QLabel { background-color: #ff9f1c; border: 1px solid #e67e00; border-radius: 6px; }")
+             : QStringLiteral("QLabel { background-color: #555555; border: 1px solid #777777; border-radius: 6px; }"));
+  m_processingIndicator->setToolTip(active ? tr("Page computation or OCR is running.")
+                                           : tr("No page computation or OCR is running."));
+  m_processingIndicator->setAccessibleDescription(m_processingIndicator->toolTip());
 }
 
 void OptionsWidget::setCurrentImageTransform(const QSize& originalImageSize,

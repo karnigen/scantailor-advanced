@@ -338,6 +338,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void feedPageNumberRecognitionQueue();
 
+  void updatePageNumberProcessingIndicator();
+
   void cancelPageNumberRecognitionQueue();
 
   void updateWindowTitle();

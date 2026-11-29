@@ -447,7 +447,11 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
 
   connect(m_workerThreadPool.get(), &WorkerThreadPool::taskResult, this, &MainWindow::filterResult);
   connect(m_workerThreadPool.get(), &WorkerThreadPool::idle, this, &MainWindow::finishWaitingForCancelledTasks);
+  connect(m_workerThreadPool.get(), &WorkerThreadPool::busyChanged, this,
+          [this](bool) { updatePageNumberProcessingIndicator(); });
   connect(m_pageNumberRecognitionWorkerPool.get(), &WorkerThreadPool::taskResult, this, &MainWindow::filterResult);
+  connect(m_pageNumberRecognitionWorkerPool.get(), &WorkerThreadPool::busyChanged, this,
+          [this](bool) { updatePageNumberProcessingIndicator(); });
 
   connect(m_thumbSequence.get(),
           SIGNAL(newSelectionLeader(const PageInfo&, const QRectF&, ThumbnailSequence::SelectionFlags)), this,
@@ -976,6 +980,8 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   connect(widget, SIGNAL(projectSettingsChanged()), this, SLOT(projectSettingsChanged()));
   connect(widget, SIGNAL(goToPage(const PageId&)), this, SLOT(goToPage(const PageId&)));
   if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(widget)) {
+    pageNumberOptions->setProcessingActive(!m_workerThreadPool->isIdle()
+                                           || !m_pageNumberRecognitionWorkerPool->isIdle());
     connect(pageNumberOptions, &page_number::OptionsWidget::pageNumberRecognitionRequested, this,
             &MainWindow::requestPageNumberRecognition);
     connect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
@@ -1772,6 +1778,13 @@ void MainWindow::feedPageNumberRecognitionQueue() {
   m_activePageNumberRecognitionTask = m_pageNumberRecognitionQueue->takeForProcessing();
   if (m_activePageNumberRecognitionTask) {
     m_pageNumberRecognitionWorkerPool->submitTask(m_activePageNumberRecognitionTask);
+  }
+}
+
+void MainWindow::updatePageNumberProcessingIndicator() {
+  auto* optionsWidget = qobject_cast<page_number::OptionsWidget*>(m_optionsWidget);
+  if (optionsWidget) {
+    optionsWidget->setProcessingActive(!m_workerThreadPool->isIdle() || !m_pageNumberRecognitionWorkerPool->isIdle());
   }
 }
 

@@ -362,9 +362,17 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   auto* recognitionGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberRecognitionGroup"));
   auto* autoRecognition = widget.findChild<QCheckBox*>(QStringLiteral("automaticPageNumberRecognition"));
   auto* recognizeButton = widget.findChild<QPushButton*>(QStringLiteral("recognizeCurrentPage"));
+  auto* processingIndicator = widget.findChild<QLabel*>(QStringLiteral("pageNumberProcessingIndicator"));
   QVERIFY(recognitionGroup);
   QVERIFY(autoRecognition);
   QVERIFY(recognizeButton);
+  QVERIFY(processingIndicator);
+  const QString idleTooltip = processingIndicator->toolTip();
+  QVERIFY(!idleTooltip.isEmpty());
+  widget.setProcessingActive(true);
+  QVERIFY(processingIndicator->toolTip() != idleTooltip);
+  widget.setProcessingActive(false);
+  QCOMPARE(processingIndicator->toolTip(), idleTooltip);
   QVERIFY(recognizeButton->parentWidget() == recognitionGroup);
   QVERIFY(!autoRecognition->isChecked());
   QVERIFY(!settings->automaticRecognitionEnabled());

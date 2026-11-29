@@ -38,6 +38,8 @@ class WorkerThreadPool : public QObject {
 
   void taskResult(const BackgroundTaskPtr& task, const FilterResultPtr& result, const QString& errorMessage);
 
+  void busyChanged(bool busy);
+
   void idle();
 
  private:
