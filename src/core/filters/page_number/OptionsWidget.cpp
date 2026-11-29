@@ -99,6 +99,10 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   form->addRow(tr("Y"), m_ySpin);
   form->addRow(tr("Width"), m_widthSpin);
   form->addRow(tr("Height"), m_heightSpin);
+  m_saveRegionButton->setObjectName(QStringLiteral("savePageNumberRegion"));
+  m_saveRegionButton->setToolTip(tr("Save page-number region images without running OCR."));
+  m_saveRegionButton->setEnabled(false);
+  form->addRow(m_saveRegionButton);
   layout->addWidget(m_applyToButton);
 
   m_resultMessage->setWordWrap(true);
@@ -118,10 +122,6 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_warningMessage->setWordWrap(true);
   layout->addWidget(m_warningMessage);
   layout->addWidget(m_retryButton);
-  m_saveRegionButton->setObjectName(QStringLiteral("savePageNumberRegion"));
-  m_saveRegionButton->setToolTip(tr("Save page-number region images without running OCR."));
-  m_saveRegionButton->setEnabled(false);
-  layout->addWidget(m_saveRegionButton);
   layout->addStretch(1);
 
   connect(m_languageCombo, &QComboBox::activated, this, [this](const int index) {
