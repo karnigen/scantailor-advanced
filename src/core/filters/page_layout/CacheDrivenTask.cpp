@@ -91,7 +91,7 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
         contentRectPhys,
         m_highlightMarginDeviation
             && m_settings->deviationProvider().isDeviant(pageInfo.id(), deviationCoef, deviationThreshold),
-        pageNumber.text, pageNumber.warning)));
+        pageNumber.text, pageNumber.warning, pageNumber.manuallySet)));
   }
 }
 }  // namespace page_layout

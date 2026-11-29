@@ -22,14 +22,16 @@ Thumbnail::Thumbnail(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                      const QPolygonF& physContentRect,
                      bool deviant,
                      const QString& pageNumber,
-                     const bool pageNumberWarning)
+                     const bool pageNumberWarning,
+                     const bool pageNumberManuallySet)
     : ThumbnailBase(std::move(thumbnailCache), maxSize, imageId, xform, xform.resultingRect(), pageNumber),
       m_params(params),
       m_virtContentRect(xform.transform().map(physContentRect).boundingRect()),
       m_virtOuterRect(xform.resultingRect()),
       m_deviant(deviant),
       m_pageNumber(pageNumber),
-      m_pageNumberWarning(pageNumberWarning) {}
+      m_pageNumberWarning(pageNumberWarning),
+      m_pageNumberManuallySet(pageNumberManuallySet) {}
 
 void Thumbnail::paintOverImage(QPainter& painter, const QTransform& imageToDisplay, const QTransform& thumbToDisplay) {
   // We work in display coordinates because we want to be
@@ -112,6 +114,17 @@ void Thumbnail::paintOverImage(QPainter& painter, const QTransform& imageToDispl
     painter.drawRoundedRect(badgeRect, badgeHeight * 0.15, badgeHeight * 0.15);
     painter.setPen(Qt::white);
     painter.drawText(badgeRect, Qt::AlignCenter, m_pageNumber);
+    if (m_pageNumberManuallySet) {
+      QFont markerFont(font);
+      const int markerSize = qMax(8, qRound(fontSize * 0.65));
+      markerFont.setPixelSize(markerSize);
+      painter.setFont(markerFont);
+      const double markerExtent = static_cast<double>(markerSize);
+      const QRectF markerRect(badgeRect.right() - markerExtent * 1.1, badgeRect.top() + markerExtent * 0.05,
+                              markerExtent, markerExtent);
+      painter.setPen(QColor(255, 235, 130));
+      painter.drawText(markerRect, Qt::AlignCenter, QStringLiteral("*"));
+    }
   }
 
   if (m_deviant) {

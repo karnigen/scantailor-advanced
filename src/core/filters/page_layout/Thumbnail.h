@@ -27,7 +27,8 @@ class Thumbnail : public ThumbnailBase {
             const QPolygonF& physContentRect,
             bool deviant,
             const QString& pageNumber = QString(),
-            bool pageNumberWarning = false);
+            bool pageNumberWarning = false,
+            bool pageNumberManuallySet = false);
 
   void paintOverImage(QPainter& painter, const QTransform& imageToDisplay, const QTransform& thumbToDisplay) override;
 
@@ -38,5 +39,6 @@ class Thumbnail : public ThumbnailBase {
   bool m_deviant;
   QString m_pageNumber;
   bool m_pageNumberWarning;
+  bool m_pageNumberManuallySet;
 };
 }  // namespace page_layout

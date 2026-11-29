@@ -41,6 +41,7 @@ struct PageResult {
 struct ThumbnailNumber {
   QString text;
   bool warning = false;
+  bool manuallySet = false;
 };
 
 class Settings {

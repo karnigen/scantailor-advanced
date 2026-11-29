@@ -131,6 +131,22 @@ TEST_CASE("PageNumberSettingsTestSuite / display manual or current OCR number on
   CHECK(settings.displayNumberForPage(pageId) == "14");
 }
 
+TEST_CASE("PageNumberSettingsTestSuite / mark manually entered thumbnail numbers") {
+  const std::vector<PageId> pages{PageId(ImageId(std::filesystem::path("ocr-page.tif"))),
+                                  PageId(ImageId(std::filesystem::path("manual-page.tif")))};
+  page_number::Settings settings;
+  const std::uint64_t revision = settings.configurationRevision();
+  settings.setOcrResult(pages[0], "12", 86.0, QRectF(), QString(), revision);
+  CHECK(settings.setManualNumber(pages[1], "13"));
+
+  const auto numbers = settings.thumbnailNumbers(pages);
+
+  CHECK(numbers.at(pages[0]).text == "12");
+  CHECK_FALSE(numbers.at(pages[0]).manuallySet);
+  CHECK(numbers.at(pages[1]).text == "13");
+  CHECK(numbers.at(pages[1]).manuallySet);
+}
+
 TEST_CASE("PageNumberSettingsTestSuite / flag sequence gaps and suppress an intentional section boundary") {
   const std::vector<PageId> pages{
       PageId(ImageId(std::filesystem::path("one.tif"))), PageId(ImageId(std::filesystem::path("two.tif"))),

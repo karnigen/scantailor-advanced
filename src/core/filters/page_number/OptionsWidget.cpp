@@ -125,8 +125,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_resultMessage->setWordWrap(true);
   m_resultMessage->setToolTip(
       tr("Tesseract confidence is an OCR score from 0 to 100, not a calibrated probability. Ollama does not provide "
-         "a confidence score. Low-confidence results are reported as text warnings; the toolbar's asterisk is a "
-         "separate statistical-outlier highlight."));
+         "a confidence score. Low-confidence results are reported as text warnings. An asterisk on a thumbnail marks "
+         "a manually entered page number; the toolbar's six-spoked icon separately highlights statistical outliers."));
   verificationLayout->addWidget(m_resultMessage);
   m_manualNumber->setObjectName(QStringLiteral("confirmedPageNumberEdit"));
   m_manualNumber->setValidator(

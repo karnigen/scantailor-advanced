@@ -494,6 +494,7 @@ std::unordered_map<PageId, ThumbnailNumber> Settings::thumbnailNumbers(
       thumbnail.text = QStringLiteral("-");
     } else if (!result.manualNumber.isEmpty()) {
       thumbnail.text = result.manualNumber;
+      thumbnail.manuallySet = true;
     } else if (result.processed && !result.recognizedNumber.isEmpty()) {
       thumbnail.text = result.recognizedNumber;
       thumbnail.warning = !currentResult;
