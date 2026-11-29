@@ -109,6 +109,41 @@ TEST_CASE("PageNumberSettingsTestSuite / keep manual and unnumbered confirmation
   CHECK(settings.pageResult(pageId).confirmedSectionStart);
 }
 
+TEST_CASE("PageNumberSettingsTestSuite / protect confirmed OCR candidates through changes and late results") {
+  page_number::Settings settings;
+  const PageId pageId(ImageId(std::filesystem::path("confirmed-page.tif")));
+  const auto revision = settings.configurationRevision();
+  settings.setOcrResult(pageId, "iv", 12.0, QRectF(0.1, 0.1, 0.1, 0.1), QString(), revision);
+  REQUIRE(settings.setRegionForPage(pageId, QRectF(0.2, 0.2, 0.1, 0.1)));
+  REQUIRE(settings.setNumberConfirmed(pageId, true));
+  CHECK(settings.displayNumberForPage(pageId) == "iv");
+  CHECK_FALSE(settings.thumbnailNumbers({pageId}).at(pageId).warning);
+  settings.setLanguage("ces");
+  settings.setAutomaticRecognitionEnabled(true);
+  settings.requestRecognition(pageId);
+  CHECK_FALSE(settings.shouldRunOcr(pageId, settings.configurationRevision(), settings.regionRevision(pageId), false));
+  CHECK_FALSE(settings.shouldRunOcr(pageId, settings.configurationRevision(), settings.regionRevision(pageId), true));
+  settings.setOcrResult(pageId, "99", 90.0, QRectF(), QString(), settings.configurationRevision(),
+                        settings.regionRevision(pageId));
+  CHECK(settings.pageResult(pageId).recognizedNumber == "iv");
+  REQUIRE(settings.setNumberConfirmed(pageId, false));
+  CHECK(settings.shouldRunOcr(pageId, settings.configurationRevision(), settings.regionRevision(pageId), true));
+}
+
+TEST_CASE("PageNumberSettingsTestSuite / validate and confirm manual Unicode labels") {
+  page_number::Settings settings;
+  const PageId pageId(ImageId(std::filesystem::path("manual-label.tif")));
+  CHECK_FALSE(settings.setNumberConfirmed(pageId, true));
+  REQUIRE(settings.setManualNumber(pageId, QString::fromUtf8("١٢")));
+  CHECK(settings.pageResult(pageId).confirmedNumber);
+  CHECK_FALSE(settings.setManualNumber(pageId, "bad label"));
+  CHECK(settings.pageResult(pageId).manualNumber == QString::fromUtf8("١٢"));
+  REQUIRE(settings.setNumberConfirmed(pageId, false));
+  CHECK_FALSE(settings.pageResult(pageId).confirmedNumber);
+  REQUIRE(settings.setManualNumber(pageId, "12a"));
+  CHECK(settings.pageResult(pageId).confirmedNumber);
+}
+
 TEST_CASE("PageNumberSettingsTestSuite / display manual or current OCR number on thumbnails") {
   page_number::Settings settings;
   const PageId pageId;

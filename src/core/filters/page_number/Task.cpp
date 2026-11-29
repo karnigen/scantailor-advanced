@@ -62,6 +62,7 @@ class Task::UiUpdater : public FilterResult {
                                m_resultNumberManuallySet);
     ui->setImageWidget(view, ui->TRANSFER_OWNERSHIP);
     QObject::connect(optionsWidget, &OptionsWidget::regionsChanged, view, &ImageView::regionsChanged);
+    QObject::connect(optionsWidget, &OptionsWidget::resultChanged, view, &ImageView::setResult);
   }
 
   std::shared_ptr<AbstractFilter> filter() override { return m_filter; }
@@ -163,13 +164,20 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     }
 
     const bool manuallySet = !pageResult.manualNumber.isEmpty();
-    const QString resultNumber = manuallySet ? pageResult.manualNumber : pageResult.recognizedNumber;
-    return std::make_shared<UiUpdater>(m_filter, m_pageId, data.origImage(), QImage(), data.xform(), pageResult.bounds,
-                                       resultNumber, manuallySet, m_batchProcessing);
+    const QString resultNumber = pageResult.confirmedNoNumber ? QString()
+                                 : manuallySet                ? pageResult.manualNumber
+                                                              : pageResult.recognizedNumber;
+    const bool current = pageResult.processed && pageResult.configurationRevision == revision
+                         && pageResult.regionRevision == regionRevision;
+    return std::make_shared<UiUpdater>(m_filter, m_pageId, data.origImage(), QImage(), data.xform(),
+                                       current ? pageResult.bounds : QRectF(), resultNumber, manuallySet,
+                                       m_batchProcessing);
   }
 
-  if (m_forceRecognition || m_settings->shouldRunOcr(m_pageId, revision, regionRevision, m_batchProcessing)) {
+  if (!pageResult.confirmedNumber
+      && (m_forceRecognition || m_settings->shouldRunOcr(m_pageId, revision, regionRevision, m_batchProcessing))) {
     const QString language = m_settings->language();
+    const QString filteredCharacters = m_settings->filteredCharacters();
     const QImage ocrImage
         = transformPageForNumberRegion(data.origImage(), data.xform().transform(), data.xform().resultingRect());
     QRectF bestBounds;
@@ -197,8 +205,9 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         const bool recognizedSuccessfully
             = m_settings->ocrBackend() == OcrBackend::Ollama
                   ? OcrEngine::recognizeOllama(numberImage, m_settings->ollamaModel(), &candidates, &errorMessage,
-                                               checkCancelled)
-                  : OcrEngine::recognize(numberImage, language, &candidates, &errorMessage, checkCancelled);
+                                               checkCancelled, filteredCharacters)
+                  : OcrEngine::recognize(numberImage, language, &candidates, &errorMessage, checkCancelled,
+                                         filteredCharacters);
         if (recognizedSuccessfully) {
           for (const OcrCandidate& candidate : candidates) {
             if (!recognized.isEmpty() && candidate.confidence <= bestConfidence) {
@@ -228,9 +237,14 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
 
   const QImage downscaledImage = m_batchProcessing ? QImage() : ImageViewBase::createDownscaledImage(data.origImage());
   const bool manuallySet = !pageResult.manualNumber.isEmpty();
-  const QString resultNumber = manuallySet ? pageResult.manualNumber : pageResult.recognizedNumber;
+  const QString resultNumber = pageResult.confirmedNoNumber ? QString()
+                               : manuallySet                ? pageResult.manualNumber
+                                                            : pageResult.recognizedNumber;
+  const bool current = pageResult.processed && pageResult.configurationRevision == m_settings->configurationRevision()
+                       && pageResult.regionRevision == m_settings->regionRevision(m_pageId);
   return std::make_shared<UiUpdater>(m_filter, m_pageId, data.origImage(), downscaledImage, data.xform(),
-                                     pageResult.bounds, resultNumber, manuallySet, m_batchProcessing);
+                                     current ? pageResult.bounds : QRectF(), resultNumber, manuallySet,
+                                     m_batchProcessing);
 }
 
 }  // namespace page_number

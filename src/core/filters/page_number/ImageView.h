@@ -31,6 +31,7 @@ class ImageView : public ImageViewBase, private InteractionHandler {
 
  public slots:
   void regionsChanged();
+  void setResult(const QRectF& bounds, const QString& number, bool manuallySet);
 
  private:
   enum RegionEdge { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };

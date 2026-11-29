@@ -33,6 +33,7 @@ struct PageResult {
   QString manualNumber;
   bool confirmedSectionStart = false;
   bool confirmedNoNumber = false;
+  bool confirmedNumber = false;
   bool processed = false;
   std::uint64_t configurationRevision = 0;
   std::uint64_t regionRevision = 0;
@@ -60,6 +61,8 @@ class Settings {
   QString ollamaModel() const;
   bool setOllamaModel(const QString& model);
   bool setOllamaEndpoint(const QString& host, int port);
+  QString filteredCharacters() const;
+  void setFilteredCharacters(const QString& characters);
   bool automaticRecognitionEnabled() const;
   void setAutomaticRecognitionEnabled(bool enabled);
   void requestRecognition(const PageId& pageId);
@@ -104,12 +107,14 @@ class Settings {
                     std::uint64_t configurationRevision,
                     std::uint64_t regionRevision = 0);
   bool setManualNumber(const PageId& pageId, const QString& number);
+  bool setNumberConfirmed(const PageId& pageId, bool confirmed);
   void setConfirmedSectionStart(const PageId& pageId, bool confirmed);
   void setConfirmedNoNumber(const PageId& pageId, bool confirmed);
   void invalidateRecognition(const PageId& pageId);
 
   static bool isValidRegion(const QRectF& region);
   static bool isValidRegion(const QPolygonF& region);
+  static bool isValidNumber(const QString& number);
 
  private:
   mutable QMutex m_mutex;
@@ -117,6 +122,7 @@ class Settings {
   OcrBackend m_ocrBackend;
   QString m_ollamaModel;
   QString m_ollamaHost;
+  QString m_filteredCharacters;
   int m_ollamaPort;
   bool m_automaticRecognitionEnabled = false;
   QRectF m_defaultRegion;

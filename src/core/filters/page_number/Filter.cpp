@@ -33,18 +33,6 @@ bool readDouble(const QDomElement& element, const QString& name, double* value) 
   return true;
 }
 
-bool isAsciiNumber(const QString& number) {
-  if (number.isEmpty()) {
-    return false;
-  }
-  for (const QChar ch : number) {
-    if (ch < QLatin1Char('0') || ch > QLatin1Char('9')) {
-      return false;
-    }
-  }
-  return true;
-}
-
 std::optional<QRectF> readRegion(const QDomElement& parent, bool* hasMultipleRegions = nullptr) {
   std::optional<QRectF> region;
   for (QDomNode node = parent.firstChild(); !node.isNull(); node = node.nextSibling()) {
@@ -148,6 +136,7 @@ QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc)
   filterEl.setAttribute("language", m_settings->language());
   filterEl.setAttribute("ocr-engine", m_settings->ocrBackend() == OcrBackend::Ollama ? "ollama" : "tesseract");
   filterEl.setAttribute("ollama-model", m_settings->ollamaModel());
+  filterEl.setAttribute("filtered-characters", m_settings->filteredCharacters());
   filterEl.setAttribute("automatic-recognition", m_settings->automaticRecognitionEnabled() ? "1" : "0");
 
   appendRegion(doc, filterEl, m_settings->defaultRegion());
@@ -180,7 +169,10 @@ QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc)
     pageEl.setAttribute("manual", result.manualNumber);
     pageEl.setAttribute("section-start", result.confirmedSectionStart ? "1" : "0");
     pageEl.setAttribute("no-number", result.confirmedNoNumber ? "1" : "0");
-    pageEl.setAttribute("processed", result.processed ? "1" : "0");
+    pageEl.setAttribute("confirmed-number", result.confirmedNumber ? "1" : "0");
+    const bool current = result.processed && result.configurationRevision == m_settings->configurationRevision()
+                         && result.regionRevision == m_settings->regionRevision(pageId);
+    pageEl.setAttribute("processed", current ? "1" : "0");
     pageEl.setAttribute("error", result.errorMessage);
     if (pendingRegionIt != pendingFilteredRegions.end()) {
       pageEl.setAttribute("region-space", "filtered");
@@ -208,6 +200,9 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
   }
 
   m_settings->setAutomaticRecognitionEnabled(filterEl.attribute("automatic-recognition") == QLatin1String("1"));
+  if (filterEl.hasAttribute("filtered-characters")) {
+    m_settings->setFilteredCharacters(filterEl.attribute("filtered-characters"));
+  }
   const QString language = filterEl.attribute("language");
   if (!language.isEmpty()) {
     m_settings->setLanguage(language);
@@ -258,6 +253,10 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
     double confidence;
     QRectF bounds;
     QString errorMessage;
+    QString manual;
+    bool confirmed;
+    bool noNumber;
+    bool current;
   };
   std::vector<StoredOcrResult> storedOcrResults;
   for (QDomNode node = filterEl.firstChild(); !node.isNull(); node = node.nextSibling()) {
@@ -276,7 +275,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
       continue;
     }
 
-    const QString recognized = pageEl.attribute("recognized");
+    QString recognized = pageEl.attribute("recognized");
     const QString manual = pageEl.attribute("manual");
     const std::optional<QRectF> region = readRegion(pageEl);
     const bool pendingFilteredRegion = region && pageEl.attribute("region-space") == QLatin1String("filtered");
@@ -291,8 +290,11 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
     } else if (region) {
       m_settings->setRegionForPage(pageId, *region);
     }
-    if (hasStoredOcrEngine && !pendingFilteredRegion && (!hasRegionPoints || regionPoints) && !hasMultipleLegacyRegions
-        && pageEl.attribute("processed") == QLatin1String("1") && (recognized.isEmpty() || isAsciiNumber(recognized))) {
+    if (!recognized.isEmpty() && !Settings::isValidNumber(recognized)) {
+      qWarning() << "Invalid recognized page number for page" << numericId;
+      recognized.clear();
+    }
+    {
       double confidence = -1.0;
       readDouble(pageEl, "confidence", &confidence);
       double boxX = 0.0;
@@ -307,20 +309,32 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
           bounds = candidateBounds;
         }
       }
-      storedOcrResults.push_back({pageId, recognized, confidence, bounds, pageEl.attribute("error")});
+      const bool current = hasStoredOcrEngine && !pendingFilteredRegion && (!hasRegionPoints || regionPoints)
+                           && !hasMultipleLegacyRegions && pageEl.attribute("processed") == QLatin1String("1");
+      const bool confirmed = pageEl.hasAttribute("confirmed-number")
+                                 ? pageEl.attribute("confirmed-number") == QLatin1String("1")
+                                 : !manual.isEmpty();
+      storedOcrResults.push_back({pageId, recognized, confidence, bounds, pageEl.attribute("error"), manual, confirmed,
+                                  pageEl.attribute("no-number") == QLatin1String("1"), current});
     }
 
-    if (!manual.isEmpty()) {
-      m_settings->setManualNumber(pageId, manual);
-    }
     m_settings->setConfirmedSectionStart(pageId, pageEl.attribute("section-start") == QLatin1String("1"));
-    m_settings->setConfirmedNoNumber(pageId, pageEl.attribute("no-number") == QLatin1String("1"));
   }
 
   const std::uint64_t configurationRevision = m_settings->configurationRevision();
   for (const StoredOcrResult& result : storedOcrResults) {
     m_settings->setOcrResult(result.pageId, result.number, result.confidence, result.bounds, result.errorMessage,
                              configurationRevision, m_settings->regionRevision(result.pageId));
+    if (!result.current) {
+      m_settings->invalidateRecognition(result.pageId);
+    }
+    if (!result.manual.isEmpty() && !m_settings->setManualNumber(result.pageId, result.manual)) {
+      qWarning() << "Invalid manual page number in project";
+    }
+    m_settings->setConfirmedNoNumber(result.pageId, result.noNumber);
+    if (!result.noNumber && !m_settings->setNumberConfirmed(result.pageId, result.confirmed)) {
+      qWarning() << "Confirmed page number is missing in project";
+    }
   }
 }
 

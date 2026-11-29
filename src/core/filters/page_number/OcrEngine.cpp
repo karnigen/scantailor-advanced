@@ -48,9 +48,32 @@ QString processError(QProcess& process) {
   return message;
 }
 
+QString filterCharacters(QString text, const QString& filteredCharacters) {
+  text = text.trimmed();
+  for (qsizetype i = 0; i < filteredCharacters.size(); ++i) {
+    if (filteredCharacters[i].isHighSurrogate() && i + 1 < filteredCharacters.size()
+        && filteredCharacters[i + 1].isLowSurrogate()) {
+      text.remove(filteredCharacters.mid(i, 2));
+      ++i;
+    } else {
+      text.remove(filteredCharacters[i]);
+    }
+  }
+  return text.trimmed();
+}
+
+QString pageNumberToken(const QString& text) {
+  static const QRegularExpression pageLabel(QStringLiteral("^[\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}]{1,32}$"));
+  return pageLabel.match(text).hasMatch() ? text : QString();
+}
+
 }  // namespace
 
-std::vector<OcrCandidate> OcrEngine::parseTsv(const QByteArray& tsv) {
+QString OcrEngine::defaultFilteredCharacters() {
+  return QString::fromUtf8("-–—.,:;()[]{}");
+}
+
+std::vector<OcrCandidate> OcrEngine::parseTsv(const QByteArray& tsv, const QString& filteredCharacters) {
   std::vector<OcrCandidate> candidates;
   const QStringList lines = QString::fromUtf8(tsv).split(QLatin1Char('\n'));
   for (int lineIdx = 1; lineIdx < lines.size(); ++lineIdx) {
@@ -74,12 +97,7 @@ std::vector<OcrCandidate> OcrEngine::parseTsv(const QByteArray& tsv) {
       continue;
     }
 
-    QString number;
-    for (const QChar ch : columns[11]) {
-      if (ch >= QLatin1Char('0') && ch <= QLatin1Char('9')) {
-        number.append(ch);
-      }
-    }
+    const QString number = pageNumberToken(filterCharacters(columns[11], filteredCharacters));
     if (number.isEmpty()) {
       continue;
     }
@@ -136,7 +154,8 @@ bool OcrEngine::recognize(const QImage& image,
                           const QString& language,
                           std::vector<OcrCandidate>* candidates,
                           QString* errorMessage,
-                          const std::function<void()>& checkCancelled) {
+                          const std::function<void()>& checkCancelled,
+                          const QString& filteredCharacters) {
   if (candidates) {
     candidates->clear();
   }
@@ -194,13 +213,14 @@ bool OcrEngine::recognize(const QImage& image,
     return false;
   }
 
-  *candidates = parseTsv(output);
+  *candidates = parseTsv(output, filteredCharacters);
   return true;
 }
 
 bool OcrEngine::parseOllamaResponse(const QByteArray& response,
                                     std::vector<OcrCandidate>* candidates,
-                                    QString* errorMessage) {
+                                    QString* errorMessage,
+                                    const QString& filteredCharacters) {
   if (candidates) {
     candidates->clear();
   }
@@ -223,27 +243,37 @@ bool OcrEngine::parseOllamaResponse(const QByteArray& response,
 
   const QJsonObject apiResponse = apiDocument.object();
   const QString answer = apiResponse.value(QStringLiteral("response")).toString().trimmed();
-  static const QRegularExpression numberPattern(QStringLiteral("[0-9]+"));
-  const QRegularExpressionMatch numberMatch = numberPattern.match(answer);
-  if (numberMatch.hasMatch()) {
-    const QString number = numberMatch.captured();
-    if (number.size() > 6) {
-      *errorMessage = QStringLiteral("Qwen returned more than six page-number digits.");
-      return false;
-    }
-    candidates->push_back({number, -1.0, QRect()});
-    return true;
-  }
-
   static const QRegularExpression noNumberPattern(QStringLiteral("\\bNONE\\b"),
                                                   QRegularExpression::CaseInsensitiveOption);
   if (noNumberPattern.match(answer).hasMatch()) {
     return true;
   }
 
+  const QString filteredAnswer = filterCharacters(answer, filteredCharacters);
+  if (!answer.isEmpty() && filteredAnswer.isEmpty()) {
+    return true;
+  }
+  const QString token = pageNumberToken(filteredAnswer);
+  if (!token.isEmpty()) {
+    candidates->push_back({token, -1.0, QRect()});
+    return true;
+  }
+
+  static const QRegularExpression numberPattern(QStringLiteral("\\p{Nd}+"));
+  const QRegularExpressionMatch numberMatch = numberPattern.match(filteredAnswer);
+  if (numberMatch.hasMatch()) {
+    const QString number = numberMatch.captured();
+    if (number.size() > 32) {
+      *errorMessage = QStringLiteral("Qwen returned a page number longer than 32 characters.");
+      return false;
+    }
+    candidates->push_back({number, -1.0, QRect()});
+    return true;
+  }
+
   *errorMessage = apiResponse.value(QStringLiteral("done_reason")).toString() == QLatin1String("length")
                       ? QStringLiteral("The Ollama model reached the OCR token limit before returning an answer.")
-                      : QStringLiteral("Qwen returned no page-number digits.");
+                      : QStringLiteral("Qwen returned no recognizable page number or letter.");
   return false;
 }
 
@@ -251,7 +281,8 @@ bool OcrEngine::recognizeOllama(const QImage& image,
                                 const QString& model,
                                 std::vector<OcrCandidate>* candidates,
                                 QString* errorMessage,
-                                const std::function<void()>& checkCancelled) {
+                                const std::function<void()>& checkCancelled,
+                                const QString& filteredCharacters) {
   if (candidates) {
     candidates->clear();
   }
@@ -274,7 +305,7 @@ bool OcrEngine::recognizeOllama(const QImage& image,
 
   QJsonObject requestObject;
   requestObject.insert(QStringLiteral("model"), model);
-  requestObject.insert(QStringLiteral("prompt"), QStringLiteral("Read number."));
+  requestObject.insert(QStringLiteral("prompt"), QStringLiteral("Read text."));
   requestObject.insert(QStringLiteral("images"), QJsonArray{QString::fromLatin1(imageData.toBase64())});
   requestObject.insert(QStringLiteral("stream"), false);
   requestObject.insert(QStringLiteral("think"), false);
@@ -349,7 +380,7 @@ bool OcrEngine::recognizeOllama(const QImage& image,
     return false;
   }
   reply->deleteLater();
-  return parseOllamaResponse(response, candidates, errorMessage);
+  return parseOllamaResponse(response, candidates, errorMessage, filteredCharacters);
 }
 
 }  // namespace page_number

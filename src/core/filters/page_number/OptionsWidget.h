@@ -51,6 +51,7 @@ class OptionsWidget : public FilterOptionsWidget {
 
  signals:
   void regionsChanged();
+  void resultChanged(const QRectF& bounds, const QString& number, bool manuallySet);
   void saveRegionImagesRequested(const std::set<PageId>& pages, bool clearOutputDirectory);
   void pageNumberRecognitionRequested(const PageId& pageId);
   void pageNumberRecognitionCanceled();
@@ -66,9 +67,9 @@ class OptionsWidget : public FilterOptionsWidget {
   void showApplyToDialog();
   void showRecognitionDialog();
   void showSaveDialog();
-  void applyToPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
-  void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
-  void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
+  void applyToPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyValidNumber);
+  void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyValidNumber);
+  void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyValidNumber);
 
   std::shared_ptr<Settings> m_settings;
   std::shared_ptr<ProjectPages> m_pages;
@@ -84,6 +85,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QLabel* m_processingIndicator;
   QLabel* m_languageLabel;
   QComboBox* m_languageCombo;
+  QLineEdit* m_filteredCharacters;
   QDoubleSpinBox* m_xSpin;
   QDoubleSpinBox* m_ySpin;
   QDoubleSpinBox* m_widthSpin;
@@ -94,6 +96,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QLabel* m_warningMessage;
   QLabel* m_statisticsMessage;
   QLineEdit* m_manualNumber;
+  QCheckBox* m_validNumber;
   QCheckBox* m_sectionStart;
   QCheckBox* m_confirmNoNumber;
   QPushButton* m_recognizeButton;

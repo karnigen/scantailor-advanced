@@ -19,6 +19,7 @@ struct PageObservation {
   bool confirmedSectionStart = false;
   bool confirmedNoNumber = false;
   double baseline = 0.0;
+  bool baselineReliable = true;
 };
 
 struct PageWarning {

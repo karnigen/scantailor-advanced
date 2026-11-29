@@ -1751,6 +1751,10 @@ void MainWindow::requestPageNumberRecognition(const PageId& pageId) {
   if (!isProjectLoaded() || isBatchProcessingInProgress() || pageId.isNull()) {
     return;
   }
+  if (m_stages->pageNumberFilter()->settings()->pageResult(pageId).confirmedNumber) {
+    QMainWindow::statusBar()->showMessage(tr("Page number is confirmed; OCR was skipped."), 5000);
+    return;
+  }
   if (m_pageNumberRecognitionPages.find(pageId) != m_pageNumberRecognitionPages.end()) {
     QMainWindow::statusBar()->showMessage(tr("Page number recognition is already queued or running."), 1000);
     return;

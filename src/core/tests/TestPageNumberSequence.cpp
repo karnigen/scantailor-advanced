@@ -112,3 +112,43 @@ TEST_CASE("PageNumberSequenceTestSuite / detect baseline outliers and honor manu
   CHECK(hasWarning(warnings, 2, WarningKind::BaselineOutlier));
   CHECK_FALSE(hasWarning(warnings, 2, WarningKind::OutOfOrder));
 }
+
+TEST_CASE("PageNumberSequenceTestSuite / compare unambiguous Roman and alphabetic sequences") {
+  const std::vector<PageObservation> pages{recognized("i"), recognized("ii"), recognized("iv"), recognized("A"),
+                                           recognized("B"), recognized("D"),  recognized("1"),  recognized("2")};
+  const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
+  CHECK(hasWarning(warnings, 2, WarningKind::Gap));
+  CHECK(hasWarning(warnings, 5, WarningKind::Gap));
+  CHECK_FALSE(hasWarning(warnings, 3, WarningKind::OutOfOrder));
+  CHECK_FALSE(hasWarning(warnings, 6, WarningKind::SuggestedSectionStart));
+}
+
+TEST_CASE("PageNumberSequenceTestSuite / do not guess ambiguous or unsupported labels") {
+  const std::vector<PageObservation> pages{recognized("I"), recognized("V"), recognized("12a"), recognized("1")};
+  const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
+  CHECK_FALSE(hasWarning(warnings, 1, WarningKind::Gap));
+  CHECK_FALSE(hasWarning(warnings, 2, WarningKind::NoNumber));
+  CHECK_FALSE(hasWarning(warnings, 3, WarningKind::SuggestedSectionStart));
+}
+
+TEST_CASE("PageNumberSequenceTestSuite / use context and reset when numbering type changes") {
+  const std::vector<PageObservation> pages{recognized("A"),  recognized("B"),   recognized("C"), recognized("I"),
+                                           recognized("ii"), recognized("iii"), recognized("v"), recognized("A")};
+  const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
+  CHECK(hasWarning(warnings, 3, WarningKind::Gap));
+  CHECK_FALSE(hasWarning(warnings, 4, WarningKind::OutOfOrder));
+  CHECK_FALSE(hasWarning(warnings, 7, WarningKind::OutOfOrder));
+  CHECK_FALSE(hasWarning(warnings, 7, WarningKind::SuggestedSectionStart));
+}
+
+TEST_CASE("PageNumberSequenceTestSuite / compare Unicode decimal digits") {
+  const std::vector<PageObservation> pages{recognized(QString::fromUtf8("١")), recognized(QString::fromUtf8("٣"))};
+  CHECK(hasWarning(page_number::SequenceAnalyzer::analyze(pages), 1, WarningKind::Gap));
+}
+
+TEST_CASE("PageNumberSequenceTestSuite / ignore stale OCR bounds in baseline checks") {
+  std::vector<PageObservation> pages{recognized("1", 90.0, 0.5), recognized("2", 90.0, 0.5), recognized("3", -1.0, 0.0),
+                                     recognized("4", 90.0, 0.5)};
+  pages[2].baselineReliable = false;
+  CHECK_FALSE(hasWarning(page_number::SequenceAnalyzer::analyze(pages), 2, WarningKind::BaselineOutlier));
+}

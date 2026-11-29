@@ -47,6 +47,7 @@ ApplyDialog::ApplyDialog(QWidget* parent,
 void ApplyDialog::onSubmit() {
   const bool applyRegion = applyRegionCheckBox->isChecked();
   const bool applyNoNumber = applyNoNumberCheckBox->isChecked();
+  const bool applyValidNumber = applyValidNumberCheckBox->isChecked();
   std::set<PageId> pages;
   bool allPages = false;
 
@@ -72,9 +73,9 @@ void ApplyDialog::onSubmit() {
       emit recognitionRequested(pages);
     }
   } else if (allPages) {
-    emit appliedToAllPages(pages, applyRegion, applyNoNumber);
+    emit appliedToAllPages(pages, applyRegion, applyNoNumber, applyValidNumber);
   } else if (!thisPageRB->isChecked()) {
-    emit appliedTo(pages, applyRegion, applyNoNumber);
+    emit appliedTo(pages, applyRegion, applyNoNumber, applyValidNumber);
   }
   accept();
 }

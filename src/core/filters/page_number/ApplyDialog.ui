@@ -33,6 +33,7 @@
      <layout class="QVBoxLayout" name="applyPartsLayout">
       <item><widget class="QCheckBox" name="applyRegionCheckBox"><property name="text"><string>Page number region</string></property><property name="checked"><bool>true</bool></property></widget></item>
       <item><widget class="QCheckBox" name="applyNoNumberCheckBox"><property name="text"><string>Intentionally has no number</string></property><property name="checked"><bool>false</bool></property></widget></item>
+      <item><widget class="QCheckBox" name="applyValidNumberCheckBox"><property name="text"><string>Valid number</string></property><property name="toolTip"><string>Apply the confirmation state without copying the page number. Pages without a number cannot be confirmed.</string></property></widget></item>
      </layout>
     </widget>
    </item>

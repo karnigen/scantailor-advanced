@@ -44,6 +44,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_processingIndicator(new QLabel(this)),
       m_languageLabel(new QLabel(tr("Language"), this)),
       m_languageCombo(new QComboBox(this)),
+      m_filteredCharacters(new QLineEdit(this)),
       m_xSpin(new QDoubleSpinBox(this)),
       m_ySpin(new QDoubleSpinBox(this)),
       m_widthSpin(new QDoubleSpinBox(this)),
@@ -54,6 +55,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_warningMessage(new QLabel(this)),
       m_statisticsMessage(new QLabel(this)),
       m_manualNumber(new QLineEdit(this)),
+      m_validNumber(new QCheckBox(tr("Valid number"), this)),
       m_sectionStart(new QCheckBox(tr("New section"), this)),
       m_confirmNoNumber(new QCheckBox(tr("No number"), this)),
       m_recognizeButton(new QPushButton(tr("Recognize ..."), this)),
@@ -100,6 +102,11 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_languageLabel->setToolTip(tr("Select the language used by Tesseract OCR."));
   m_languageCombo->setToolTip(m_languageLabel->toolTip());
   recognitionForm->addRow(m_languageLabel, m_languageCombo);
+  m_filteredCharacters->setObjectName(QStringLiteral("pageNumberFilteredCharacters"));
+  m_filteredCharacters->setToolTip(
+      tr("Characters removed from OCR results, wherever they appear. Leave empty to "
+         "keep all characters. Manual page numbers are not filtered."));
+  recognitionForm->addRow(tr("Filter"), m_filteredCharacters);
   updateOcrControls();
   m_engineMessage->setWordWrap(true);
   recognitionLayout->addWidget(m_engineMessage);
@@ -172,12 +179,17 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
          "a manually entered page number; the toolbar's six-spoked icon separately highlights statistical outliers."));
   verificationLayout->addWidget(m_resultMessage);
   m_manualNumber->setObjectName(QStringLiteral("confirmedPageNumberEdit"));
-  m_manualNumber->setValidator(
-      new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[0-9]{0,6}")), m_manualNumber));
+  m_manualNumber->setValidator(new QRegularExpressionValidator(
+      QRegularExpression(QStringLiteral("[\\p{L}\\p{N}\\p{M}\\p{P}\\p{S}]{0,32}")), m_manualNumber));
   auto* verificationForm = new QFormLayout;
   verificationLayout->addLayout(verificationForm);
   verificationForm->addRow(tr("Page number"), m_manualNumber);
   m_manualNumber->setToolTip(tr("Confirm or manually enter this page's printed number."));
+  m_validNumber->setObjectName(QStringLiteral("validPageNumber"));
+  m_validNumber->setToolTip(
+      tr("Confirm this page's number. Confirmed numbers are not replaced by OCR, even if the "
+         "search region or OCR settings change."));
+  verificationLayout->addWidget(m_validNumber);
   verificationLayout->addWidget(m_confirmNoNumber);
   m_sectionStart->setToolTip(
       tr("Treat this page as the beginning of a new numbering section. This suppresses a sequence warning here and "
@@ -202,8 +214,19 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   connect(m_languageCombo, &QComboBox::activated, this, [this](const int index) {
     const QString language = m_languageCombo->itemText(index);
     if (m_settings->setLanguage(language)) {
+      updateResultMessage();
       emit reloadRequested();
     }
+  });
+  connect(m_filteredCharacters, &QLineEdit::editingFinished, this, [this] {
+    if (m_settings->filteredCharacters() == m_filteredCharacters->text()) {
+      return;
+    }
+    m_settings->setFilteredCharacters(m_filteredCharacters->text());
+    updateResultMessage();
+    emit projectSettingsChanged();
+    emit reloadRequested();
+    emit invalidateAllThumbnails();
   });
   connect(m_autoRecognitionCheckBox, &QCheckBox::toggled, this, [this](const bool enabled) {
     m_settings->setAutomaticRecognitionEnabled(enabled);
@@ -227,14 +250,36 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   connect(m_heightSpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
   connect(m_applyToButton, &QPushButton::clicked, this, &OptionsWidget::showApplyToDialog);
   connect(m_manualNumber, &QLineEdit::editingFinished, this, [this] {
+    if (m_settings->pageResult(m_pageId).manualNumber == m_manualNumber->text()) {
+      return;
+    }
     if (m_settings->setManualNumber(m_pageId, m_manualNumber->text())) {
       if (!m_manualNumber->text().isEmpty()) {
         const QSignalBlocker noNumberBlocker(m_confirmNoNumber);
         m_confirmNoNumber->setChecked(false);
       }
+      const QSignalBlocker validBlocker(m_validNumber);
+      m_validNumber->setChecked(m_settings->pageResult(m_pageId).confirmedNumber);
+      updateResultMessage();
       updateSummary();
       emit invalidateAllThumbnails();
     }
+  });
+  connect(m_validNumber, &QCheckBox::toggled, this, [this](const bool confirmed) {
+    if (!m_settings->setNumberConfirmed(m_pageId, confirmed)) {
+      const QSignalBlocker blocker(m_validNumber);
+      m_validNumber->setChecked(false);
+      m_resultMessage->setText(tr("No number to confirm"));
+      m_resultMessage->setToolTip(tr("Enter a page number or recognize one before confirming it."));
+      return;
+    }
+    if (confirmed) {
+      const QSignalBlocker blocker(m_confirmNoNumber);
+      m_confirmNoNumber->setChecked(false);
+    }
+    updateResultMessage();
+    updateSummary();
+    emit invalidateAllThumbnails();
   });
   connect(m_sectionStart, &QCheckBox::toggled, this, [this](const bool confirmed) {
     m_settings->setConfirmedSectionStart(m_pageId, confirmed);
@@ -248,8 +293,11 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     m_settings->setConfirmedNoNumber(m_pageId, confirmed);
     if (confirmed) {
       const QSignalBlocker manualBlocker(m_manualNumber);
+      const QSignalBlocker validBlocker(m_validNumber);
       m_manualNumber->clear();
+      m_validNumber->setChecked(false);
     }
+    updateResultMessage();
     updateSummary();
     emit invalidateAllThumbnails();
   });
@@ -269,6 +317,10 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
   {
     const QSignalBlocker blocker(m_autoRecognitionCheckBox);
     m_autoRecognitionCheckBox->setChecked(m_settings->automaticRecognitionEnabled());
+  }
+  {
+    const QSignalBlocker blocker(m_filteredCharacters);
+    m_filteredCharacters->setText(m_settings->filteredCharacters());
   }
   {
     const QSignalBlocker blocker(m_languageCombo);
@@ -291,9 +343,11 @@ void OptionsWidget::postUpdateUI() {
     const QSignalBlocker manualBlocker(m_manualNumber);
     const QSignalBlocker sectionBlocker(m_sectionStart);
     const QSignalBlocker noNumberBlocker(m_confirmNoNumber);
+    const QSignalBlocker validBlocker(m_validNumber);
     m_manualNumber->setText(result.manualNumber);
     m_sectionStart->setChecked(result.confirmedSectionStart);
     m_confirmNoNumber->setChecked(result.confirmedNoNumber);
+    m_validNumber->setChecked(result.confirmedNumber);
   }
 
   if (!result.errorMessage.isEmpty()) {
@@ -407,7 +461,20 @@ void OptionsWidget::saveRegion(const QRectF& region) {
 
 void OptionsWidget::updateResultMessage() {
   const PageResult result = m_settings->pageResult(m_pageId);
-  if (!result.processed) {
+  const bool current = result.processed && result.configurationRevision == m_settings->configurationRevision()
+                       && result.regionRevision == m_settings->regionRevision(m_pageId);
+  const bool manuallySet = !result.manualNumber.isEmpty();
+  const QString displayNumber = result.confirmedNoNumber ? QString()
+                                : manuallySet            ? result.manualNumber
+                                                         : result.recognizedNumber;
+  emit resultChanged(current ? result.bounds : QRectF(), displayNumber, manuallySet);
+  if (!current && !result.recognizedNumber.isEmpty()) {
+    const QString number = QStringLiteral("<b><big>%1</big></b>").arg(result.recognizedNumber.toHtmlEscaped());
+    m_resultMessage->setText(result.confirmedNumber ? tr("Confirmed: %1").arg(number) : tr("Old OCR: %1").arg(number));
+    m_resultMessage->setToolTip(result.confirmedNumber
+                                    ? tr("The confirmed number remains valid after search settings changed.")
+                                    : tr("This OCR candidate is from older search settings. Confirm it or rerun OCR."));
+  } else if (!result.processed) {
     m_resultMessage->setText(tr("No OCR result"));
     m_resultMessage->setToolTip(tr("Recognize this page or run batch processing to get a current OCR result."));
   } else if (result.configurationRevision != m_settings->configurationRevision()
@@ -456,15 +523,16 @@ void OptionsWidget::updateSummary() {
         ++manualCount;
       } else if (currentResult && !result.errorMessage.isEmpty()) {
         ++errorCount;
-      } else if (currentResult && !result.recognizedNumber.isEmpty()) {
+      } else if ((currentResult || result.confirmedNumber) && !result.recognizedNumber.isEmpty()) {
         ++recognizedCount;
       } else {
         ++undeterminedCount;
       }
     }
-    observations.push_back({currentResult ? result.recognizedNumber : QString(),
-                            currentResult ? result.confidence : -1.0, result.manualNumber, result.confirmedSectionStart,
-                            result.confirmedNoNumber, currentResult ? result.bounds.bottom() : 0.0});
+    observations.push_back({currentResult || result.confirmedNumber ? result.recognizedNumber : QString(),
+                            currentResult && !result.confirmedNumber ? result.confidence : -1.0, result.manualNumber,
+                            result.confirmedSectionStart, result.confirmedNoNumber,
+                            currentResult ? result.bounds.bottom() : 0.0, currentResult && !result.bounds.isNull()});
   }
 
   QStringList messages;
@@ -533,6 +601,11 @@ void OptionsWidget::updateSummary() {
 }
 
 void OptionsWidget::recognizeCurrentPage() {
+  if (m_settings->pageResult(m_pageId).confirmedNumber) {
+    m_resultMessage->setText(tr("Confirmed; OCR skipped"));
+    m_resultMessage->setToolTip(tr("Uncheck Valid number to recognize this page again."));
+    return;
+  }
   m_resultMessage->setText(tr("Page number recognition queued."));
   emit pageNumberRecognitionRequested(m_pageId);
   showRecognitionFeedback();
@@ -551,11 +624,23 @@ void OptionsWidget::showRecognitionDialog() {
     if (pages.empty()) {
       return;
     }
-    m_resultMessage->setText(tr("Page number recognition queued."));
+    int skipped = 0;
+    int queued = 0;
     for (const PageId& pageId : pages) {
+      if (m_settings->pageResult(pageId).confirmedNumber) {
+        ++skipped;
+        continue;
+      }
       emit pageNumberRecognitionRequested(pageId);
+      ++queued;
     }
-    showRecognitionFeedback();
+    if (skipped) {
+      m_resultMessage->setText(tr("OCR queued: %1; confirmed skipped: %2").arg(queued).arg(skipped));
+      m_resultMessage->setToolTip(tr("Confirmed numbers are skipped. Uncheck Valid number to recognize them again."));
+    } else {
+      m_resultMessage->setText(tr("Page number recognition queued."));
+      showRecognitionFeedback();
+    }
   });
   dialog->show();
 }
@@ -579,8 +664,11 @@ void OptionsWidget::showSaveDialog() {
   dialog->show();
 }
 
-void OptionsWidget::applyToPages(const std::set<PageId>& pages, const bool applyRegion, const bool applyNoNumber) {
-  if (pages.empty() || (!applyRegion && !applyNoNumber)) {
+void OptionsWidget::applyToPages(const std::set<PageId>& pages,
+                                 const bool applyRegion,
+                                 const bool applyNoNumber,
+                                 const bool applyValidNumber) {
+  if (pages.empty() || (!applyRegion && !applyNoNumber && !applyValidNumber)) {
     return;
   }
 
@@ -601,6 +689,8 @@ void OptionsWidget::applyToPages(const std::set<PageId>& pages, const bool apply
   }
 
   const bool confirmedNoNumber = m_confirmNoNumber->isChecked();
+  const bool confirmedNumber = m_validNumber->isChecked();
+  int skipped = 0;
   bool currentPageAffected = false;
   for (const PageId& pageId : pages) {
     if (applyRegion && pageId != m_pageId) {
@@ -610,6 +700,12 @@ void OptionsWidget::applyToPages(const std::set<PageId>& pages, const bool apply
       m_settings->setConfirmedNoNumber(pageId, confirmedNoNumber);
       currentPageAffected = currentPageAffected || pageId == m_pageId;
     }
+    if (applyValidNumber) {
+      if (!m_settings->setNumberConfirmed(pageId, confirmedNumber)) {
+        ++skipped;
+      }
+      currentPageAffected = currentPageAffected || pageId == m_pageId;
+    }
   }
   if (currentPageAffected) {
     emit reloadRequested();
@@ -617,14 +713,24 @@ void OptionsWidget::applyToPages(const std::set<PageId>& pages, const bool apply
   updateResultMessage();
   updateSummary();
   emit invalidateAllThumbnails();
+  if (skipped) {
+    QMessageBox::information(this, tr("Apply valid number"),
+                             tr("%1 page(s) had no number and could not be confirmed.").arg(skipped));
+  }
 }
 
-void OptionsWidget::appliedTo(const std::set<PageId>& pages, const bool applyRegion, const bool applyNoNumber) {
-  applyToPages(pages, applyRegion, applyNoNumber);
+void OptionsWidget::appliedTo(const std::set<PageId>& pages,
+                              const bool applyRegion,
+                              const bool applyNoNumber,
+                              const bool applyValidNumber) {
+  applyToPages(pages, applyRegion, applyNoNumber, applyValidNumber);
 }
 
-void OptionsWidget::appliedToAllPages(const std::set<PageId>& pages, const bool applyRegion, const bool applyNoNumber) {
-  applyToPages(pages, applyRegion, applyNoNumber);
+void OptionsWidget::appliedToAllPages(const std::set<PageId>& pages,
+                                      const bool applyRegion,
+                                      const bool applyNoNumber,
+                                      const bool applyValidNumber) {
+  applyToPages(pages, applyRegion, applyNoNumber, applyValidNumber);
 }
 
 }  // namespace page_number

@@ -49,6 +49,13 @@ void ImageView::regionsChanged() {
   update();
 }
 
+void ImageView::setResult(const QRectF& bounds, const QString& number, const bool manuallySet) {
+  m_resultBounds = bounds;
+  m_resultNumber = number;
+  m_resultNumberManuallySet = manuallySet;
+  update();
+}
+
 void ImageView::onPaint(QPainter& painter, const InteractionState&) {
   painter.save();
   QRectF widgetResultRect;

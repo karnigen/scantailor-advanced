@@ -11,6 +11,7 @@
 #include <unordered_set>
 
 #include "AbstractRelinker.h"
+#include "OcrEngine.h"
 #include "PageSequence.h"
 #include "RegionCoordinates.h"
 #include "RelinkablePath.h"
@@ -30,6 +31,7 @@ Settings::Settings()
       m_ocrBackend(OcrBackend::Ollama),
       m_ollamaModel(QStringLiteral("qwen3-vl:4b")),
       m_ollamaHost(QStringLiteral("127.0.0.1")),
+      m_filteredCharacters(OcrEngine::defaultFilteredCharacters()),
       m_ollamaPort(11434),
       m_defaultRegion(initialDefaultRegion()),
       m_configurationRevision(1),
@@ -41,6 +43,7 @@ void Settings::clear() {
   m_ocrBackend = OcrBackend::Ollama;
   m_ollamaModel = QStringLiteral("qwen3-vl:4b");
   m_ollamaHost = QStringLiteral("127.0.0.1");
+  m_filteredCharacters = OcrEngine::defaultFilteredCharacters();
   m_ollamaPort = 11434;
   m_automaticRecognitionEnabled = false;
   m_defaultRegion = initialDefaultRegion();
@@ -250,6 +253,20 @@ bool Settings::setOllamaEndpoint(const QString& host, const int port) {
   return true;
 }
 
+QString Settings::filteredCharacters() const {
+  QMutexLocker locker(&m_mutex);
+  return m_filteredCharacters;
+}
+
+void Settings::setFilteredCharacters(const QString& characters) {
+  QMutexLocker locker(&m_mutex);
+  if (m_filteredCharacters != characters) {
+    m_filteredCharacters = characters;
+    ++m_configurationRevision;
+    ++m_thumbnailRevision;
+  }
+}
+
 bool Settings::automaticRecognitionEnabled() const {
   QMutexLocker locker(&m_mutex);
   return m_automaticRecognitionEnabled;
@@ -275,11 +292,14 @@ bool Settings::shouldRunOcr(const PageId& pageId,
                             const std::uint64_t regionRevision,
                             const bool batch) const {
   QMutexLocker locker(&m_mutex);
+  const auto resultIt = m_pageResults.find(pageId);
+  if (resultIt != m_pageResults.end() && resultIt->second.confirmedNumber) {
+    return false;
+  }
   if (m_recognitionRequests.find(pageId) != m_recognitionRequests.end()) {
     return true;
   }
 
-  const auto resultIt = m_pageResults.find(pageId);
   const bool resultIsCurrent = resultIt != m_pageResults.end() && resultIt->second.processed
                                && resultIt->second.configurationRevision == configurationRevision
                                && resultIt->second.regionRevision == regionRevision;
@@ -475,8 +495,9 @@ QString Settings::displayNumberForPage(const PageId& pageId) const {
   }
   const auto regionRevisionIt = m_regionRevisions.find(pageId);
   const std::uint64_t regionRevision = regionRevisionIt == m_regionRevisions.end() ? 0 : regionRevisionIt->second;
-  if (it->second.processed && it->second.configurationRevision == m_configurationRevision
-      && it->second.regionRevision == regionRevision) {
+  if (it->second.confirmedNumber
+      || (it->second.processed && it->second.configurationRevision == m_configurationRevision
+          && it->second.regionRevision == regionRevision)) {
     return it->second.recognizedNumber;
   }
   return {};
@@ -511,18 +532,19 @@ std::unordered_map<PageId, ThumbnailNumber> Settings::thumbnailNumbers(
     } else if (!result.manualNumber.isEmpty()) {
       thumbnail.text = result.manualNumber;
       thumbnail.manuallySet = true;
-    } else if (result.processed && !result.recognizedNumber.isEmpty()) {
+    } else if (!result.recognizedNumber.isEmpty()) {
       thumbnail.text = result.recognizedNumber;
-      thumbnail.warning = !currentResult;
+      thumbnail.warning = !currentResult && !result.confirmedNumber;
     } else {
       thumbnail.text = QStringLiteral("?");
       thumbnail.warning = true;
     }
     numbers.emplace(pageId, std::move(thumbnail));
 
-    observations.push_back({currentResult ? result.recognizedNumber : QString(),
-                            currentResult ? result.confidence : -1.0, result.manualNumber, result.confirmedSectionStart,
-                            result.confirmedNoNumber, currentResult ? result.bounds.bottom() : 0.0});
+    observations.push_back({currentResult || result.confirmedNumber ? result.recognizedNumber : QString(),
+                            currentResult && !result.confirmedNumber ? result.confidence : -1.0, result.manualNumber,
+                            result.confirmedSectionStart, result.confirmedNoNumber,
+                            currentResult ? result.bounds.bottom() : 0.0, currentResult && !result.bounds.isNull()});
   }
 
   for (const PageWarning& warning : SequenceAnalyzer::analyze(observations)) {
@@ -555,6 +577,9 @@ void Settings::setOcrResult(const PageId& pageId,
   }
 
   PageResult& result = m_pageResults[pageId];
+  if (result.confirmedNumber) {
+    return;
+  }
   result.recognizedNumber = number;
   result.confidence = confidence;
   result.bounds = bounds;
@@ -566,19 +591,40 @@ void Settings::setOcrResult(const PageId& pageId,
 }
 
 bool Settings::setManualNumber(const PageId& pageId, const QString& number) {
-  static const QRegularExpression numberPattern(QStringLiteral("^[0-9]*$"));
-  if (!numberPattern.match(number).hasMatch()) {
+  if (!number.isEmpty() && !isValidNumber(number)) {
     return false;
   }
 
   QMutexLocker locker(&m_mutex);
   PageResult& result = m_pageResults[pageId];
-  const bool changed = result.manualNumber != number || (!number.isEmpty() && result.confirmedNoNumber);
+  const bool changed = result.manualNumber != number || (!number.isEmpty() && !result.confirmedNumber)
+                       || (!number.isEmpty() && result.confirmedNoNumber);
   result.manualNumber = number;
   if (!number.isEmpty()) {
     result.confirmedNoNumber = false;
+    result.confirmedNumber = true;
+    m_recognitionRequests.erase(pageId);
+  } else {
+    result.confirmedNumber = false;
   }
   if (changed) {
+    ++m_thumbnailRevision;
+  }
+  return true;
+}
+
+bool Settings::setNumberConfirmed(const PageId& pageId, const bool confirmed) {
+  QMutexLocker locker(&m_mutex);
+  PageResult& result = m_pageResults[pageId];
+  if (confirmed && result.manualNumber.isEmpty() && result.recognizedNumber.isEmpty()) {
+    return false;
+  }
+  if (result.confirmedNumber != confirmed || (confirmed && result.confirmedNoNumber)) {
+    result.confirmedNumber = confirmed;
+    if (confirmed) {
+      result.confirmedNoNumber = false;
+      m_recognitionRequests.erase(pageId);
+    }
     ++m_thumbnailRevision;
   }
   return true;
@@ -599,10 +645,12 @@ void Settings::setConfirmedSectionStart(const PageId& pageId, const bool confirm
 void Settings::setConfirmedNoNumber(const PageId& pageId, const bool confirmed) {
   QMutexLocker locker(&m_mutex);
   PageResult& result = m_pageResults[pageId];
-  const bool changed = result.confirmedNoNumber != confirmed || (confirmed && !result.manualNumber.isEmpty());
+  const bool changed = result.confirmedNoNumber != confirmed
+                       || (confirmed && (!result.manualNumber.isEmpty() || result.confirmedNumber));
   result.confirmedNoNumber = confirmed;
   if (confirmed) {
     result.manualNumber.clear();
+    result.confirmedNumber = false;
   }
   if (changed) {
     ++m_thumbnailRevision;
@@ -637,6 +685,11 @@ bool Settings::isValidRegion(const QPolygonF& region) {
     twiceArea += point.x() * next.y() - next.x() * point.y();
   }
   return std::isfinite(twiceArea) && std::abs(twiceArea) > 1e-12;
+}
+
+bool Settings::isValidNumber(const QString& number) {
+  static const QRegularExpression pattern(QStringLiteral("^[\\p{L}\\p{N}\\p{M}\\p{P}\\p{S}]{1,32}$"));
+  return pattern.match(number).hasMatch();
 }
 
 }  // namespace page_number

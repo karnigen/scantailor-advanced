@@ -28,8 +28,8 @@ class ApplyDialog : public QDialog, private Ui::ApplyDialog {
               Mode mode = Mode::ApplySettings);
 
  signals:
-  void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
-  void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber);
+  void appliedTo(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyValidNumber);
+  void appliedToAllPages(const std::set<PageId>& pages, bool applyRegion, bool applyNoNumber, bool applyValidNumber);
   void recognitionRequested(const std::set<PageId>& pages);
 
  private slots:

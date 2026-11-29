@@ -39,6 +39,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -355,7 +356,7 @@ void TestUxQt::testPageNumberManualOverrideCanBeCleared() {
   auto settings = std::make_shared<page_number::Settings>();
   auto pages = std::make_shared<ProjectPages>();
   const PageSelectionAccessor pageSelectionAccessor(nullptr);
-  const PageId pageId;
+  const PageId pageId(ImageId(std::filesystem::path("manual-page-number.tif")));
   settings->setOcrResult(pageId, QStringLiteral("8"), 90.0, QRectF(), QString(), settings->configurationRevision());
   QVERIFY(settings->setManualNumber(pageId, QStringLiteral("7")));
 
@@ -374,6 +375,14 @@ void TestUxQt::testPageNumberManualOverrideCanBeCleared() {
 
   QVERIFY(settings->pageResult(pageId).manualNumber.isEmpty());
   QCOMPARE(settings->displayNumberForPage(pageId), QStringLiteral("8"));
+  settings->setOcrResult(pageId, QStringLiteral("8"), 90.0, QRectF(0.1, 0.1, 0.1, 0.1), QString(),
+                         settings->configurationRevision());
+  widget.setCurrentImageTransform(QSize(100, 100), QTransform(), QRectF(0, 0, 100, 100));
+  QSignalSpy resultSpy(&widget, &page_number::OptionsWidget::resultChanged);
+  widget.setRegionFromView(QRectF(0.2, 0.2, 0.2, 0.1));
+  QVERIFY(!resultSpy.isEmpty());
+  QCOMPARE(resultSpy.last().at(0).toRectF(), QRectF());
+  QCOMPARE(resultSpy.last().at(1).toString(), QStringLiteral("8"));
 }
 
 void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
@@ -598,6 +607,11 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
   const auto filter = std::make_shared<page_number::Filter>(pages, selection);
   auto* widget = filter->optionsWidget();
   widget->preUpdateUI(first);
+  auto* filteredCharacters = widget->findChild<QLineEdit*>(QStringLiteral("pageNumberFilteredCharacters"));
+  QVERIFY(filteredCharacters);
+  filteredCharacters->setText(QStringLiteral("-/"));
+  QVERIFY(QMetaObject::invokeMethod(filteredCharacters, "editingFinished"));
+  QCOMPARE(filter->settings()->filteredCharacters(), QStringLiteral("-/"));
   QTransform sourceTransform;
   sourceTransform.translate(25, 30);
   sourceTransform.rotate(-0.2);
@@ -613,6 +627,16 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
   filter->settings()->setOcrResult(first, QStringLiteral("41"), -1.0, QRectF(), QString(),
                                    filter->settings()->configurationRevision(),
                                    filter->settings()->regionRevision(first));
+  filter->settings()->setOcrResult(second, QStringLiteral("42"), 20.0, QRectF(), QString(),
+                                   filter->settings()->configurationRevision());
+  widget->postUpdateUI();
+  auto* validNumber = widget->findChild<QCheckBox*>(QStringLiteral("validPageNumber"));
+  QVERIFY(validNumber);
+  validNumber->setChecked(true);
+  QVERIFY(filter->settings()->pageResult(first).confirmedNumber);
+  QSignalSpy recognitionSpy(widget, &page_number::OptionsWidget::pageNumberRecognitionRequested);
+  widget->recognizeCurrentPage();
+  QCOMPARE(recognitionSpy.count(), 0);
   const QPolygonF sourceRegion = filter->settings()->regionPolygonForPage(first, sequence);
   const std::uint64_t sourceRevision = filter->settings()->regionRevision(first);
   QVERIFY(qAbs(widget->region().height() - desired.height()) < 1e-12);
@@ -625,11 +649,46 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
   QVERIFY(dialog);
   auto* allPages = dialog->findChild<QRadioButton*>(QStringLiteral("allPagesRB"));
   auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
+  auto* applyValid = dialog->findChild<QCheckBox*>(QStringLiteral("applyValidNumberCheckBox"));
   QVERIFY(allPages);
   QVERIFY(buttons);
+  QVERIFY(applyValid);
+  applyValid->setChecked(true);
   allPages->setChecked(true);
+  bool skippedReported = false;
+  QTimer::singleShot(0, [&] {
+    if (auto* message = widget->findChild<QMessageBox*>()) {
+      skippedReported = message->text().contains(QStringLiteral("1 page(s)"));
+      message->accept();
+    }
+  });
   buttons->button(QDialogButtonBox::Ok)->click();
 
+  QVERIFY(skippedReported);
+  QVERIFY(filter->settings()->pageResult(second).confirmedNumber);
+  QCOMPARE(filter->settings()->pageResult(second).recognizedNumber, QStringLiteral("42"));
+  QVERIFY(!filter->settings()->pageResult(third).confirmedNumber);
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  validNumber->setChecked(false);
+  applyButton->click();
+  dialog = widget->findChild<QDialog*>(QStringLiteral("page_number__ApplyDialog"));
+  QVERIFY(dialog);
+  allPages = dialog->findChild<QRadioButton*>(QStringLiteral("allPagesRB"));
+  buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
+  applyValid = dialog->findChild<QCheckBox*>(QStringLiteral("applyValidNumberCheckBox"));
+  auto* applyRegion = dialog->findChild<QCheckBox*>(QStringLiteral("applyRegionCheckBox"));
+  QVERIFY(allPages && buttons && applyValid && applyRegion);
+  allPages->setChecked(true);
+  applyValid->setChecked(true);
+  applyRegion->setChecked(false);
+  buttons->button(QDialogButtonBox::Ok)->click();
+  QVERIFY(!filter->settings()->pageResult(second).confirmedNumber);
+  QCOMPARE(filter->settings()->pageResult(second).recognizedNumber, QStringLiteral("42"));
+  validNumber->setChecked(true);
+  QVERIFY(filter->settings()->setNumberConfirmed(second, true));
+  QVERIFY(filter->settings()->setManualNumber(third, QStringLiteral("A")));
+  QVERIFY(filter->settings()->setNumberConfirmed(third, false));
+  filter->settings()->setFilteredCharacters(QStringLiteral("-/#"));
   QCOMPARE(filter->settings()->regionRevision(first), sourceRevision);
   QCOMPARE(filter->settings()->regionPolygonForPage(first, sequence), sourceRegion);
   QVERIFY(filter->settings()->pageResult(first).processed);
@@ -664,6 +723,14 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
   const PageId restoredFirst = restoredPages.pageAt(0).id();
   const PageId restoredSecond = restoredPages.pageAt(1).id();
   const PageId restoredThird = restoredPages.pageAt(2).id();
+  QCOMPARE(restored->settings()->filteredCharacters(), QStringLiteral("-/#"));
+  QVERIFY(restored->settings()->pageResult(restoredFirst).confirmedNumber);
+  QVERIFY(!restored->settings()->pageResult(restoredFirst).processed);
+  QVERIFY(restored->settings()->pageResult(restoredSecond).confirmedNumber);
+  QCOMPARE(restored->settings()->pageResult(restoredSecond).recognizedNumber, QStringLiteral("42"));
+  QVERIFY(!restored->settings()->pageResult(restoredSecond).processed);
+  QCOMPARE(restored->settings()->pageResult(restoredThird).manualNumber, QStringLiteral("A"));
+  QVERIFY(!restored->settings()->pageResult(restoredThird).confirmedNumber);
   const QPolygonF restoredRegion = restored->settings()->regionPolygonForPage(restoredSecond, restoredPages);
   const auto displayed = page_number::originalToFilteredRegion(restoredRegion, imageSize, targetTransform, bounds);
   QVERIFY(displayed);
@@ -699,6 +766,9 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
                                        .firstChildElement(QStringLiteral("page-number-check"));
   for (QDomElement page = regionFilter.firstChildElement(QStringLiteral("page")); !page.isNull();
        page = page.nextSiblingElement(QStringLiteral("page"))) {
+    if (page.attribute(QStringLiteral("manual")) == QStringLiteral("A")) {
+      page.removeAttribute(QStringLiteral("confirmed-number"));
+    }
     if (page.attribute(QStringLiteral("id")) == firstId) {
       QDomElement region = page.firstChildElement(QStringLiteral("region"));
       while (!region.firstChildElement(QStringLiteral("point")).isNull()) {
@@ -711,6 +781,7 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
   const auto legacyFilter = std::make_shared<page_number::Filter>(legacyReader.pages(), PageSelectionAccessor(nullptr));
   legacyReader.readFilterSettings({legacyFilter});
   const PageSequence legacyPages = legacyReader.pages()->toPageSequence(PAGE_VIEW);
+  QVERIFY(legacyFilter->settings()->pageResult(legacyPages.pageAt(2).id()).confirmedNumber);
   const QRectF legacyRegion = legacyFilter->settings()->regionForPage(legacyPages.pageAt(0).id(), legacyPages);
   QVERIFY(qAbs(legacyRegion.width() - sourceRegion.boundingRect().width()) < 1e-11);
   QVERIFY(qAbs(legacyRegion.height() - sourceRegion.boundingRect().height()) < 1e-11);

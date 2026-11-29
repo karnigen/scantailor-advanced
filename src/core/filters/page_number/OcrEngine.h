@@ -22,7 +22,9 @@ struct OcrCandidate {
 
 class OcrEngine {
  public:
-  static std::vector<OcrCandidate> parseTsv(const QByteArray& tsv);
+  static QString defaultFilteredCharacters();
+  static std::vector<OcrCandidate> parseTsv(const QByteArray& tsv,
+                                            const QString& filteredCharacters = defaultFilteredCharacters());
 
   static QStringList availableLanguages(QString* errorMessage = nullptr);
 
@@ -30,17 +32,20 @@ class OcrEngine {
                         const QString& language,
                         std::vector<OcrCandidate>* candidates,
                         QString* errorMessage,
-                        const std::function<void()>& checkCancelled = {});
+                        const std::function<void()>& checkCancelled = {},
+                        const QString& filteredCharacters = defaultFilteredCharacters());
 
   static bool recognizeOllama(const QImage& image,
                               const QString& model,
                               std::vector<OcrCandidate>* candidates,
                               QString* errorMessage,
-                              const std::function<void()>& checkCancelled = {});
+                              const std::function<void()>& checkCancelled = {},
+                              const QString& filteredCharacters = defaultFilteredCharacters());
 
   static bool parseOllamaResponse(const QByteArray& response,
                                   std::vector<OcrCandidate>* candidates,
-                                  QString* errorMessage);
+                                  QString* errorMessage,
+                                  const QString& filteredCharacters = defaultFilteredCharacters());
 };
 
 }  // namespace page_number
