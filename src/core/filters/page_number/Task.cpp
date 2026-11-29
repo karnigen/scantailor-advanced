@@ -202,12 +202,15 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         std::vector<OcrCandidate> candidates;
         const QImage numberImage = ocrImage.copy(cropRect);
         const auto checkCancelled = [&status] { status.throwIfCancelled(); };
-        const bool recognizedSuccessfully
-            = m_settings->ocrBackend() == OcrBackend::Ollama
-                  ? OcrEngine::recognizeOllama(numberImage, m_settings->ollamaModel(), &candidates, &errorMessage,
-                                               checkCancelled, filteredCharacters)
-                  : OcrEngine::recognize(numberImage, language, &candidates, &errorMessage, checkCancelled,
-                                         filteredCharacters);
+        bool recognizedSuccessfully;
+        {
+          Settings::OcrActivity activity(*m_settings);
+          recognizedSuccessfully = m_settings->ocrBackend() == OcrBackend::Ollama
+                                       ? OcrEngine::recognizeOllama(numberImage, m_settings->ollamaModel(), &candidates,
+                                                                    &errorMessage, checkCancelled, filteredCharacters)
+                                       : OcrEngine::recognize(numberImage, language, &candidates, &errorMessage,
+                                                              checkCancelled, filteredCharacters);
+        }
         if (recognizedSuccessfully) {
           for (const OcrCandidate& candidate : candidates) {
             if (!recognized.isEmpty() && candidate.confidence <= bestConfidence) {

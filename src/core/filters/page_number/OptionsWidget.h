@@ -37,7 +37,6 @@ class OptionsWidget : public FilterOptionsWidget {
 
   void preUpdateUI(const PageId& pageId);
   void postUpdateUI();
-  void setProcessingActive(bool active);
   void setManualRecognitionActive(bool active);
   void setCurrentImageTransform(const QSize& originalImageSize,
                                 const QTransform& imageToFiltered,
@@ -57,6 +56,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void pageNumberRecognitionCanceled();
 
  private:
+  void updateOcrIndicator();
   void updateRegionControls();
   void updateOcrControls();
   void saveCurrentRegion();

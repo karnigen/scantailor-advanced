@@ -37,6 +37,36 @@ Settings::Settings()
       m_configurationRevision(1),
       m_thumbnailRevision(1) {}
 
+Settings::OcrActivity::OcrActivity(Settings& settings) : m_settings(settings) {
+  m_settings.startOcr();
+}
+
+Settings::OcrActivity::~OcrActivity() {
+  m_settings.finishOcr();
+}
+
+bool Settings::ocrActive() const {
+  QMutexLocker locker(&m_mutex);
+  return m_activeOcr != 0;
+}
+
+void Settings::startOcr() {
+  {
+    QMutexLocker locker(&m_mutex);
+    ++m_activeOcr;
+  }
+  emit ocrActivityChanged();
+}
+
+void Settings::finishOcr() {
+  {
+    QMutexLocker locker(&m_mutex);
+    Q_ASSERT(m_activeOcr > 0);
+    --m_activeOcr;
+  }
+  emit ocrActivityChanged();
+}
+
 void Settings::clear() {
   QMutexLocker locker(&m_mutex);
   m_language = QStringLiteral("eng");

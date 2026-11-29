@@ -2125,6 +2125,31 @@ void TestMainWindowAsync::saveRegionSignalDoesNotDuplicateAfterOptionsWidgetRein
   QCOMPARE(warningCount, 1);
 }
 
+void TestMainWindowAsync::pageNumberOcrIndicatorIgnoresPageProcessing() {
+  MainWindow window;
+  auto settings = std::make_shared<page_number::Settings>();
+  auto pages = std::make_shared<ProjectPages>();
+  auto* optionsWidget = new page_number::OptionsWidget(settings, pages, PageSelectionAccessor(nullptr));
+  window.setOptionsWidget(optionsWidget, MainWindow::KEEP_OWNERSHIP);
+  auto* indicator = optionsWidget->findChild<QLabel*>(QStringLiteral("pageNumberProcessingIndicator"));
+  QVERIFY(indicator);
+  const QString idle = indicator->toolTip();
+
+  QSemaphore started;
+  QSemaphore release;
+  const auto task = std::make_shared<BlockingTask>(started, release, [] {});
+  window.m_workerThreadPool->submitTask(task);
+  const bool inactiveWhileBusy = indicator->toolTip() == idle;
+  window.removeFilterOptionsWidget();
+  window.setOptionsWidget(optionsWidget, MainWindow::KEEP_OWNERSHIP);
+  const bool inactiveAfterReinstall = indicator->toolTip() == idle;
+  task->cancel();
+  release.release();
+  QTRY_VERIFY(window.m_workerThreadPool->isIdle());
+  QVERIFY(inactiveWhileBusy);
+  QVERIFY(inactiveAfterReinstall);
+}
+
 void TestMainWindowAsync::stageSwitchBenchmark() {
   const QString projectPath = qEnvironmentVariable("SCANTAILOR_BATCH_BENCH_PROJECT");
   if (projectPath.isEmpty()) {

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QMutex>
+#include <QObject>
 #include <QPolygonF>
 #include <QRectF>
 #include <QString>
@@ -46,10 +47,24 @@ struct ThumbnailNumber {
   bool manuallySet = false;
 };
 
-class Settings {
+class Settings : public QObject {
+  Q_OBJECT
+
  public:
+  class OcrActivity {
+   public:
+    explicit OcrActivity(Settings& settings);
+    ~OcrActivity();
+    OcrActivity(const OcrActivity&) = delete;
+    OcrActivity& operator=(const OcrActivity&) = delete;
+
+   private:
+    Settings& m_settings;
+  };
+
   Settings();
 
+  bool ocrActive() const;
   void clear();
   void performRelinking(const AbstractRelinker& relinker);
   void removePagesMissingFrom(const PageSequence& pages);
@@ -116,8 +131,14 @@ class Settings {
   static bool isValidRegion(const QPolygonF& region);
   static bool isValidNumber(const QString& number);
 
+ signals:
+  void ocrActivityChanged();
+
  private:
+  void startOcr();
+  void finishOcr();
   mutable QMutex m_mutex;
+  std::size_t m_activeOcr = 0;
   QString m_language;
   OcrBackend m_ocrBackend;
   QString m_ollamaModel;

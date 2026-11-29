@@ -89,10 +89,12 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   engineSelectorLayout->addWidget(m_ocrBackendCombo, 1);
   m_processingIndicator->setObjectName(QStringLiteral("pageNumberProcessingIndicator"));
   m_processingIndicator->setFixedSize(12, 12);
-  m_processingIndicator->setAccessibleName(tr("Page processing status"));
+  m_processingIndicator->setAccessibleName(tr("OCR status"));
   engineSelectorLayout->addWidget(m_processingIndicator, 0, Qt::AlignVCenter);
   recognitionForm->addRow(tr("OCR engine"), engineSelectorLayout);
-  setProcessingActive(false);
+  connect(m_settings.get(), &Settings::ocrActivityChanged, this, &OptionsWidget::updateOcrIndicator,
+          Qt::QueuedConnection);
+  updateOcrIndicator();
 
   QStringList languages = OcrEngine::availableLanguages(&m_languageDiscoveryError);
   if (!languages.contains(QStringLiteral("eng"))) {
@@ -367,12 +369,12 @@ void OptionsWidget::postUpdateUI() {
   updateSummary();
 }
 
-void OptionsWidget::setProcessingActive(const bool active) {
+void OptionsWidget::updateOcrIndicator() {
+  const bool active = m_settings->ocrActive();
   m_processingIndicator->setStyleSheet(
       active ? QStringLiteral("QLabel { background-color: #ff9f1c; border: 1px solid #e67e00; border-radius: 6px; }")
              : QStringLiteral("QLabel { background-color: #b0b0b0; border: 1px solid #777777; border-radius: 6px; }"));
-  m_processingIndicator->setToolTip(active ? tr("Page computation or OCR is running.")
-                                           : tr("No page computation or OCR is running."));
+  m_processingIndicator->setToolTip(active ? tr("OCR is running.") : tr("OCR is not running."));
   m_processingIndicator->setAccessibleDescription(m_processingIndicator->toolTip());
 }
 

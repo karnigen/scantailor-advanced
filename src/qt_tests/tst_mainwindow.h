@@ -49,5 +49,6 @@ class TestMainWindowAsync : public QObject {
   void processingIndicatorPreservesUnderlyingContent();
   void batchProcessingBenchmark();
   void saveRegionSignalDoesNotDuplicateAfterOptionsWidgetReinstall();
+  void pageNumberOcrIndicatorIgnoresPageProcessing();
   void stageSwitchBenchmark();
 };

@@ -10,7 +10,9 @@
 #include <SettingsDialog.h>
 #include <ThumbnailViewMode.h>
 #include <core/ApplicationSettings.h>
+#include <core/FilterData.h>
 #include <core/ImageTransformation.h>
+#include <core/NullTaskStatus.h>
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
 #include <filters/page_number/Filter.h>
@@ -19,6 +21,7 @@
 #include <filters/page_number/OptionsWidget.h>
 #include <filters/page_number/RegionCoordinates.h>
 #include <filters/page_number/Settings.h>
+#include <filters/page_number/Task.h>
 #include <imageproc/Dpi.h>
 
 #include <QAction>
@@ -57,8 +60,11 @@
 #include <QWidget>
 #include <QtTest/QtTest>
 
+#include <atomic>
 #include <filesystem>
+#include <future>
 #include <memory>
+#include <stdexcept>
 
 #include "FileNameDisambiguator.h"
 #include "ImageInfo.h"
@@ -445,10 +451,17 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   }
   const QString idleTooltip = processingIndicator->toolTip();
   QVERIFY(!idleTooltip.isEmpty());
-  widget.setProcessingActive(true);
-  QVERIFY(processingIndicator->toolTip() != idleTooltip);
-  widget.setProcessingActive(false);
-  QCOMPARE(processingIndicator->toolTip(), idleTooltip);
+  {
+    page_number::Settings::OcrActivity activity(*settings);
+    QTRY_VERIFY(processingIndicator->toolTip() != idleTooltip);
+    {
+      page_number::Settings::OcrActivity secondActivity(*settings);
+      QApplication::processEvents();
+    }
+    QApplication::processEvents();
+    QVERIFY(processingIndicator->toolTip() != idleTooltip);
+  }
+  QTRY_COMPARE(processingIndicator->toolTip(), idleTooltip);
   QVERIFY(recognizeButton->parentWidget() == recognitionGroup);
   QCOMPARE(recognizeButton->text(), QStringLiteral("Recognize ..."));
   QVERIFY(cancelButton->isHidden());
@@ -495,6 +508,120 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   QVERIFY(recognizeButton->toolTip().isEmpty());
   QVERIFY(cancelButton->isHidden());
   QVERIFY(!settings->shouldRunOcr(pageId, settings->configurationRevision(), settings->regionRevision(pageId), false));
+}
+
+void TestUxQt::testPageNumberOcrIndicatorTracksActualRecognition() {
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  std::vector<QPointer<QTcpSocket>> sockets;
+  connect(&server, &QTcpServer::newConnection, &server, [&] {
+    QTcpSocket* socket = server.nextPendingConnection();
+    sockets.push_back(socket);
+    connect(socket, &QTcpSocket::readyRead, socket, [socket] { socket->readAll(); });
+  });
+
+  ApplicationSettings& appSettings = ApplicationSettings::getInstance();
+  struct RestoreOllamaSettings {
+    ApplicationSettings& settings;
+    QString host;
+    int port;
+    int timeout;
+    ~RestoreOllamaSettings() {
+      settings.setOllamaHost(host);
+      settings.setOllamaPort(port);
+      settings.setPageNumberOcrTimeoutSeconds(timeout);
+    }
+  } restore{appSettings, appSettings.getOllamaHost(), appSettings.getOllamaPort(),
+            appSettings.getPageNumberOcrTimeoutSeconds()};
+  QVERIFY(appSettings.setOllamaHost(QStringLiteral("127.0.0.1")));
+  QVERIFY(appSettings.setOllamaPort(server.serverPort()));
+  QVERIFY(appSettings.setPageNumberOcrTimeoutSeconds(10));
+
+  const ImageMetadata metadata(QSize(200, 200), Dpi(300, 300));
+  const std::vector<ImageInfo> images{
+      ImageInfo(ImageId(std::filesystem::path("ocr-led-first.tif")), metadata, 1, false, false),
+      ImageInfo(ImageId(std::filesystem::path("ocr-led-second.tif")), metadata, 1, false, false)};
+  const auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  const PageSequence sequence = pages->toPageSequence(PAGE_VIEW);
+  const PageId first = sequence.pageAt(0).id();
+  const PageId second = sequence.pageAt(1).id();
+  const auto filter = std::make_shared<page_number::Filter>(pages, PageSelectionAccessor(nullptr));
+  auto* widget = filter->optionsWidget();
+  auto* indicator = widget->findChild<QLabel*>(QStringLiteral("pageNumberProcessingIndicator"));
+  QVERIFY(indicator);
+  widget->preUpdateUI(first);
+  const QString idle = indicator->toolTip();
+  QImage image(200, 200, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  image.setDotsPerMeterX(11811);
+  image.setDotsPerMeterY(11811);
+  const FilterData data(image);
+  NullTaskStatus status;
+  filter->createTask(first, nullptr, false)->process(status, data, QPolygonF());
+  QApplication::processEvents();
+  QCOMPARE(indicator->toolTip(), idle);
+
+  const auto start = [&data](const std::shared_ptr<page_number::Task>& task) {
+    return std::async(std::launch::async, [task, &data] {
+      NullTaskStatus taskStatus;
+      return task->process(taskStatus, data, QPolygonF());
+    });
+  };
+  auto manual = start(filter->createTask(first, nullptr, false, {}, true));
+  QTRY_COMPARE_WITH_TIMEOUT(sockets.size(), std::size_t(1), 5000);
+  QTRY_COMPARE(indicator->toolTip(), QStringLiteral("OCR is running."));
+  widget->preUpdateUI(second);
+  QCOMPARE(indicator->toolTip(), QStringLiteral("OCR is running."));
+  auto batch = start(filter->createTask(second, nullptr, true));
+  QTRY_COMPARE_WITH_TIMEOUT(sockets.size(), std::size_t(2), 5000);
+
+  const auto respond = [](QTcpSocket* socket) {
+    const QByteArray body(R"({"response":"12"})");
+    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                  + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+    socket->disconnectFromHost();
+  };
+  respond(sockets[0]);
+  QTRY_VERIFY_WITH_TIMEOUT(manual.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready, 5000);
+  QVERIFY(manual.get());
+  QApplication::processEvents();
+  QCOMPARE(indicator->toolTip(), QStringLiteral("OCR is running."));
+  respond(sockets[1]);
+  QTRY_VERIFY_WITH_TIMEOUT(batch.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready, 5000);
+  QVERIFY(batch.get());
+  QTRY_COMPARE(indicator->toolTip(), idle);
+
+  filter->settings()->invalidateRecognition(second);
+  filter->settings()->setAutomaticRecognitionEnabled(true);
+  auto automatic = start(filter->createTask(second, nullptr, false));
+  QTRY_COMPARE_WITH_TIMEOUT(sockets.size(), std::size_t(3), 5000);
+  QTRY_COMPARE(indicator->toolTip(), QStringLiteral("OCR is running."));
+  respond(sockets[2]);
+  QTRY_VERIFY_WITH_TIMEOUT(automatic.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready, 5000);
+  QVERIFY(automatic.get());
+  QTRY_COMPARE(indicator->toolTip(), idle);
+
+  class CancellableStatus final : public TaskStatus {
+   public:
+    void cancel() override { m_cancelled = true; }
+    bool isCancelled() const override { return m_cancelled; }
+    void throwIfCancelled() const override {
+      if (isCancelled()) {
+        throw std::runtime_error("OCR cancelled");
+      }
+    }
+
+   private:
+    std::atomic_bool m_cancelled{false};
+  } cancelStatus;
+  const auto cancelTask = filter->createTask(first, nullptr, false, {}, true);
+  auto cancelled = std::async(std::launch::async, [&] { return cancelTask->process(cancelStatus, data, QPolygonF()); });
+  QTRY_COMPARE_WITH_TIMEOUT(sockets.size(), std::size_t(4), 5000);
+  QTRY_COMPARE(indicator->toolTip(), QStringLiteral("OCR is running."));
+  cancelStatus.cancel();
+  QTRY_VERIFY_WITH_TIMEOUT(cancelled.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready, 5000);
+  QVERIFY_EXCEPTION_THROWN(cancelled.get(), std::runtime_error);
+  QTRY_COMPARE(indicator->toolTip(), idle);
 }
 
 void TestUxQt::testPageNumberCandidateEmphasizesNumberWithoutUnavailableText() {
