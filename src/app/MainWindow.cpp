@@ -377,6 +377,7 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
   addAction(actionSwitchFilter4);
   addAction(actionSwitchFilter5);
   addAction(actionSwitchFilter6);
+  addAction(actionSwitchFilter7);
   // Should be enough to save a project.
   OutOfMemoryHandler::instance().allocateEmergencyMemory(3 * 1024 * 1024);
 
@@ -433,6 +434,7 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
   connect(actionSwitchFilter4, SIGNAL(triggered(bool)), SLOT(switchFilter4()));
   connect(actionSwitchFilter5, SIGNAL(triggered(bool)), SLOT(switchFilter5()));
   connect(actionSwitchFilter6, SIGNAL(triggered(bool)), SLOT(switchFilter6()));
+  connect(actionSwitchFilter7, SIGNAL(triggered(bool)), SLOT(switchFilter7()));
 
   connect(filterList->selectionModel(), SIGNAL(selectionChanged(const QItemSelection&, const QItemSelection&)), this,
           SLOT(filterSelectionChanged(const QItemSelection&)));
@@ -1582,6 +1584,10 @@ void MainWindow::switchFilter5() {
 
 void MainWindow::switchFilter6() {
   filterList->selectRow(5);
+}
+
+void MainWindow::switchFilter7() {
+  filterList->selectRow(6);
 }
 
 void MainWindow::pageOrderingChanged(int idx) {

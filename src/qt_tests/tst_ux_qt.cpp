@@ -252,8 +252,7 @@ void TestUxQt::testPageNumberManualOverrideCanBeCleared() {
   auto pages = std::make_shared<ProjectPages>();
   const PageSelectionAccessor pageSelectionAccessor(nullptr);
   const PageId pageId;
-  settings->setOcrResult(pageId, QStringLiteral("8"), 90.0, QRectF(), QString(),
-                         settings->configurationRevision());
+  settings->setOcrResult(pageId, QStringLiteral("8"), 90.0, QRectF(), QString(), settings->configurationRevision());
   QVERIFY(settings->setManualNumber(pageId, QStringLiteral("7")));
 
   page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);

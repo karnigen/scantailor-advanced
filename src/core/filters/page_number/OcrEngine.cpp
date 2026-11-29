@@ -291,7 +291,7 @@ bool OcrEngine::recognizeOllama(const QImage& image,
   requestObject.insert(QStringLiteral("format"), QStringLiteral("json"));
   requestObject.insert(QStringLiteral("think"), false);
   requestObject.insert(QStringLiteral("options"),
-                       QJsonObject{{QStringLiteral("temperature"), 0.0}, {QStringLiteral("num_predict"), 4096}});
+                       QJsonObject{{QStringLiteral("temperature"), 0.0}, {QStringLiteral("num_predict"), -1}});
 
   const ApplicationSettings& settings = ApplicationSettings::getInstance();
   QUrl endpoint;
@@ -323,7 +323,7 @@ bool OcrEngine::recognizeOllama(const QImage& image,
         return;
       }
     }
-    if (timer.elapsed() >= 10000) {
+    if (timer.elapsed() >= 30000) {
       timedOut = true;
       reply->abort();
       eventLoop.quit();
@@ -341,7 +341,7 @@ bool OcrEngine::recognizeOllama(const QImage& image,
   }
   if (timedOut) {
     reply->deleteLater();
-    *errorMessage = QStringLiteral("Ollama OCR timed out after 10 seconds.");
+    *errorMessage = QStringLiteral("Ollama OCR timed out after 30 seconds.");
     return false;
   }
 

@@ -1077,12 +1077,14 @@ void TestMainWindowAsync::keyboardShortcutsShowConciseStageNames() {
 
 void TestMainWindowAsync::filterShortcutsUseCtrlNumberRow() {
   MainWindow window;
-  for (int i = 1; i <= 6; ++i) {
+  for (int i = 1; i <= 7; ++i) {
     const QString actionName = QStringLiteral("actionSwitchFilter%1").arg(i);
     QAction* action = window.findChild<QAction*>(actionName);
     QVERIFY(action);
     QCOMPARE(action->shortcut(), QKeySequence(QStringLiteral("Ctrl+%1").arg(i)));
   }
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter6"))->toolTip().contains("page number"));
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter7"))->toolTip().contains("output"));
 }
 
 void TestMainWindowAsync::saveProjectPromptUsesActionButtons() {

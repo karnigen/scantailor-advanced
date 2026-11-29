@@ -153,6 +153,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void switchFilter6();
 
+  void switchFilter7();
+
   void pageOrderingChanged(int idx);
 
   void reloadRequested();
