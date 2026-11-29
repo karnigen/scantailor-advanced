@@ -83,7 +83,7 @@ Task::Task(std::shared_ptr<Filter> filter,
            std::shared_ptr<Settings> settings,
            const PageId& pageId,
            const bool batch,
-           QRectF region,
+           QPolygonF region,
            QString regionImageOutputPath,
            const bool forceRecognition)
     : m_filter(std::move(filter)),
@@ -106,7 +106,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   }
   QString pendingRegionError;
   if (const std::optional<QRectF> pendingRegion = m_settings->pendingFilteredRegionForPage(m_pageId)) {
-    const std::optional<QRectF> originalRegion = filteredToOriginalRegion(
+    const std::optional<QPolygonF> originalRegion = filteredToOriginalRegion(
         *pendingRegion, data.origImage().size(), data.xform().transform(), data.xform().resultingRect());
     if (!originalRegion) {
       pendingRegionError = QStringLiteral("The copied page number region could not be mapped to this page.");
@@ -136,10 +136,11 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       failExport(QStringLiteral("Could not transform the page image."));
     }
     const QSize sourceSize = data.origImage().size();
-    const QRectF sourceRegion(m_region.x() * sourceSize.width(), m_region.y() * sourceSize.height(),
-                              m_region.width() * sourceSize.width(), m_region.height() * sourceSize.height());
-    const QRectF transformedRegion
-        = data.xform().transform().mapRect(sourceRegion).translated(-data.xform().resultingRect().topLeft());
+    const QRectF transformedRegion = data.xform()
+                                         .transform()
+                                         .map(originalRegionPixels(m_region, sourceSize))
+                                         .boundingRect()
+                                         .translated(-data.xform().resultingRect().topLeft());
     const QRect cropRect = regionInPixels(transformedRegion, transformedImage.size());
     if (cropRect.isEmpty()) {
       failExport(QStringLiteral("The page number region is outside the visible page area."));
@@ -180,10 +181,11 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       errorMessage = QStringLiteral("No search region is configured.");
     } else if (errorMessage.isEmpty()) {
       const QSize sourceSize = data.origImage().size();
-      const QRectF sourceRegion(m_region.x() * sourceSize.width(), m_region.y() * sourceSize.height(),
-                                m_region.width() * sourceSize.width(), m_region.height() * sourceSize.height());
-      const QRectF transformedRegion
-          = data.xform().transform().mapRect(sourceRegion).translated(-data.xform().resultingRect().topLeft());
+      const QRectF transformedRegion = data.xform()
+                                           .transform()
+                                           .map(originalRegionPixels(m_region, sourceSize))
+                                           .boundingRect()
+                                           .translated(-data.xform().resultingRect().topLeft());
       const QRect cropRect = regionInPixels(transformedRegion, ocrImage.size());
       if (cropRect.isEmpty()) {
         errorMessage = QStringLiteral("The page number region is outside the visible page area.");

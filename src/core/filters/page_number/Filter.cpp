@@ -3,6 +3,7 @@
 
 #include "Filter.h"
 
+#include <QDebug>
 #include <QDomDocument>
 #include <QDomElement>
 
@@ -80,6 +81,36 @@ void appendRegion(QDomDocument& doc, QDomElement& parent, const QRectF& region) 
   regionEl.setAttribute("width", QString::number(region.width(), 'g', 12));
   regionEl.setAttribute("height", QString::number(region.height(), 'g', 12));
   parent.appendChild(regionEl);
+}
+
+void appendRegion(QDomDocument& doc, QDomElement& parent, const QPolygonF& region) {
+  appendRegion(doc, parent, region.boundingRect());
+  QDomElement regionEl = parent.lastChildElement(QStringLiteral("region"));
+  for (const QPointF& point : region) {
+    QDomElement pointEl = doc.createElement(QStringLiteral("point"));
+    pointEl.setAttribute(QStringLiteral("x"), QString::number(point.x(), 'g', 16));
+    pointEl.setAttribute(QStringLiteral("y"), QString::number(point.y(), 'g', 16));
+    regionEl.appendChild(pointEl);
+  }
+}
+
+std::optional<QPolygonF> readRegionPolygon(const QDomElement& parent, bool* hasPoints) {
+  const QDomElement regionEl = parent.firstChildElement(QStringLiteral("region"));
+  *hasPoints = !regionEl.firstChildElement(QStringLiteral("point")).isNull();
+  if (!*hasPoints) {
+    return std::nullopt;
+  }
+  QPolygonF points;
+  for (QDomElement pointEl = regionEl.firstChildElement(QStringLiteral("point")); !pointEl.isNull();
+       pointEl = pointEl.nextSiblingElement(QStringLiteral("point"))) {
+    double x = 0.0;
+    double y = 0.0;
+    if (!readDouble(pointEl, QStringLiteral("x"), &x) || !readDouble(pointEl, QStringLiteral("y"), &y)) {
+      return std::nullopt;
+    }
+    points.push_back(QPointF(x, y));
+  }
+  return Settings::isValidRegion(points) ? std::optional<QPolygonF>(points) : std::nullopt;
 }
 
 }  // namespace
@@ -249,14 +280,18 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
     const QString manual = pageEl.attribute("manual");
     const std::optional<QRectF> region = readRegion(pageEl);
     const bool pendingFilteredRegion = region && pageEl.attribute("region-space") == QLatin1String("filtered");
-    if (region) {
-      if (pendingFilteredRegion) {
-        m_settings->setPendingFilteredRegionForPage(pageId, *region);
-      } else {
-        m_settings->setRegionForPage(pageId, *region);
-      }
+    bool hasRegionPoints = false;
+    const std::optional<QPolygonF> regionPoints = readRegionPolygon(pageEl, &hasRegionPoints);
+    if (pendingFilteredRegion) {
+      m_settings->setPendingFilteredRegionForPage(pageId, *region);
+    } else if (regionPoints) {
+      m_settings->setRegionForPage(pageId, *regionPoints);
+    } else if (hasRegionPoints) {
+      qWarning() << "Invalid page number region points for page" << numericId;
+    } else if (region) {
+      m_settings->setRegionForPage(pageId, *region);
     }
-    if (hasStoredOcrEngine && !pendingFilteredRegion && !hasMultipleLegacyRegions
+    if (hasStoredOcrEngine && !pendingFilteredRegion && (!hasRegionPoints || regionPoints) && !hasMultipleLegacyRegions
         && pageEl.attribute("processed") == QLatin1String("1") && (recognized.isEmpty() || isAsciiNumber(recognized))) {
       double confidence = -1.0;
       readDouble(pageEl, "confidence", &confidence);
@@ -297,7 +332,8 @@ std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
                                          QString regionImageOutputPath,
                                          const bool forceRecognition) {
   return std::make_shared<Task>(std::static_pointer_cast<Filter>(shared_from_this()), std::move(nextTask), m_settings,
-                                pageId, batch, m_settings->regionForPage(pageId, m_pages->toPageSequence(PAGE_VIEW)),
+                                pageId, batch,
+                                m_settings->regionPolygonForPage(pageId, m_pages->toPageSequence(PAGE_VIEW)),
                                 std::move(regionImageOutputPath), forceRecognition);
 }
 

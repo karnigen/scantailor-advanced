@@ -31,7 +31,6 @@ ImageView::ImageView(const QImage& image,
                     ImagePresentation(xform.transform(), xform.resultingPreCropArea(), xform.resultingRect())),
       m_optionsWidget(optionsWidget),
       m_virtualImageRect(xform.resultingRect()),
-      m_originalImageSize(image.size()),
       m_region(optionsWidget.region()),
       m_resultBounds(resultBounds),
       m_resultNumber(resultNumber),
@@ -135,21 +134,20 @@ void ImageView::contextMenuEvent(QContextMenuEvent* event) {
   menu->popup(globalPosition);
 }
 
-QPointF ImageView::normalizedOriginalPoint(const QPointF& widgetPoint) const {
+QPointF ImageView::normalizedViewPoint(const QPointF& widgetPoint) const {
   const QPointF virtualPoint = widgetToVirtual().map(widgetPoint);
-  const QPointF originalPoint = virtualToImage().map(virtualPoint);
-  return QPointF(m_originalImageSize.width() > 0 ? originalPoint.x() / m_originalImageSize.width() : 0.0,
-                 m_originalImageSize.height() > 0 ? originalPoint.y() / m_originalImageSize.height() : 0.0);
+  return QPointF((virtualPoint.x() - m_virtualImageRect.x()) / m_virtualImageRect.width(),
+                 (virtualPoint.y() - m_virtualImageRect.y()) / m_virtualImageRect.height());
 }
 
 QRectF ImageView::regionInVirtualCoordinates() const {
-  return imageToVirtual().mapRect(
-      QRectF(m_region.x() * m_originalImageSize.width(), m_region.y() * m_originalImageSize.height(),
-             m_region.width() * m_originalImageSize.width(), m_region.height() * m_originalImageSize.height()));
+  return QRectF(m_virtualImageRect.x() + m_region.x() * m_virtualImageRect.width(),
+                m_virtualImageRect.y() + m_region.y() * m_virtualImageRect.height(),
+                m_region.width() * m_virtualImageRect.width(), m_region.height() * m_virtualImageRect.height());
 }
 
 void ImageView::updateDraggedRegion(const QPointF& widgetPoint) {
-  const QPointF currentPoint = normalizedOriginalPoint(widgetPoint);
+  const QPointF currentPoint = normalizedViewPoint(widgetPoint);
   const QPointF delta = currentPoint - m_dragStartPoint;
   QRectF region = m_dragStartRegion;
   constexpr double minimumExtent = 0.001;
@@ -246,7 +244,7 @@ void ImageView::mousePressEvent(QMouseEvent* event) {
     }
     if (widgetRegion.contains(widgetPoint) || m_dragEdges != 0) {
       m_regionDragging = true;
-      m_dragStartPoint = normalizedOriginalPoint(widgetPoint);
+      m_dragStartPoint = normalizedViewPoint(widgetPoint);
       m_dragStartRegion = m_region;
       setFocus(Qt::MouseFocusReason);
       event->accept();

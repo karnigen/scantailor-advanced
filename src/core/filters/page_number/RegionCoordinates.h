@@ -5,14 +5,24 @@
 
 #include <QImage>
 #include <QPainter>
+#include <QPolygonF>
 #include <QRectF>
 #include <QSize>
 #include <QTransform>
 #include <QtMath>
 
+#include <cmath>
 #include <optional>
 
 namespace page_number {
+
+inline QPolygonF regionPolygon(const QRectF& rect) {
+  return QPolygonF{rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft()};
+}
+
+inline QPolygonF originalRegionPixels(const QPolygonF& region, const QSize& imageSize) {
+  return QTransform::fromScale(imageSize.width(), imageSize.height()).map(region);
+}
 
 inline QImage transformPageForNumberRegion(const QImage& image,
                                            const QTransform& imageToFiltered,
@@ -39,15 +49,19 @@ inline QImage transformPageForNumberRegion(const QImage& image,
 }
 
 inline QRect regionInPixels(const QRectF& region, const QSize& imageSize) {
-  const int left = qFloor(region.x());
-  const int top = qFloor(region.y());
-  const int right = qCeil(region.right());
-  const int bottom = qCeil(region.bottom());
+  const auto snapToPixel = [](const double value) {
+    const double nearestPixel = std::round(value);
+    return std::abs(value - nearestPixel) < 1e-7 ? nearestPixel : value;
+  };
+  const int left = qFloor(snapToPixel(region.x()));
+  const int top = qFloor(snapToPixel(region.y()));
+  const int right = qCeil(snapToPixel(region.right()));
+  const int bottom = qCeil(snapToPixel(region.bottom()));
   return QRect(QPoint(left, top), QPoint(right - 1, bottom - 1))
       .intersected(QRect(0, 0, imageSize.width(), imageSize.height()));
 }
 
-inline std::optional<QRectF> originalToFilteredRegion(const QRectF& originalRegion,
+inline std::optional<QRectF> originalToFilteredRegion(const QPolygonF& originalRegion,
                                                       const QSize& originalImageSize,
                                                       const QTransform& imageToFiltered,
                                                       const QRectF& filteredBounds) {
@@ -55,10 +69,9 @@ inline std::optional<QRectF> originalToFilteredRegion(const QRectF& originalRegi
     return std::nullopt;
   }
 
-  const QRectF originalPixels(
-      originalRegion.x() * originalImageSize.width(), originalRegion.y() * originalImageSize.height(),
-      originalRegion.width() * originalImageSize.width(), originalRegion.height() * originalImageSize.height());
-  const QRectF filteredPixels = imageToFiltered.mapRect(originalPixels).intersected(filteredBounds);
+  const QRectF filteredPixels = imageToFiltered.map(originalRegionPixels(originalRegion, originalImageSize))
+                                    .boundingRect()
+                                    .intersected(filteredBounds);
   if (filteredPixels.isEmpty()) {
     return std::nullopt;
   }
@@ -68,10 +81,17 @@ inline std::optional<QRectF> originalToFilteredRegion(const QRectF& originalRegi
                 filteredPixels.width() / filteredBounds.width(), filteredPixels.height() / filteredBounds.height());
 }
 
-inline std::optional<QRectF> filteredToOriginalRegion(const QRectF& filteredRegion,
+inline std::optional<QRectF> originalToFilteredRegion(const QRectF& originalRegion,
                                                       const QSize& originalImageSize,
                                                       const QTransform& imageToFiltered,
                                                       const QRectF& filteredBounds) {
+  return originalToFilteredRegion(regionPolygon(originalRegion), originalImageSize, imageToFiltered, filteredBounds);
+}
+
+inline std::optional<QPolygonF> filteredToOriginalRegion(const QRectF& filteredRegion,
+                                                         const QSize& originalImageSize,
+                                                         const QTransform& imageToFiltered,
+                                                         const QRectF& filteredBounds) {
   if (originalImageSize.isEmpty() || filteredBounds.isEmpty() || filteredRegion.isEmpty()) {
     return std::nullopt;
   }
@@ -86,15 +106,8 @@ inline std::optional<QRectF> filteredToOriginalRegion(const QRectF& filteredRegi
                               filteredBounds.y() + filteredRegion.y() * filteredBounds.height(),
                               filteredRegion.width() * filteredBounds.width(),
                               filteredRegion.height() * filteredBounds.height());
-  const QRectF originalPixels
-      = filteredToImage.mapRect(filteredPixels).intersected(QRectF(QPointF(0.0, 0.0), originalImageSize));
-  if (originalPixels.isEmpty()) {
-    return std::nullopt;
-  }
-
-  return QRectF(originalPixels.x() / originalImageSize.width(), originalPixels.y() / originalImageSize.height(),
-                originalPixels.width() / originalImageSize.width(),
-                originalPixels.height() / originalImageSize.height());
+  const QPolygonF originalPixels = filteredToImage.map(regionPolygon(filteredPixels));
+  return QTransform::fromScale(1.0 / originalImageSize.width(), 1.0 / originalImageSize.height()).map(originalPixels);
 }
 
 }  // namespace page_number

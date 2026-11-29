@@ -111,11 +111,12 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 
   auto* regionGroup = new CollapsibleGroupBox(tr("Search region"), this);
   regionGroup->setObjectName(QStringLiteral("pageNumberSearchRegionGroup"));
-  regionGroup->setToolTip(tr("Search region on the original page, in percentages."));
+  regionGroup->setToolTip(tr("Search region on the displayed page after margins, in percentages."));
   auto* regionLayout = new QVBoxLayout(regionGroup);
   auto* regionLabel = new QLabel(tr("Region (%):"), this);
   regionLabel->setToolTip(
-      tr("Drag inside the region to move it. Drag a corner or edge to resize. Focus the image and use arrow keys to "
+      tr("Coordinates are percentages of the displayed page after margins. Drag inside the region to move it. "
+         "Drag a corner or edge to resize. Focus the image and use arrow keys to "
          "move the region; Shift+arrow resizes it and Ctrl uses finer steps."));
   regionLayout->addWidget(regionLabel);
   auto* regionForm = new QFormLayout;
@@ -154,6 +155,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_saveRegionButton->setToolTip(tr("Save page-number region images without running OCR."));
   m_saveRegionButton->setEnabled(false);
   regionForm->addRow(m_saveRegionButton);
+  m_applyToButton->setObjectName(QStringLiteral("applyPageNumberRegion"));
   regionLayout->addWidget(m_applyToButton);
   layout->addWidget(regionGroup);
 
@@ -260,6 +262,9 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
   m_pageId = pageId;
   m_hasImageTransform = false;
   m_saveRegionButton->setEnabled(false);
+  for (QDoubleSpinBox* spin : {m_xSpin, m_ySpin, m_widthSpin, m_heightSpin}) {
+    spin->setEnabled(false);
+  }
   updateOcrControls();
   {
     const QSignalBlocker blocker(m_autoRecognitionCheckBox);
@@ -334,10 +339,19 @@ void OptionsWidget::setCurrentImageTransform(const QSize& originalImageSize,
   m_filteredBounds = filteredBounds;
   m_hasImageTransform = !originalImageSize.isEmpty() && !filteredBounds.isEmpty();
   m_saveRegionButton->setEnabled(m_hasImageTransform);
+  for (QDoubleSpinBox* spin : {m_xSpin, m_ySpin, m_widthSpin, m_heightSpin}) {
+    spin->setEnabled(m_hasImageTransform);
+  }
+  updateRegionControls();
 }
 
 QRectF OptionsWidget::region() const {
-  return m_settings->regionForPage(m_pageId, m_pages->toPageSequence(PAGE_VIEW));
+  if (!m_hasImageTransform) {
+    return {};
+  }
+  const QPolygonF originalRegion = m_settings->regionPolygonForPage(m_pageId, m_pages->toPageSequence(PAGE_VIEW));
+  return originalToFilteredRegion(originalRegion, m_originalImageSize, m_imageToFiltered, m_filteredBounds)
+      .value_or(QRectF());
 }
 
 void OptionsWidget::setRegionFromView(const QRectF& region) {
@@ -374,8 +388,14 @@ void OptionsWidget::saveCurrentRegion() {
 }
 
 void OptionsWidget::saveRegion(const QRectF& region) {
-  if (m_pageId.isNull() || !Settings::isValidRegion(region) || this->region() == region
-      || !m_settings->setRegionForPage(m_pageId, region)) {
+  if (m_pageId.isNull() || !m_hasImageTransform || !Settings::isValidRegion(region) || this->region() == region) {
+    return;
+  }
+  const std::optional<QPolygonF> originalRegion
+      = filteredToOriginalRegion(region, m_originalImageSize, m_imageToFiltered, m_filteredBounds);
+  if (!originalRegion || !m_settings->setRegionForPage(m_pageId, *originalRegion)) {
+    QMessageBox::warning(this, tr("Page number region"), tr("The region could not be mapped to the original page."));
+    updateRegionControls();
     return;
   }
   updateRegionControls();
@@ -571,20 +591,20 @@ void OptionsWidget::applyToPages(const std::set<PageId>& pages, const bool apply
                            tr("The current page image is not ready. Try applying the region again."));
       return;
     }
-    filteredRegion = originalToFilteredRegion(region(), m_originalImageSize, m_imageToFiltered, m_filteredBounds);
-    if (!filteredRegion) {
+    const QRectF visibleRegion = region();
+    if (!Settings::isValidRegion(visibleRegion)) {
       QMessageBox::warning(this, tr("Apply page number region"),
                            tr("The current page number region is outside the visible page area."));
       return;
     }
+    filteredRegion = visibleRegion;
   }
 
   const bool confirmedNoNumber = m_confirmNoNumber->isChecked();
   bool currentPageAffected = false;
   for (const PageId& pageId : pages) {
-    if (applyRegion) {
+    if (applyRegion && pageId != m_pageId) {
       m_settings->setPendingFilteredRegionForPage(pageId, *filteredRegion);
-      currentPageAffected = currentPageAffected || pageId == m_pageId;
     }
     if (applyNoNumber) {
       m_settings->setConfirmedNoNumber(pageId, confirmedNoNumber);

@@ -33,7 +33,7 @@ class Task {
        std::shared_ptr<Settings> settings,
        const PageId& pageId,
        bool batch,
-       QRectF region,
+       QPolygonF region,
        QString regionImageOutputPath = {},
        bool forceRecognition = false);
   ~Task();
@@ -48,7 +48,7 @@ class Task {
   std::shared_ptr<Settings> m_settings;
   PageId m_pageId;
   bool m_batchProcessing;
-  QRectF m_region;
+  QPolygonF m_region;
   QString m_regionImageOutputPath;
   bool m_forceRecognition;
 };

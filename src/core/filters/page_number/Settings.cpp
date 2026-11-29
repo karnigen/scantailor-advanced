@@ -12,6 +12,7 @@
 
 #include "AbstractRelinker.h"
 #include "PageSequence.h"
+#include "RegionCoordinates.h"
 #include "RelinkablePath.h"
 #include "SequenceAnalyzer.h"
 
@@ -73,7 +74,7 @@ void Settings::performRelinking(const AbstractRelinker& relinker) {
     newPageId.imageId().setFilePath(relinker.substitutionPathFor(oldPath));
     newSectionRegions.emplace(std::move(newPageId), region);
   }
-  std::unordered_map<PageId, QRectF> newPageRegions;
+  std::unordered_map<PageId, QPolygonF> newPageRegions;
   newPageRegions.reserve(m_pageRegions.size());
   for (const auto& [oldPageId, region] : m_pageRegions) {
     const RelinkablePath oldPath(oldPageId.imageId().filePath(), RelinkablePath::File);
@@ -305,6 +306,10 @@ bool Settings::setDefaultRegion(const QRectF& region) {
 }
 
 QRectF Settings::regionForPage(const PageId& pageId, const PageSequence& pages) const {
+  return regionPolygonForPage(pageId, pages).boundingRect();
+}
+
+QPolygonF Settings::regionPolygonForPage(const PageId& pageId, const PageSequence& pages) const {
   QMutexLocker locker(&m_mutex);
   const auto pageRegion = m_pageRegions.find(pageId);
   if (pageRegion != m_pageRegions.end()) {
@@ -323,10 +328,14 @@ QRectF Settings::regionForPage(const PageId& pageId, const PageSequence& pages) 
   }
 
   const auto sectionIt = m_legacySectionRegions.find(activeSection);
-  return sectionIt == m_legacySectionRegions.end() ? m_defaultRegion : sectionIt->second;
+  return regionPolygon(sectionIt == m_legacySectionRegions.end() ? m_defaultRegion : sectionIt->second);
 }
 
 bool Settings::setRegionForPage(const PageId& pageId, const QRectF& region) {
+  return isValidRegion(region) && setRegionForPage(pageId, regionPolygon(region));
+}
+
+bool Settings::setRegionForPage(const PageId& pageId, const QPolygonF& region) {
   if (pageId.isNull() || !isValidRegion(region)) {
     return false;
   }
@@ -373,6 +382,13 @@ std::optional<QRectF> Settings::pendingFilteredRegionForPage(const PageId& pageI
 bool Settings::resolvePendingFilteredRegionForPage(const PageId& pageId,
                                                    const QRectF& filteredRegion,
                                                    const QRectF& originalRegion) {
+  return isValidRegion(originalRegion)
+         && resolvePendingFilteredRegionForPage(pageId, filteredRegion, regionPolygon(originalRegion));
+}
+
+bool Settings::resolvePendingFilteredRegionForPage(const PageId& pageId,
+                                                   const QRectF& filteredRegion,
+                                                   const QPolygonF& originalRegion) {
   if (pageId.isNull() || !isValidRegion(originalRegion)) {
     return false;
   }
@@ -413,7 +429,7 @@ std::unordered_map<PageId, QRectF> Settings::legacySectionRegionsSnapshot() cons
   return m_legacySectionRegions;
 }
 
-std::unordered_map<PageId, QRectF> Settings::pageRegionsSnapshot() const {
+std::unordered_map<PageId, QPolygonF> Settings::pageRegionsSnapshot() const {
   QMutexLocker locker(&m_mutex);
   return m_pageRegions;
 }
@@ -605,6 +621,22 @@ bool Settings::isValidRegion(const QRectF& region) {
   return std::isfinite(region.x()) && std::isfinite(region.y()) && std::isfinite(region.width())
          && std::isfinite(region.height()) && region.x() >= 0.0 && region.y() >= 0.0 && region.width() > 0.0
          && region.height() > 0.0 && region.right() <= 1.0 && region.bottom() <= 1.0;
+}
+
+bool Settings::isValidRegion(const QPolygonF& region) {
+  if (region.size() != 4) {
+    return false;
+  }
+  double twiceArea = 0.0;
+  for (int i = 0; i < region.size(); ++i) {
+    const QPointF& point = region[i];
+    const QPointF& next = region[(i + 1) % region.size()];
+    if (!std::isfinite(point.x()) || !std::isfinite(point.y())) {
+      return false;
+    }
+    twiceArea += point.x() * next.y() - next.x() * point.y();
+  }
+  return std::isfinite(twiceArea) && std::abs(twiceArea) > 1e-12;
 }
 
 }  // namespace page_number

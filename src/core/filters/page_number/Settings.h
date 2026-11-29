@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QMutex>
+#include <QPolygonF>
 #include <QRectF>
 #include <QString>
 
@@ -71,15 +72,20 @@ class Settings {
   QRectF defaultRegion() const;
   bool setDefaultRegion(const QRectF& region);
   QRectF regionForPage(const PageId& pageId, const PageSequence& pages) const;
+  QPolygonF regionPolygonForPage(const PageId& pageId, const PageSequence& pages) const;
   bool setRegionForPage(const PageId& pageId, const QRectF& region);
+  bool setRegionForPage(const PageId& pageId, const QPolygonF& region);
   bool setPendingFilteredRegionForPage(const PageId& pageId, const QRectF& region);
   std::optional<QRectF> pendingFilteredRegionForPage(const PageId& pageId) const;
   bool resolvePendingFilteredRegionForPage(const PageId& pageId,
                                            const QRectF& filteredRegion,
                                            const QRectF& originalRegion);
+  bool resolvePendingFilteredRegionForPage(const PageId& pageId,
+                                           const QRectF& filteredRegion,
+                                           const QPolygonF& originalRegion);
   bool setLegacySectionRegion(const PageId& sectionStartPageId, const QRectF& region);
   std::unordered_map<PageId, QRectF> legacySectionRegionsSnapshot() const;
-  std::unordered_map<PageId, QRectF> pageRegionsSnapshot() const;
+  std::unordered_map<PageId, QPolygonF> pageRegionsSnapshot() const;
   std::unordered_map<PageId, QRectF> pendingFilteredRegionsSnapshot() const;
 
   std::uint64_t configurationRevision() const;
@@ -103,6 +109,7 @@ class Settings {
   void invalidateRecognition(const PageId& pageId);
 
   static bool isValidRegion(const QRectF& region);
+  static bool isValidRegion(const QPolygonF& region);
 
  private:
   mutable QMutex m_mutex;
@@ -114,7 +121,7 @@ class Settings {
   bool m_automaticRecognitionEnabled = false;
   QRectF m_defaultRegion;
   std::unordered_map<PageId, QRectF> m_legacySectionRegions;
-  std::unordered_map<PageId, QRectF> m_pageRegions;
+  std::unordered_map<PageId, QPolygonF> m_pageRegions;
   std::unordered_map<PageId, QRectF> m_pendingFilteredRegions;
   std::unordered_map<PageId, std::uint64_t> m_regionRevisions;
   std::uint64_t m_configurationRevision;

@@ -216,13 +216,58 @@ TEST_CASE("PageNumberSettingsTestSuite / map copied regions through filtered pag
   QTransform targetTransform;
   targetTransform.translate(-10.0, -20.0);
   const QRectF targetBounds(0.0, 0.0, 90.0, 180.0);
-  const std::optional<QRectF> targetRegion
+  const std::optional<QPolygonF> targetRegion
       = page_number::filteredToOriginalRegion(*filteredRegion, QSize(100, 200), targetTransform, targetBounds);
   REQUIRE(targetRegion.has_value());
-  CHECK(targetRegion->x() == Catch::Approx(0.15625));
-  CHECK(targetRegion->y() == Catch::Approx(0.15625));
-  CHECK(targetRegion->width() == Catch::Approx(0.225));
-  CHECK(targetRegion->height() == Catch::Approx(0.1125));
+  CHECK(targetRegion->boundingRect().x() == Catch::Approx(0.15625));
+  CHECK(targetRegion->boundingRect().y() == Catch::Approx(0.15625));
+  CHECK(targetRegion->boundingRect().width() == Catch::Approx(0.225));
+  CHECK(targetRegion->boundingRect().height() == Catch::Approx(0.1125));
+}
+
+TEST_CASE("Copied page number regions retain their size across rotations") {
+  const QRectF desired(0.3, 0.1, 0.32, 0.035);
+  const QSize originalSize(2200, 3400);
+  const QRectF bounds(0, 0, 2300, 3500);
+  const auto cropFor = [&bounds](const QRectF& rect) {
+    return page_number::regionInPixels(QRectF(rect.x() * bounds.width(), rect.y() * bounds.height(),
+                                              rect.width() * bounds.width(), rect.height() * bounds.height()),
+                                       bounds.size().toSize());
+  };
+  const QRect expectedCrop = cropFor(desired);
+  CHECK(page_number::regionInPixels(QRectF(9.9999, 20.0, 10.0002, 5.0), QSize(100, 100)) == QRect(9, 20, 12, 5));
+  for (const double angle : {-2.1875, -0.1875, 0.0, 1.4375}) {
+    QTransform transform;
+    transform.translate(50, 30);
+    transform.rotate(angle);
+    const auto original = page_number::filteredToOriginalRegion(desired, originalSize, transform, bounds);
+    REQUIRE(original);
+    CHECK(page_number::Settings::isValidRegion(*original));
+    const auto restored = page_number::originalToFilteredRegion(*original, originalSize, transform, bounds);
+    REQUIRE(restored);
+    CHECK(restored->x() == Catch::Approx(desired.x()).margin(1e-12));
+    CHECK(restored->y() == Catch::Approx(desired.y()).margin(1e-12));
+    CHECK(restored->width() == Catch::Approx(desired.width()).margin(1e-12));
+    CHECK(restored->height() == Catch::Approx(desired.height()).margin(1e-12));
+    CHECK(cropFor(*restored) == expectedCrop);
+    const auto repeated = page_number::filteredToOriginalRegion(*restored, originalSize, transform, bounds);
+    REQUIRE(repeated);
+    const auto roundTrip = page_number::originalToFilteredRegion(*repeated, originalSize, transform, bounds);
+    REQUIRE(roundTrip);
+    CHECK(roundTrip->height() == Catch::Approx(desired.height()).margin(1e-12));
+  }
+
+  QTransform withMargin;
+  withMargin.translate(50, 30);
+  const QRectF marginRegion(0.0, 0.0, 0.02, 0.02);
+  const auto marginCorners = page_number::filteredToOriginalRegion(marginRegion, originalSize, withMargin, bounds);
+  REQUIRE(marginCorners);
+  CHECK(marginCorners->boundingRect().x() < 0);
+  CHECK(page_number::Settings::isValidRegion(*marginCorners));
+  const auto restoredMargin = page_number::originalToFilteredRegion(*marginCorners, originalSize, withMargin, bounds);
+  REQUIRE(restoredMargin);
+  CHECK(restoredMargin->width() == Catch::Approx(marginRegion.width()).margin(1e-12));
+  CHECK(restoredMargin->height() == Catch::Approx(marginRegion.height()).margin(1e-12));
 }
 
 TEST_CASE("PageNumberSettingsTestSuite / resolve deferred filtered regions for each target page") {

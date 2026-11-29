@@ -41,13 +41,12 @@ class ImageView : public ImageViewBase, private InteractionHandler {
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
   void mouseReleaseEvent(QMouseEvent* event) override;
-  QPointF normalizedOriginalPoint(const QPointF& widgetPoint) const;
+  QPointF normalizedViewPoint(const QPointF& widgetPoint) const;
   QRectF regionInVirtualCoordinates() const;
   void updateDraggedRegion(const QPointF& widgetPoint);
 
   OptionsWidget& m_optionsWidget;
   QRectF m_virtualImageRect;
-  QSize m_originalImageSize;
   QRectF m_region;
   QRectF m_resultBounds;
   QString m_resultNumber;

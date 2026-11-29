@@ -13,9 +13,11 @@
 #include <core/ImageTransformation.h>
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
+#include <filters/page_number/Filter.h>
 #include <filters/page_number/ImageView.h>
 #include <filters/page_number/OcrEngine.h>
 #include <filters/page_number/OptionsWidget.h>
+#include <filters/page_number/RegionCoordinates.h>
 #include <filters/page_number/Settings.h>
 #include <imageproc/Dpi.h>
 
@@ -28,8 +30,10 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDomDocument>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QImage>
 #include <QKeySequence>
 #include <QLabel>
@@ -38,11 +42,13 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
@@ -53,13 +59,18 @@
 #include <filesystem>
 #include <memory>
 
+#include "FileNameDisambiguator.h"
 #include "ImageInfo.h"
 #include "ImageMetadata.h"
+#include "OutputFileNameGenerator.h"
 #include "PageRange.h"
 #include "PageSelectionAccessor.h"
 #include "PageSelectionProvider.h"
 #include "PageSequence.h"
 #include "ProjectPages.h"
+#include "ProjectReader.h"
+#include "ProjectWriter.h"
+#include "SelectedPage.h"
 
 namespace {
 
@@ -68,6 +79,17 @@ class EmptyPageSelectionProvider : public PageSelectionProvider {
   PageSequence allPages() const override { return {}; }
   std::set<PageId> selectedPages() const override { return {}; }
   std::vector<PageRange> selectedRanges() const override { return {}; }
+};
+
+class FixedPageSelectionProvider : public PageSelectionProvider {
+ public:
+  explicit FixedPageSelectionProvider(PageSequence pages) : m_pages(std::move(pages)) {}
+  PageSequence allPages() const override { return m_pages; }
+  std::set<PageId> selectedPages() const override { return {}; }
+  std::vector<PageRange> selectedRanges() const override { return {}; }
+
+ private:
+  PageSequence m_pages;
 };
 
 }  // namespace
@@ -555,6 +577,143 @@ void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
   QVERIFY(imageView.isNull());
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
   QVERIFY(menuGuard.isNull());
+}
+
+void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
+  const QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QSize imageSize(1000, 1000);
+  const ImageMetadata metadata(imageSize, Dpi(300, 300));
+  std::vector<ImageInfo> images;
+  for (int i = 0; i < 3; ++i) {
+    images.emplace_back(ImageId(core::toFileSystemPath(directory.filePath(QStringLiteral("%1.png").arg(i)))), metadata,
+                        1, false, false);
+  }
+  const auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  const PageSequence sequence = pages->toPageSequence(PAGE_VIEW);
+  const PageId first = sequence.pageAt(0).id();
+  const PageId second = sequence.pageAt(1).id();
+  const PageId third = sequence.pageAt(2).id();
+  const PageSelectionAccessor selection(std::make_shared<FixedPageSelectionProvider>(sequence));
+  const auto filter = std::make_shared<page_number::Filter>(pages, selection);
+  auto* widget = filter->optionsWidget();
+  widget->preUpdateUI(first);
+  QTransform sourceTransform;
+  sourceTransform.translate(25, 30);
+  sourceTransform.rotate(-0.2);
+  const QRectF bounds(0, 0, 1050, 1050);
+  widget->setCurrentImageTransform(imageSize, sourceTransform, bounds);
+  const QRectF desired(0.2, 0.1, 0.4, 0.08);
+  widget->setRegionFromView(desired);
+  auto* widthSpin = widget->findChild<QDoubleSpinBox*>(QStringLiteral("pageNumberRegionWidth"));
+  QVERIFY(widthSpin);
+  widthSpin->setValue(41.25);
+  QVERIFY(qAbs(widget->region().width() - 0.4125) < 1e-12);
+  widthSpin->setValue(40.0);
+  filter->settings()->setOcrResult(first, QStringLiteral("41"), -1.0, QRectF(), QString(),
+                                   filter->settings()->configurationRevision(),
+                                   filter->settings()->regionRevision(first));
+  const QPolygonF sourceRegion = filter->settings()->regionPolygonForPage(first, sequence);
+  const std::uint64_t sourceRevision = filter->settings()->regionRevision(first);
+  QVERIFY(qAbs(widget->region().height() - desired.height()) < 1e-12);
+
+  widget->show();
+  auto* applyButton = widget->findChild<QPushButton*>(QStringLiteral("applyPageNumberRegion"));
+  QVERIFY(applyButton);
+  applyButton->click();
+  auto* dialog = widget->findChild<QDialog*>(QStringLiteral("page_number__ApplyDialog"));
+  QVERIFY(dialog);
+  auto* allPages = dialog->findChild<QRadioButton*>(QStringLiteral("allPagesRB"));
+  auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
+  QVERIFY(allPages);
+  QVERIFY(buttons);
+  allPages->setChecked(true);
+  buttons->button(QDialogButtonBox::Ok)->click();
+
+  QCOMPARE(filter->settings()->regionRevision(first), sourceRevision);
+  QCOMPARE(filter->settings()->regionPolygonForPage(first, sequence), sourceRegion);
+  QVERIFY(filter->settings()->pageResult(first).processed);
+  const auto pendingSecond = filter->settings()->pendingFilteredRegionForPage(second);
+  QVERIFY(pendingSecond);
+  QVERIFY(qAbs(pendingSecond->width() - desired.width()) < 1e-12);
+  QVERIFY(qAbs(pendingSecond->height() - desired.height()) < 1e-12);
+  QVERIFY(filter->settings()->pendingFilteredRegionForPage(third));
+
+  QTransform targetTransform;
+  targetTransform.translate(20, 40);
+  targetTransform.rotate(-2.1875);
+  const auto targetRegion = page_number::filteredToOriginalRegion(*pendingSecond, imageSize, targetTransform, bounds);
+  QVERIFY(targetRegion);
+  QVERIFY(filter->settings()->resolvePendingFilteredRegionForPage(second, *pendingSecond, *targetRegion));
+
+  const OutputFileNameGenerator output(std::make_shared<FileNameDisambiguator>(),
+                                       core::toFileSystemPath(directory.path()), Qt::LeftToRight);
+  const ProjectWriter writer(pages, SelectedPage(), output);
+  const QString path = directory.filePath(QStringLiteral("project.ScanTailor"));
+  QString error;
+  QVERIFY2(writer.write(core::toFileSystemPath(path), {filter}, &error), qPrintable(error));
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::ReadOnly));
+  QDomDocument document;
+  QVERIFY(document.setContent(&file));
+  const ProjectReader reader(document, core::toFileSystemPath(path));
+  QVERIFY(reader.success());
+  const auto restored = std::make_shared<page_number::Filter>(reader.pages(), PageSelectionAccessor(nullptr));
+  reader.readFilterSettings({restored});
+  const PageSequence restoredPages = reader.pages()->toPageSequence(PAGE_VIEW);
+  const PageId restoredFirst = restoredPages.pageAt(0).id();
+  const PageId restoredSecond = restoredPages.pageAt(1).id();
+  const PageId restoredThird = restoredPages.pageAt(2).id();
+  const QPolygonF restoredRegion = restored->settings()->regionPolygonForPage(restoredSecond, restoredPages);
+  const auto displayed = page_number::originalToFilteredRegion(restoredRegion, imageSize, targetTransform, bounds);
+  QVERIFY(displayed);
+  QVERIFY(qAbs(displayed->width() - desired.width()) < 1e-12);
+  QVERIFY(qAbs(displayed->height() - desired.height()) < 1e-12);
+  const auto restoredPending = restored->settings()->pendingFilteredRegionForPage(restoredThird);
+  QVERIFY(restoredPending);
+  QTransform thirdTransform;
+  thirdTransform.translate(25, 30);
+  thirdTransform.rotate(1.4375);
+  const auto thirdRegion = page_number::filteredToOriginalRegion(*restoredPending, imageSize, thirdTransform, bounds);
+  QVERIFY(thirdRegion);
+  QVERIFY(restored->settings()->resolvePendingFilteredRegionForPage(restoredThird, *restoredPending, *thirdRegion));
+  const auto thirdDisplayed = page_number::originalToFilteredRegion(
+      restored->settings()->regionPolygonForPage(restoredThird, restoredPages), imageSize, thirdTransform, bounds);
+  QVERIFY(thirdDisplayed);
+  QVERIFY(qAbs(thirdDisplayed->height() - desired.height()) < 1e-12);
+  const QPolygonF restoredSource = restored->settings()->regionPolygonForPage(restoredFirst, restoredPages);
+  QTransform shiftedTransform = sourceTransform;
+  shiftedTransform *= QTransform::fromTranslate(20, 10);
+  const auto shifted = page_number::originalToFilteredRegion(restoredSource, imageSize, shiftedTransform, bounds);
+  QVERIFY(shifted);
+  QVERIFY(qAbs(shifted->x() - desired.x() - 20.0 / bounds.width()) < 1e-12);
+  QVERIFY(qAbs(shifted->y() - desired.y() - 10.0 / bounds.height()) < 1e-12);
+
+  QDomDocument legacyDocument = document.cloneNode(true).toDocument();
+  const QString firstId = legacyDocument.documentElement()
+                              .firstChildElement(QStringLiteral("pages"))
+                              .firstChildElement(QStringLiteral("page"))
+                              .attribute(QStringLiteral("id"));
+  const QDomElement regionFilter = legacyDocument.documentElement()
+                                       .firstChildElement(QStringLiteral("filters"))
+                                       .firstChildElement(QStringLiteral("page-number-check"));
+  for (QDomElement page = regionFilter.firstChildElement(QStringLiteral("page")); !page.isNull();
+       page = page.nextSiblingElement(QStringLiteral("page"))) {
+    if (page.attribute(QStringLiteral("id")) == firstId) {
+      QDomElement region = page.firstChildElement(QStringLiteral("region"));
+      while (!region.firstChildElement(QStringLiteral("point")).isNull()) {
+        region.removeChild(region.firstChildElement(QStringLiteral("point")));
+      }
+    }
+  }
+  const ProjectReader legacyReader(legacyDocument, core::toFileSystemPath(path));
+  QVERIFY(legacyReader.success());
+  const auto legacyFilter = std::make_shared<page_number::Filter>(legacyReader.pages(), PageSelectionAccessor(nullptr));
+  legacyReader.readFilterSettings({legacyFilter});
+  const PageSequence legacyPages = legacyReader.pages()->toPageSequence(PAGE_VIEW);
+  const QRectF legacyRegion = legacyFilter->settings()->regionForPage(legacyPages.pageAt(0).id(), legacyPages);
+  QVERIFY(qAbs(legacyRegion.width() - sourceRegion.boundingRect().width()) < 1e-11);
+  QVERIFY(qAbs(legacyRegion.height() - sourceRegion.boundingRect().height()) < 1e-11);
 }
 
 void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
