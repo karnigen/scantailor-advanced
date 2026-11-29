@@ -9,10 +9,19 @@
 #include <core/SettingsStore.h>
 #include <tiff.h>
 
-#include <QtCore/QDir>
-#include <QtWidgets/QMessageBox>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QTransform>
+#include <QUrl>
+#include <QtCore/QDir>
+#include <QtWidgets/QMessageBox>
 #include <cmath>
 
 #include "Application.h"
@@ -21,6 +30,7 @@
 
 SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
   ui.setupUi(this);
+  m_ollamaNetworkManager = new QNetworkAccessManager(this);
 
   ApplicationSettings& settings = ApplicationSettings::getInstance();
 
@@ -42,6 +52,19 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
   connect(ui.colorSchemeBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), [this](int) {
     QMessageBox::information(this, tr("Information"),
                              tr("ScanTailor need to be restarted to apply the color scheme changes."));
+  });
+
+  ui.ollamaHostEdit->setText(settings.getOllamaHost());
+  ui.ollamaPortSB->setValue(settings.getOllamaPort());
+  const QStringList cachedOllamaModels = settings.getOllamaModels();
+  updateOllamaModels(cachedOllamaModels, cachedOllamaModels.isEmpty()
+                                             ? tr("No cached model list. Open this tab to query Ollama.")
+                                             : tr("Showing the cached model list; refresh to update it."));
+  connect(ui.refreshOllamaModelsButton, &QPushButton::clicked, this, &SettingsDialog::refreshOllamaModels);
+  connect(ui.tabWidget, &QTabWidget::currentChanged, this, [this](const int index) {
+    if (ui.tabWidget->widget(index) == ui.pageNumberOcrTab) {
+      refreshOllamaModels();
+    }
   });
 
   ui.tiffCompressionBWBox->addItem(tr("None"), COMPRESSION_NONE);
@@ -156,6 +179,18 @@ bool SettingsDialog::commitChanges() {
   settings.setProjectBackupCount(ui.projectBackupCountSB->value());
   settings.setHighlightDeviationEnabled(ui.highlightDeviationCB->isChecked());
   settings.setColorScheme(ui.colorSchemeBox->currentData().toString());
+  if (!settings.setOllamaHost(ui.ollamaHostEdit->text())) {
+    QMessageBox::warning(this, tr("Settings"), tr("The Ollama server address is invalid."));
+    return false;
+  }
+  if (!settings.setOllamaPort(ui.ollamaPortSB->value())) {
+    QMessageBox::warning(this, tr("Settings"), tr("The Ollama server port is invalid."));
+    return false;
+  }
+  if (!settings.setPageNumberOcrModel(ui.pageNumberOcrModelBox->currentData().toString())) {
+    QMessageBox::warning(this, tr("Settings"), tr("The page number OCR model selection is invalid."));
+    return false;
+  }
 
   settings.setTiffBwCompression(ui.tiffCompressionBWBox->currentData().toInt());
   settings.setTiffColorCompression(ui.tiffCompressionColorBox->currentData().toInt());
@@ -200,6 +235,92 @@ bool SettingsDialog::commitChanges() {
 
   emit settingsChanged();
   return true;
+}
+
+void SettingsDialog::refreshOllamaModels() {
+  if (m_ollamaModelReply) {
+    m_ollamaModelReply->abort();
+    m_ollamaModelReply = nullptr;
+  }
+  ui.refreshOllamaModelsButton->setEnabled(true);
+
+  QUrl endpoint;
+  endpoint.setScheme(QStringLiteral("http"));
+  endpoint.setHost(ui.ollamaHostEdit->text().trimmed());
+  endpoint.setPort(ui.ollamaPortSB->value());
+  endpoint.setPath(QStringLiteral("/api/tags"));
+  if (!endpoint.isValid() || endpoint.host().isEmpty()) {
+    updateOllamaModels(ApplicationSettings::getInstance().getOllamaModels(),
+                       tr("Invalid Ollama server address or port."));
+    return;
+  }
+
+  QNetworkRequest request(endpoint);
+  request.setTransferTimeout(3000);
+  ui.ollamaModelsStatusLabel->setText(tr("Loading installed models from Ollama..."));
+  ui.refreshOllamaModelsButton->setEnabled(false);
+  QNetworkReply* const reply = m_ollamaNetworkManager->get(request);
+  m_ollamaModelReply = reply;
+  connect(reply, &QNetworkReply::finished, this, [this, reply] {
+    if (m_ollamaModelReply != reply) {
+      reply->deleteLater();
+      return;
+    }
+    m_ollamaModelReply = nullptr;
+    ui.refreshOllamaModelsButton->setEnabled(true);
+
+    ApplicationSettings& settings = ApplicationSettings::getInstance();
+    if (reply->error() != QNetworkReply::NoError) {
+      updateOllamaModels(settings.getOllamaModels(),
+                         tr("Could not load models from Ollama: %1").arg(reply->errorString()));
+      reply->deleteLater();
+      return;
+    }
+
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(reply->readAll(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()
+        || !document.object().value(QStringLiteral("models")).isArray()) {
+      updateOllamaModels(settings.getOllamaModels(), tr("Ollama returned an invalid model list."));
+      reply->deleteLater();
+      return;
+    }
+
+    QStringList models;
+    for (const QJsonValue& value : document.object().value(QStringLiteral("models")).toArray()) {
+      if (!value.isObject()) {
+        continue;
+      }
+      const QJsonObject modelObject = value.toObject();
+      QString name = modelObject.value(QStringLiteral("name")).toString().trimmed();
+      if (name.isEmpty()) {
+        name = modelObject.value(QStringLiteral("model")).toString().trimmed();
+      }
+      if (!name.isEmpty() && !models.contains(name)) {
+        models.push_back(name);
+      }
+    }
+    models.sort(Qt::CaseInsensitive);
+    settings.setOllamaModels(models);
+    const QStringList validModels = settings.getOllamaModels();
+    updateOllamaModels(validModels, validModels.isEmpty() ? tr("Ollama is reachable, but no models are installed.")
+                                                          : tr("Found %1 installed model(s).").arg(validModels.size()));
+    reply->deleteLater();
+  });
+}
+
+void SettingsDialog::updateOllamaModels(const QStringList& models, const QString& status) {
+  const QString selectedModel = ApplicationSettings::getInstance().getPageNumberOcrModel();
+  const QSignalBlocker blocker(ui.pageNumberOcrModelBox);
+  ui.pageNumberOcrModelBox->clear();
+  for (const QString& model : models) {
+    ui.pageNumberOcrModelBox->addItem(model, model);
+  }
+  if (ui.pageNumberOcrModelBox->findData(selectedModel) < 0) {
+    ui.pageNumberOcrModelBox->addItem(tr("%1 (not in Ollama list)").arg(selectedModel), selectedModel);
+  }
+  ui.pageNumberOcrModelBox->setCurrentIndex(ui.pageNumberOcrModelBox->findData(selectedModel));
+  ui.ollamaModelsStatusLabel->setText(status);
 }
 
 void SettingsDialog::blackOnWhiteDetectionToggled(bool checked) {

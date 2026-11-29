@@ -19,6 +19,11 @@ class PageSequence;
 
 namespace page_number {
 
+enum class OcrBackend {
+  Ollama,
+  Tesseract,
+};
+
 struct PageResult {
   QString recognizedNumber;
   double confidence = -1.0;
@@ -48,6 +53,11 @@ class Settings {
 
   QString language() const;
   bool setLanguage(const QString& language);
+  OcrBackend ocrBackend() const;
+  bool setOcrBackend(OcrBackend backend);
+  QString ollamaModel() const;
+  bool setOllamaModel(const QString& model);
+  bool setOllamaEndpoint(const QString& host, int port);
 
   QRectF defaultRegion() const;
   bool setDefaultRegion(const QRectF& region);
@@ -89,6 +99,10 @@ class Settings {
  private:
   mutable QMutex m_mutex;
   QString m_language;
+  OcrBackend m_ocrBackend;
+  QString m_ollamaModel;
+  QString m_ollamaHost;
+  int m_ollamaPort;
   QRectF m_defaultRegion;
   std::unordered_map<PageId, QRectF> m_legacySectionRegions;
   std::unordered_map<PageId, QRectF> m_pageRegions;

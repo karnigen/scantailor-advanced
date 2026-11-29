@@ -13,14 +13,18 @@
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
 
-#include <QComboBox>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QSpinBox>
+#include <QTabWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QToolButton>
 #include <QWidget>
 #include <QtTest/QtTest>
@@ -159,4 +163,79 @@ void TestUxQt::testSettingsDialogRestoresTiffCompressionDefaults() {
 
   QCOMPARE(bwCompression->currentData().toInt(), ApplicationSettings::DEFAULT_TIFF_BW_COMPRESSION);
   QCOMPARE(colorCompression->currentData().toInt(), ApplicationSettings::DEFAULT_TIFF_COLOR_COMPRESSION);
+}
+
+void TestUxQt::testSettingsDialogSelectsPageNumberOcrModel() {
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const QString originalModel = settings.getPageNumberOcrModel();
+  const QString originalHost = settings.getOllamaHost();
+  const int originalPort = settings.getOllamaPort();
+  const QStringList originalModels = settings.getOllamaModels();
+  settings.setOllamaModels({QStringLiteral("qwen3-vl:2b"), QStringLiteral("qwen3-vl:4b")});
+
+  SettingsDialog dialog;
+  auto* modelBox = dialog.findChild<QComboBox*>(QStringLiteral("pageNumberOcrModelBox"));
+  auto* hostEdit = dialog.findChild<QLineEdit*>(QStringLiteral("ollamaHostEdit"));
+  auto* portBox = dialog.findChild<QSpinBox*>(QStringLiteral("ollamaPortSB"));
+  QVERIFY(modelBox);
+  QVERIFY(hostEdit);
+  QVERIFY(portBox);
+  QCOMPARE(modelBox->currentData().toString(), originalModel);
+  QCOMPARE(hostEdit->text(), originalHost);
+  QCOMPARE(portBox->value(), originalPort);
+
+  const int modelIndex = modelBox->findData(QStringLiteral("qwen3-vl:4b"));
+  QVERIFY(modelIndex >= 0);
+  modelBox->setCurrentIndex(modelIndex);
+  hostEdit->setText(QStringLiteral("localhost"));
+  portBox->setValue(11435);
+  dialog.accept();
+  QCOMPARE(settings.getPageNumberOcrModel(), QStringLiteral("qwen3-vl:4b"));
+  QCOMPARE(settings.getOllamaHost(), QStringLiteral("localhost"));
+  QCOMPARE(settings.getOllamaPort(), 11435);
+
+  QVERIFY(settings.setPageNumberOcrModel(originalModel));
+  QVERIFY(settings.setOllamaHost(originalHost));
+  QVERIFY(settings.setOllamaPort(originalPort));
+  settings.setOllamaModels(originalModels);
+}
+
+void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  const QByteArray responseBody = R"({"models":[{"name":"qwen3-vl:8b"}]})";
+  connect(&server, &QTcpServer::newConnection, &server, [&server, responseBody] {
+    QTcpSocket* const socket = server.nextPendingConnection();
+    connect(socket, &QTcpSocket::readyRead, socket, [socket, responseBody] {
+      socket->readAll();
+      QByteArray response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ";
+      response += QByteArray::number(responseBody.size());
+      response += "\r\nConnection: close\r\n\r\n";
+      response += responseBody;
+      socket->write(response);
+      socket->disconnectFromHost();
+    });
+  });
+
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const QStringList originalModels = settings.getOllamaModels();
+  SettingsDialog dialog;
+  auto* hostEdit = dialog.findChild<QLineEdit*>(QStringLiteral("ollamaHostEdit"));
+  auto* portBox = dialog.findChild<QSpinBox*>(QStringLiteral("ollamaPortSB"));
+  auto* tabWidget = dialog.findChild<QTabWidget*>(QStringLiteral("tabWidget"));
+  auto* modelBox = dialog.findChild<QComboBox*>(QStringLiteral("pageNumberOcrModelBox"));
+  auto* statusLabel = dialog.findChild<QLabel*>(QStringLiteral("ollamaModelsStatusLabel"));
+  QVERIFY(hostEdit);
+  QVERIFY(portBox);
+  QVERIFY(tabWidget);
+  QVERIFY(modelBox);
+  QVERIFY(statusLabel);
+
+  hostEdit->setText(QStringLiteral("127.0.0.1"));
+  portBox->setValue(server.serverPort());
+  tabWidget->setCurrentWidget(dialog.findChild<QWidget*>(QStringLiteral("pageNumberOcrTab")));
+  QTRY_VERIFY(statusLabel->text().contains(QStringLiteral("Found 1 installed model")));
+  QCOMPARE(modelBox->findData(QStringLiteral("qwen3-vl:8b")) >= 0, true);
+  QCOMPARE(settings.getOllamaModels(), QStringList{QStringLiteral("qwen3-vl:8b")});
+  settings.setOllamaModels(originalModels);
 }

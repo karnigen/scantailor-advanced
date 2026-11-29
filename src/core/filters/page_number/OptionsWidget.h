@@ -48,6 +48,7 @@ class OptionsWidget : public FilterOptionsWidget {
 
  private:
   void updateRegionControls();
+  void updateOcrControls();
   void saveCurrentRegion();
   void saveRegion(const QRectF& region);
   void updateResultMessage();
@@ -67,6 +68,8 @@ class OptionsWidget : public FilterOptionsWidget {
   QRectF m_filteredBounds;
   bool m_hasImageTransform = false;
   QString m_languageDiscoveryError;
+  QComboBox* m_ocrBackendCombo;
+  QLabel* m_languageLabel;
   QComboBox* m_languageCombo;
   QDoubleSpinBox* m_xSpin;
   QDoubleSpinBox* m_ySpin;

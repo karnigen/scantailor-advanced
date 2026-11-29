@@ -31,6 +31,16 @@ class OcrEngine {
                         std::vector<OcrCandidate>* candidates,
                         QString* errorMessage,
                         const std::function<void()>& checkCancelled = {});
+
+  static bool recognizeOllama(const QImage& image,
+                              const QString& model,
+                              std::vector<OcrCandidate>* candidates,
+                              QString* errorMessage,
+                              const std::function<void()>& checkCancelled = {});
+
+  static bool parseOllamaResponse(const QByteArray& response,
+                                  std::vector<OcrCandidate>* candidates,
+                                  QString* errorMessage);
 };
 
 }  // namespace page_number

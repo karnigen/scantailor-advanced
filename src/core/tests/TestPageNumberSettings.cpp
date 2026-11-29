@@ -33,6 +33,29 @@ TEST_CASE("PageNumberSettingsTestSuite / validate language arguments and preserv
   CHECK(settings.language() == "eng+deu");
 }
 
+TEST_CASE("PageNumberSettingsTestSuite / select Ollama or Tesseract and persist supported Qwen models") {
+  page_number::Settings settings;
+  const std::uint64_t initialRevision = settings.configurationRevision();
+
+  CHECK(settings.ocrBackend() == page_number::OcrBackend::Ollama);
+  CHECK(settings.ollamaModel() == "qwen3-vl:4b");
+  CHECK(settings.setOcrBackend(page_number::OcrBackend::Tesseract));
+  CHECK(settings.configurationRevision() == initialRevision + 1);
+  CHECK(settings.setOllamaModel("qwen3-vl:2b"));
+  CHECK(settings.ollamaModel() == "qwen3-vl:2b");
+  CHECK(settings.setOllamaModel("qwen3-vl:8b"));
+  CHECK(settings.ollamaModel() == "qwen3-vl:8b");
+  CHECK_FALSE(settings.setOllamaModel("qwen3 vl:8b"));
+
+  const std::uint64_t revisionBeforeEndpointChange = settings.configurationRevision();
+  CHECK(settings.setOllamaEndpoint("127.0.0.2", 11435));
+  CHECK(settings.configurationRevision() > revisionBeforeEndpointChange);
+  const std::uint64_t revisionAfterEndpointChange = settings.configurationRevision();
+  CHECK(settings.setOllamaEndpoint("127.0.0.2", 11435));
+  CHECK(settings.configurationRevision() == revisionAfterEndpointChange);
+  CHECK_FALSE(settings.setOllamaEndpoint("bad host", 11435));
+}
+
 TEST_CASE("PageNumberSettingsTestSuite / clear resets settings without re-locking the mutex") {
   const PageId pageId(ImageId(std::filesystem::path("clear-settings.tif")));
   page_number::Settings settings;

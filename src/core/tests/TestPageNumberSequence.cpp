@@ -58,6 +58,16 @@ TEST_CASE("PageNumberSequenceTestSuite / ignore low-confidence values for sequen
   CHECK_FALSE(hasWarning(warnings, 2, WarningKind::OutOfOrder));
 }
 
+TEST_CASE("PageNumberSequenceTestSuite / compare OCR numbers when confidence is unavailable") {
+  const std::vector<PageObservation> pages{recognized("4"), recognized("6", -1.0), recognized("7")};
+
+  const auto warnings = page_number::SequenceAnalyzer::analyze(pages);
+
+  CHECK(hasWarning(warnings, 1, WarningKind::Gap));
+  CHECK_FALSE(hasWarning(warnings, 1, WarningKind::LowConfidence));
+  CHECK_FALSE(hasWarning(warnings, 2, WarningKind::Gap));
+}
+
 TEST_CASE("PageNumberSequenceTestSuite / skip intentionally unnumbered pages without resetting sequence") {
   std::vector<PageObservation> pages{recognized("4"), recognized(""), recognized("5")};
   pages[1].confirmedNoNumber = true;

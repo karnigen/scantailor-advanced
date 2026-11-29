@@ -35,6 +35,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     : m_settings(std::move(settings)),
       m_pages(std::move(pages)),
       m_pageSelectionAccessor(pageSelectionAccessor),
+      m_ocrBackendCombo(new QComboBox(this)),
+      m_languageLabel(new QLabel(tr("Tesseract language"), this)),
       m_languageCombo(new QComboBox(this)),
       m_xSpin(new QDoubleSpinBox(this)),
       m_ySpin(new QDoubleSpinBox(this)),
@@ -53,12 +55,17 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   auto* form = new QFormLayout;
   layout->addLayout(form);
 
+  m_ocrBackendCombo->addItem(tr("Ollama (Qwen3-VL)"), QStringLiteral("ollama"));
+  m_ocrBackendCombo->addItem(tr("Tesseract (fallback)"), QStringLiteral("tesseract"));
+  form->addRow(tr("OCR engine"), m_ocrBackendCombo);
+
   QStringList languages = OcrEngine::availableLanguages(&m_languageDiscoveryError);
   if (!languages.contains(QStringLiteral("eng"))) {
     languages.prepend(QStringLiteral("eng"));
   }
   m_languageCombo->addItems(languages);
-  form->addRow(tr("OCR language"), m_languageCombo);
+  form->addRow(m_languageLabel, m_languageCombo);
+  updateOcrControls();
   m_engineMessage->setWordWrap(true);
   layout->addWidget(m_engineMessage);
 
@@ -87,8 +94,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 
   m_resultMessage->setWordWrap(true);
   m_resultMessage->setToolTip(
-      tr("Confidence is Tesseract's OCR score from 0 to 100, not a calibrated probability. Low-confidence results are "
-         "reported as text warnings; the toolbar's asterisk is a separate statistical-outlier highlight."));
+      tr("Tesseract confidence is an OCR score from 0 to 100, not a calibrated probability. Ollama does not provide "
+         "a confidence score. Low-confidence results are reported as text warnings; the toolbar's asterisk is a "
+         "separate statistical-outlier highlight."));
   layout->addWidget(m_resultMessage);
   m_manualNumber->setValidator(new QIntValidator(0, 999999, m_manualNumber));
   form->addRow(tr("Confirmed page number"), m_manualNumber);
@@ -107,6 +115,17 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     const QString language = m_languageCombo->itemText(index);
     if (m_settings->setLanguage(language)) {
       emit reloadRequested();
+    }
+  });
+  connect(m_ocrBackendCombo, &QComboBox::activated, this, [this](const int index) {
+    const OcrBackend backend = m_ocrBackendCombo->itemData(index).toString() == QLatin1String("tesseract")
+                                   ? OcrBackend::Tesseract
+                                   : OcrBackend::Ollama;
+    if (m_settings->setOcrBackend(backend)) {
+      updateOcrControls();
+      updateResultMessage();
+      emit reloadRequested();
+      emit invalidateAllThumbnails();
     }
   });
   connect(m_xSpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
@@ -160,6 +179,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 void OptionsWidget::preUpdateUI(const PageId& pageId) {
   m_pageId = pageId;
   m_hasImageTransform = false;
+  updateOcrControls();
   {
     const QSignalBlocker blocker(m_languageCombo);
     const QString language = m_settings->language();
@@ -190,10 +210,12 @@ void OptionsWidget::postUpdateUI() {
 
   if (!result.errorMessage.isEmpty()) {
     m_engineMessage->setText(tr("OCR could not run: %1").arg(result.errorMessage));
+  } else if (m_settings->ocrBackend() == OcrBackend::Tesseract && !m_languageDiscoveryError.isEmpty()) {
+    m_engineMessage->setText(tr("Tesseract OCR is unavailable: %1").arg(m_languageDiscoveryError));
+  } else if (m_settings->ocrBackend() == OcrBackend::Ollama) {
+    m_engineMessage->setText(tr("Using local Ollama model %1").arg(m_settings->ollamaModel()));
   } else {
-    m_engineMessage->setText(m_languageDiscoveryError.isEmpty()
-                                 ? QString()
-                                 : tr("Tesseract OCR is unavailable: %1").arg(m_languageDiscoveryError));
+    m_engineMessage->clear();
   }
   updateResultMessage();
   updateSummary();
@@ -228,6 +250,15 @@ void OptionsWidget::updateRegionControls() {
   m_heightSpin->setValue(pageRegion.height() * 100.0);
 }
 
+void OptionsWidget::updateOcrControls() {
+  const bool useOllama = m_settings->ocrBackend() == OcrBackend::Ollama;
+  const QSignalBlocker engineBlocker(m_ocrBackendCombo);
+  const QString engine = useOllama ? QStringLiteral("ollama") : QStringLiteral("tesseract");
+  m_ocrBackendCombo->setCurrentIndex(m_ocrBackendCombo->findData(engine));
+  m_languageLabel->setVisible(!useOllama);
+  m_languageCombo->setVisible(!useOllama);
+}
+
 void OptionsWidget::saveCurrentRegion() {
   const double x = std::clamp(m_xSpin->value() / 100.0, 0.0, 0.999);
   const double y = std::clamp(m_ySpin->value() / 100.0, 0.0, 0.999);
@@ -257,6 +288,8 @@ void OptionsWidget::updateResultMessage() {
     m_resultMessage->setText(tr("Search settings changed. Recognize this page again to update the result."));
   } else if (result.recognizedNumber.isEmpty()) {
     m_resultMessage->setText(tr("No OCR number detected."));
+  } else if (result.confidence < 0.0) {
+    m_resultMessage->setText(tr("OCR candidate: %1 (confidence unavailable)").arg(result.recognizedNumber));
   } else {
     m_resultMessage->setText(
         tr("OCR candidate: %1 (confidence %2%)").arg(result.recognizedNumber).arg(result.confidence, 0, 'f', 1));

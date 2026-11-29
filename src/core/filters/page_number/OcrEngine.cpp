@@ -3,12 +3,24 @@
 
 #include "OcrEngine.h"
 
+#include <core/ApplicationSettings.h>
+
 #include <QBuffer>
 #include <QElapsedTimer>
+#include <QEventLoop>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProcess>
-#include <QTextStream>
+#include <QRegularExpression>
+#include <QTimer>
+#include <QUrl>
 
 #include <cmath>
+#include <exception>
 
 namespace page_number {
 namespace {
@@ -184,6 +196,168 @@ bool OcrEngine::recognize(const QImage& image,
 
   *candidates = parseTsv(output);
   return true;
+}
+
+bool OcrEngine::parseOllamaResponse(const QByteArray& response,
+                                    std::vector<OcrCandidate>* candidates,
+                                    QString* errorMessage) {
+  if (candidates) {
+    candidates->clear();
+  }
+  if (errorMessage) {
+    errorMessage->clear();
+  }
+  if (!candidates || !errorMessage) {
+    if (errorMessage) {
+      *errorMessage = QStringLiteral("Ollama OCR requires result outputs.");
+    }
+    return false;
+  }
+
+  QJsonParseError apiParseError;
+  const QJsonDocument apiDocument = QJsonDocument::fromJson(response, &apiParseError);
+  if (apiParseError.error != QJsonParseError::NoError || !apiDocument.isObject()) {
+    *errorMessage = QStringLiteral("Ollama returned an invalid API response.");
+    return false;
+  }
+
+  const QString answer = apiDocument.object().value(QStringLiteral("response")).toString().trimmed();
+  const int jsonStart = answer.indexOf(QLatin1Char('{'));
+  const int jsonEnd = answer.lastIndexOf(QLatin1Char('}'));
+  if (jsonStart < 0 || jsonEnd <= jsonStart) {
+    *errorMessage = apiDocument.object().value(QStringLiteral("done_reason")).toString() == QLatin1String("length")
+                        ? QStringLiteral("The Ollama model reached the OCR token limit before returning an answer.")
+                        : QStringLiteral("Qwen returned an invalid OCR result.");
+    return false;
+  }
+
+  QJsonParseError answerParseError;
+  const QJsonDocument answerDocument
+      = QJsonDocument::fromJson(answer.mid(jsonStart, jsonEnd - jsonStart + 1).toUtf8(), &answerParseError);
+  if (answerParseError.error != QJsonParseError::NoError || !answerDocument.isObject()) {
+    *errorMessage = QStringLiteral("Qwen returned malformed OCR JSON.");
+    return false;
+  }
+
+  const QString number = answerDocument.object().value(QStringLiteral("number")).toString().trimmed();
+  if (number.isEmpty() || number.compare(QStringLiteral("NONE"), Qt::CaseInsensitive) == 0) {
+    return true;
+  }
+
+  static const QRegularExpression numberPattern(QStringLiteral("^[0-9]{1,6}$"));
+  if (!numberPattern.match(number).hasMatch()) {
+    *errorMessage = QStringLiteral("Qwen returned a result that is not a page number.");
+    return false;
+  }
+
+  candidates->push_back({number, -1.0, QRect()});
+  return true;
+}
+
+bool OcrEngine::recognizeOllama(const QImage& image,
+                                const QString& model,
+                                std::vector<OcrCandidate>* candidates,
+                                QString* errorMessage,
+                                const std::function<void()>& checkCancelled) {
+  if (candidates) {
+    candidates->clear();
+  }
+  if (errorMessage) {
+    errorMessage->clear();
+  }
+  if (!candidates || !errorMessage || image.isNull() || model.trimmed().isEmpty()) {
+    if (errorMessage) {
+      *errorMessage = QStringLiteral("Ollama OCR requires a non-empty image, model, and result output.");
+    }
+    return false;
+  }
+
+  QByteArray imageData;
+  QBuffer imageBuffer(&imageData);
+  if (!imageBuffer.open(QIODevice::WriteOnly) || !image.save(&imageBuffer, "PNG")) {
+    *errorMessage = QStringLiteral("Could not encode the selected page region as PNG.");
+    return false;
+  }
+
+  QJsonObject requestObject;
+  requestObject.insert(QStringLiteral("model"), model);
+  requestObject.insert(
+      QStringLiteral("prompt"),
+      QStringLiteral("Read the page number visible in this cropped scan. Return exactly one JSON object with the key "
+                     "\"number\". Its value must be only the visible ASCII digits, or \"NONE\" if no page number "
+                     "is clearly visible. Do not guess, explain, or include other text."));
+  requestObject.insert(QStringLiteral("images"), QJsonArray{QString::fromLatin1(imageData.toBase64())});
+  requestObject.insert(QStringLiteral("stream"), false);
+  requestObject.insert(QStringLiteral("format"), QStringLiteral("json"));
+  requestObject.insert(QStringLiteral("think"), false);
+  requestObject.insert(QStringLiteral("options"),
+                       QJsonObject{{QStringLiteral("temperature"), 0.0}, {QStringLiteral("num_predict"), 4096}});
+
+  const ApplicationSettings& settings = ApplicationSettings::getInstance();
+  QUrl endpoint;
+  endpoint.setScheme(QStringLiteral("http"));
+  endpoint.setHost(settings.getOllamaHost());
+  endpoint.setPort(settings.getOllamaPort());
+  endpoint.setPath(QStringLiteral("/api/generate"));
+  QNetworkAccessManager manager;
+  QNetworkRequest request(endpoint);
+  request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+  QNetworkReply* const reply = manager.post(request, QJsonDocument(requestObject).toJson(QJsonDocument::Compact));
+
+  QEventLoop eventLoop;
+  QElapsedTimer timer;
+  timer.start();
+  QTimer cancellationTimer;
+  cancellationTimer.setInterval(50);
+  bool timedOut = false;
+  std::exception_ptr cancellationException;
+  QObject::connect(reply, &QNetworkReply::finished, &eventLoop, &QEventLoop::quit);
+  QObject::connect(&cancellationTimer, &QTimer::timeout, &eventLoop, [&] {
+    if (checkCancelled) {
+      try {
+        checkCancelled();
+      } catch (...) {
+        cancellationException = std::current_exception();
+        reply->abort();
+        eventLoop.quit();
+        return;
+      }
+    }
+    if (timer.elapsed() >= 10000) {
+      timedOut = true;
+      reply->abort();
+      eventLoop.quit();
+    }
+  });
+
+  if (!reply->isFinished()) {
+    cancellationTimer.start();
+    eventLoop.exec();
+    cancellationTimer.stop();
+  }
+  if (cancellationException) {
+    reply->deleteLater();
+    std::rethrow_exception(cancellationException);
+  }
+  if (timedOut) {
+    reply->deleteLater();
+    *errorMessage = QStringLiteral("Ollama OCR timed out after 10 seconds.");
+    return false;
+  }
+
+  const QByteArray response = reply->readAll();
+  if (reply->error() != QNetworkReply::NoError) {
+    const int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QString responseText = QString::fromUtf8(response).trimmed();
+    *errorMessage
+        = QStringLiteral("Ollama request failed (HTTP %1): %2%3")
+              .arg(statusCode)
+              .arg(reply->errorString(), responseText.isEmpty() ? QString() : QStringLiteral(" — ") + responseText);
+    reply->deleteLater();
+    return false;
+  }
+  reply->deleteLater();
+  return parseOllamaResponse(response, candidates, errorMessage);
 }
 
 }  // namespace page_number

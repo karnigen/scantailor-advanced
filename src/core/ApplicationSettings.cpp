@@ -9,6 +9,7 @@
 
 #include <QDebug>
 #include <QLocale>
+#include <QRegularExpression>
 
 const bool ApplicationSettings::DEFAULT_OPENGL_STATE = false;
 const QString ApplicationSettings::DEFAULT_COLOR_SCHEME = "dark";
@@ -28,6 +29,8 @@ const QSize ApplicationSettings::DEFAULT_THUMBNAIL_QUALITY = QSize(200, 200);
 const QSizeF ApplicationSettings::DEFAULT_MAX_LOGICAL_THUMBNAIL_SIZE = QSizeF(250, 160);
 const bool ApplicationSettings::DEFAULT_SINGLE_COLUMN_THUMBNAIL_DISPLAY = false;
 const QString ApplicationSettings::DEFAULT_LANGUAGE = QLocale::system().name();
+const QString ApplicationSettings::DEFAULT_PAGE_NUMBER_OCR_MODEL = "qwen3-vl:2b";
+const QString ApplicationSettings::DEFAULT_OLLAMA_HOST = "127.0.0.1";
 const QString ApplicationSettings::DEFAULT_UNITS = "mm";
 const QString ApplicationSettings::DEFAULT_PROFILE = "Default";
 const bool ApplicationSettings::DEFAULT_SHOW_CANCELING_SELECTION_QUESTION = true;
@@ -51,6 +54,10 @@ const QString ApplicationSettings::THUMBNAIL_QUALITY_KEY = "thumbnail_quality";
 const QString ApplicationSettings::MAX_LOGICAL_THUMBNAIL_SIZE_KEY = "max_logical_thumb_size";
 const QString ApplicationSettings::SINGLE_COLUMN_THUMBNAIL_DISPLAY_KEY = "single_column_thumbnail_display";
 const QString ApplicationSettings::LANGUAGE_KEY = "language";
+const QString ApplicationSettings::PAGE_NUMBER_OCR_MODEL_KEY = "page_number_ocr_model";
+const QString ApplicationSettings::OLLAMA_HOST_KEY = "ollama_host";
+const QString ApplicationSettings::OLLAMA_PORT_KEY = "ollama_port";
+const QString ApplicationSettings::OLLAMA_MODELS_KEY = "ollama_models";
 const QString ApplicationSettings::UNITS_KEY = "units";
 const QString ApplicationSettings::CURRENT_PROFILE_KEY = "current_profile";
 const QString ApplicationSettings::SHOW_CANCELING_SELECTION_QUESTION_KEY = "selection_canceling_question";
@@ -216,6 +223,73 @@ QString ApplicationSettings::getLanguage() const {
 
 void ApplicationSettings::setLanguage(const QString& language) {
   m_settings.setValue(getKey(LANGUAGE_KEY), language);
+}
+
+QString ApplicationSettings::getPageNumberOcrModel() const {
+  const QString model = m_settings.stringValue(getKey(PAGE_NUMBER_OCR_MODEL_KEY), DEFAULT_PAGE_NUMBER_OCR_MODEL);
+  static const QRegularExpression modelPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"));
+  return modelPattern.match(model).hasMatch() ? model : DEFAULT_PAGE_NUMBER_OCR_MODEL;
+}
+
+bool ApplicationSettings::setPageNumberOcrModel(const QString& model) {
+  static const QRegularExpression modelPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"));
+  const QString normalizedModel = model.trimmed();
+  if (!modelPattern.match(normalizedModel).hasMatch()) {
+    return false;
+  }
+  m_settings.setValue(getKey(PAGE_NUMBER_OCR_MODEL_KEY), normalizedModel);
+  return true;
+}
+
+QString ApplicationSettings::getOllamaHost() const {
+  const QString host = m_settings.stringValue(getKey(OLLAMA_HOST_KEY), DEFAULT_OLLAMA_HOST);
+  static const QRegularExpression hostPattern(QStringLiteral("^[A-Za-z0-9._:-]+$"));
+  return hostPattern.match(host).hasMatch() ? host : DEFAULT_OLLAMA_HOST;
+}
+
+bool ApplicationSettings::setOllamaHost(const QString& host) {
+  const QString normalizedHost = host.trimmed();
+  static const QRegularExpression hostPattern(QStringLiteral("^[A-Za-z0-9._:-]+$"));
+  if (!hostPattern.match(normalizedHost).hasMatch()) {
+    return false;
+  }
+  m_settings.setValue(getKey(OLLAMA_HOST_KEY), normalizedHost);
+  return true;
+}
+
+int ApplicationSettings::getOllamaPort() const {
+  const int port = m_settings.intValue(getKey(OLLAMA_PORT_KEY), 11434);
+  return port >= 1 && port <= 65535 ? port : 11434;
+}
+
+bool ApplicationSettings::setOllamaPort(const int port) {
+  if (port < 1 || port > 65535) {
+    return false;
+  }
+  m_settings.setValue(getKey(OLLAMA_PORT_KEY), port);
+  return true;
+}
+
+QStringList ApplicationSettings::getOllamaModels() const {
+  QStringList models;
+  static const QRegularExpression modelPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"));
+  for (const QString& model : m_settings.stringList(getKey(OLLAMA_MODELS_KEY))) {
+    if (modelPattern.match(model).hasMatch() && !models.contains(model)) {
+      models.push_back(model);
+    }
+  }
+  return models;
+}
+
+void ApplicationSettings::setOllamaModels(const QStringList& models) {
+  QStringList validModels;
+  static const QRegularExpression modelPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"));
+  for (const QString& model : models) {
+    if (modelPattern.match(model).hasMatch() && !validModels.contains(model)) {
+      validModels.push_back(model);
+    }
+  }
+  m_settings.setStringList(getKey(OLLAMA_MODELS_KEY), validModels);
 }
 
 QString ApplicationSettings::getUnits() const {

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <optional>
 #include <utility>
+#include "ApplicationSettings.h"
 
 #include "Filter.h"
 #include "FilterData.h"
@@ -121,6 +122,11 @@ Task::~Task() = default;
 
 FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, const QPolygonF& contentRectPhys) {
   status.throwIfCancelled();
+  if (m_settings->ocrBackend() == OcrBackend::Ollama) {
+    const ApplicationSettings& settings = ApplicationSettings::getInstance();
+    m_settings->setOllamaModel(settings.getPageNumberOcrModel());
+    m_settings->setOllamaEndpoint(settings.getOllamaHost(), settings.getOllamaPort());
+  }
   QString pendingRegionError;
   if (const std::optional<QRectF> pendingRegion = m_settings->pendingFilteredRegionForPage(m_pageId)) {
     const std::optional<QRectF> originalRegion = filteredToOriginalRegion(
@@ -161,15 +167,22 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       } else {
         status.throwIfCancelled();
         std::vector<OcrCandidate> candidates;
-        if (OcrEngine::recognize(ocrImage.copy(cropRect), language, &candidates, &errorMessage,
-                                 [&status] { status.throwIfCancelled(); })) {
+        const QImage numberImage = ocrImage.copy(cropRect);
+        const auto checkCancelled = [&status] { status.throwIfCancelled(); };
+        const bool recognizedSuccessfully
+            = m_settings->ocrBackend() == OcrBackend::Ollama
+                  ? OcrEngine::recognizeOllama(numberImage, m_settings->ollamaModel(), &candidates, &errorMessage,
+                                               checkCancelled)
+                  : OcrEngine::recognize(numberImage, language, &candidates, &errorMessage, checkCancelled);
+        if (recognizedSuccessfully) {
           for (const OcrCandidate& candidate : candidates) {
-            if (candidate.confidence <= bestConfidence) {
+            if (!recognized.isEmpty() && candidate.confidence <= bestConfidence) {
               continue;
             }
             bestConfidence = candidate.confidence;
             recognized = candidate.number;
-            const QRect absoluteBounds = candidate.bounds.translated(cropRect.topLeft());
+            const QRect absoluteBounds
+                = candidate.bounds.isEmpty() ? cropRect : candidate.bounds.translated(cropRect.topLeft());
             bestBounds = QRectF(static_cast<double>(absoluteBounds.x()) / ocrImage.width(),
                                 static_cast<double>(absoluteBounds.y()) / ocrImage.height(),
                                 static_cast<double>(absoluteBounds.width()) / ocrImage.width(),

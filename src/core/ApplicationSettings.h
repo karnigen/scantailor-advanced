@@ -10,6 +10,7 @@
 #include <QSize>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 
 #include "SettingsStore.h"
 
@@ -96,6 +97,22 @@ class ApplicationSettings {
 
   void setLanguage(const QString& language);
 
+  QString getPageNumberOcrModel() const;
+
+  bool setPageNumberOcrModel(const QString& model);
+
+  QString getOllamaHost() const;
+
+  bool setOllamaHost(const QString& host);
+
+  int getOllamaPort() const;
+
+  bool setOllamaPort(int port);
+
+  QStringList getOllamaModels() const;
+
+  void setOllamaModels(const QStringList& models);
+
   QString getUnits() const;
 
   void setUnits(const QString& units);
@@ -145,6 +162,8 @@ class ApplicationSettings {
   static const QSizeF DEFAULT_MAX_LOGICAL_THUMBNAIL_SIZE;
   static const bool DEFAULT_SINGLE_COLUMN_THUMBNAIL_DISPLAY;
   static const QString DEFAULT_LANGUAGE;
+  static const QString DEFAULT_PAGE_NUMBER_OCR_MODEL;
+  static const QString DEFAULT_OLLAMA_HOST;
   static const QString DEFAULT_UNITS;
   static const QString DEFAULT_PROFILE;
   static const bool DEFAULT_SHOW_CANCELING_SELECTION_QUESTION;
@@ -168,6 +187,10 @@ class ApplicationSettings {
   static const QString MAX_LOGICAL_THUMBNAIL_SIZE_KEY;
   static const QString SINGLE_COLUMN_THUMBNAIL_DISPLAY_KEY;
   static const QString LANGUAGE_KEY;
+  static const QString PAGE_NUMBER_OCR_MODEL_KEY;
+  static const QString OLLAMA_HOST_KEY;
+  static const QString OLLAMA_PORT_KEY;
+  static const QString OLLAMA_MODELS_KEY;
   static const QString UNITS_KEY;
   static const QString CURRENT_PROFILE_KEY;
   static const QString SHOW_CANCELING_SELECTION_QUESTION_KEY;

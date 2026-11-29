@@ -81,7 +81,7 @@ std::vector<PageWarning> SequenceAnalyzer::analyze(const std::vector<PageObserva
       reliable = number.has_value();
     } else if (page.recognizedNumber.isEmpty()) {
       warnings.push_back({index, WarningKind::NoNumber});
-    } else if (page.confidence < minimumConfidence) {
+    } else if (page.confidence >= 0.0 && page.confidence < minimumConfidence) {
       warnings.push_back({index, WarningKind::LowConfidence});
     } else {
       number = parseNumber(page.recognizedNumber);

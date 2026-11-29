@@ -3,8 +3,12 @@
 
 #include "../filters/page_number/OcrEngine.h"
 
+#include <QCoreApplication>
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+
+#include <memory>
 
 TEST_CASE("PageNumberOcrTestSuite / parse dashed folio and preserve confidence and bounds") {
   const QByteArray tsv(
@@ -41,6 +45,82 @@ TEST_CASE("PageNumberOcrTestSuite / retain only ASCII digits in OCR token") {
 
   REQUIRE(candidates.size() == 1);
   CHECK(candidates[0].number == "24");
+}
+
+TEST_CASE("PageNumberOcrTestSuite / parse an Ollama Qwen page number") {
+  const QByteArray response(R"({"response":"{\"number\":\"204\"}"})");
+  std::vector<page_number::OcrCandidate> candidates;
+  QString errorMessage;
+
+  REQUIRE(page_number::OcrEngine::parseOllamaResponse(response, &candidates, &errorMessage));
+
+  REQUIRE(candidates.size() == 1);
+  CHECK(candidates[0].number == "204");
+  CHECK(candidates[0].confidence == -1.0);
+  CHECK(candidates[0].bounds.isNull());
+  CHECK(errorMessage.isEmpty());
+}
+
+TEST_CASE("PageNumberOcrTestSuite / treat an explicit Ollama NONE answer as no detected number") {
+  const QByteArray response(R"({"response":"{\"number\":\"NONE\"}"})");
+  std::vector<page_number::OcrCandidate> candidates;
+  QString errorMessage;
+
+  REQUIRE(page_number::OcrEngine::parseOllamaResponse(response, &candidates, &errorMessage));
+
+  CHECK(candidates.empty());
+  CHECK(errorMessage.isEmpty());
+}
+
+TEST_CASE("PageNumberOcrTestSuite / reject Ollama answers that are not page numbers") {
+  const QByteArray response(R"({"response":"{\"number\":\"page 204\"}"})");
+  std::vector<page_number::OcrCandidate> candidates;
+  QString errorMessage;
+
+  CHECK_FALSE(page_number::OcrEngine::parseOllamaResponse(response, &candidates, &errorMessage));
+
+  CHECK(candidates.empty());
+  CHECK_FALSE(errorMessage.isEmpty());
+}
+
+TEST_CASE("PageNumberOcrTestSuite / report when Ollama reaches the output token limit") {
+  const QByteArray response(R"({"response":"","done_reason":"length"})");
+  std::vector<page_number::OcrCandidate> candidates;
+  QString errorMessage;
+
+  CHECK_FALSE(page_number::OcrEngine::parseOllamaResponse(response, &candidates, &errorMessage));
+
+  CHECK(candidates.empty());
+  CHECK(errorMessage.contains("token limit"));
+}
+
+TEST_CASE("PageNumberOcrTestSuite / recognize a real crop through the local Ollama API", "[ollama-integration]") {
+  const QString imagePath = qEnvironmentVariable("SCANTAILOR_OLLAMA_TEST_IMAGE");
+  if (imagePath.isEmpty()) {
+    SKIP("Set SCANTAILOR_OLLAMA_TEST_IMAGE to opt in to a local Ollama integration test.");
+  }
+  const QString expectedNumber = qEnvironmentVariable("SCANTAILOR_OLLAMA_EXPECTED_NUMBER");
+  if (expectedNumber.isEmpty()) {
+    SKIP("Set SCANTAILOR_OLLAMA_EXPECTED_NUMBER to the printed number in the test crop.");
+  }
+  const QString model = qEnvironmentVariable("SCANTAILOR_OLLAMA_TEST_MODEL", QStringLiteral("qwen3-vl:4b"));
+
+  std::unique_ptr<QCoreApplication> application;
+  if (!QCoreApplication::instance()) {
+    static int argc = 1;
+    static char appName[] = "core_tests";
+    static char* argv[] = {appName, nullptr};
+    application = std::make_unique<QCoreApplication>(argc, argv);
+  }
+
+  const QImage image(imagePath);
+  REQUIRE_FALSE(image.isNull());
+  std::vector<page_number::OcrCandidate> candidates;
+  QString errorMessage;
+  REQUIRE(page_number::OcrEngine::recognizeOllama(image, model, &candidates, &errorMessage));
+
+  REQUIRE(candidates.size() == 1);
+  CHECK(candidates[0].number == expectedNumber);
 }
 
 TEST_CASE("PageNumberOcrTestSuite / invoke optional Tesseract with an image pipe") {

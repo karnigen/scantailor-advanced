@@ -17,4 +17,6 @@ class TestUxQt : public QObject {
   void testConfigurationDialogShowsPathsAndReloadsSettings();
   void testSingleColumnSettingUpdatesButtonState();
   void testSettingsDialogRestoresTiffCompressionDefaults();
+  void testSettingsDialogSelectsPageNumberOcrModel();
+  void testSettingsDialogDiscoversOllamaModels();
 };

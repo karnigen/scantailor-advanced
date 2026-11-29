@@ -5,8 +5,12 @@
 #pragma once
 
 #include <QDialog>
+#include <QStringList>
 
 #include "ui_SettingsDialog.h"
+
+class QNetworkAccessManager;
+class QNetworkReply;
 
 class SettingsDialog : public QDialog {
   Q_OBJECT
@@ -23,10 +27,14 @@ class SettingsDialog : public QDialog {
 
  private:
   bool commitChanges();
+  void refreshOllamaModels();
+  void updateOllamaModels(const QStringList& models, const QString& status);
 
  private slots:
   void blackOnWhiteDetectionToggled(bool checked);
 
  private:
   Ui::SettingsDialog ui;
+  QNetworkAccessManager* m_ollamaNetworkManager = nullptr;
+  QNetworkReply* m_ollamaModelReply = nullptr;
 };

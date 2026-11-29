@@ -729,6 +729,112 @@ Higher limits can exhaust memory.</string>
        </item>
       </layout>
      </widget>
+     <widget class="QWidget" name="pageNumberOcrTab">
+      <attribute name="title">
+       <string>Page number OCR</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="pageNumberOcrLayout">
+       <item>
+        <widget class="QGroupBox" name="pageNumberOcrGroupBox">
+         <property name="title">
+          <string>Local Ollama model</string>
+         </property>
+         <layout class="QFormLayout" name="pageNumberOcrFormLayout">
+          <item row="0" column="0">
+           <widget class="QLabel" name="ollamaHostLabel">
+            <property name="text">
+             <string>Server address:</string>
+            </property>
+            <property name="buddy">
+             <cstring>ollamaHostEdit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QLineEdit" name="ollamaHostEdit">
+            <property name="toolTip">
+             <string>Ollama server host name or IP address, without the scheme or port.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="ollamaPortLabel">
+            <property name="text">
+             <string>Port:</string>
+            </property>
+            <property name="buddy">
+             <cstring>ollamaPortSB</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QSpinBox" name="ollamaPortSB">
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>65535</number>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="pageNumberOcrModelLabel">
+            <property name="text">
+             <string>Installed model:</string>
+            </property>
+            <property name="buddy">
+             <cstring>pageNumberOcrModelBox</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QComboBox" name="pageNumberOcrModelBox"/>
+          </item>
+          <item row="3" column="0">
+           <widget class="QPushButton" name="refreshOllamaModelsButton">
+            <property name="text">
+             <string>Refresh model list</string>
+            </property>
+           </widget>
+          </item>
+          <item row="3" column="1">
+           <widget class="QLabel" name="pageNumberOcrHelpLabel">
+            <property name="text">
+             <string>Installed models are read from Ollama and cached in the application config file. The selected model is used by Page Number Check in all projects.</string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="0" colspan="2">
+           <widget class="QLabel" name="ollamaModelsStatusLabel">
+            <property name="text">
+             <string/>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <spacer name="pageNumberOcrVerticalSpacer">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>0</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
     </widget>
    </item>
    <item>

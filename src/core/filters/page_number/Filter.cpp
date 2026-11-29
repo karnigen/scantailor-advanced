@@ -115,6 +115,8 @@ void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& pageInfo) {
 QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {
   QDomElement filterEl(doc.createElement("page-number-check"));
   filterEl.setAttribute("language", m_settings->language());
+  filterEl.setAttribute("ocr-engine", m_settings->ocrBackend() == OcrBackend::Ollama ? "ollama" : "tesseract");
+  filterEl.setAttribute("ollama-model", m_settings->ollamaModel());
 
   appendRegion(doc, filterEl, m_settings->defaultRegion());
 
@@ -177,6 +179,17 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
   const QString language = filterEl.attribute("language");
   if (!language.isEmpty()) {
     m_settings->setLanguage(language);
+  }
+  const QString ocrEngine = filterEl.attribute("ocr-engine");
+  const bool hasStoredOcrEngine = filterEl.hasAttribute("ocr-engine");
+  if (ocrEngine == QLatin1String("tesseract")) {
+    m_settings->setOcrBackend(OcrBackend::Tesseract);
+  } else if (ocrEngine == QLatin1String("ollama")) {
+    m_settings->setOcrBackend(OcrBackend::Ollama);
+  }
+  const QString ollamaModel = filterEl.attribute("ollama-model");
+  if (!ollamaModel.isEmpty()) {
+    m_settings->setOllamaModel(ollamaModel);
   }
 
   bool hasDefaultRegion = false;
@@ -242,8 +255,8 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
         m_settings->setRegionForPage(pageId, *region);
       }
     }
-    if (!pendingFilteredRegion && !hasMultipleLegacyRegions && pageEl.attribute("processed") == QLatin1String("1")
-        && (recognized.isEmpty() || isAsciiNumber(recognized))) {
+    if (hasStoredOcrEngine && !pendingFilteredRegion && !hasMultipleLegacyRegions
+        && pageEl.attribute("processed") == QLatin1String("1") && (recognized.isEmpty() || isAsciiNumber(recognized))) {
       double confidence = -1.0;
       readDouble(pageEl, "confidence", &confidence);
       double boxX = 0.0;
