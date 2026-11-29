@@ -29,4 +29,5 @@ class TestUxQt : public QObject {
   void testPageNumberRegionApplyAndProjectRoundTrip();
   void testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr();
   void testPageNumberStatisticsSummarizeProjectResults();
+  void testPageNumberThumbnailColorsAndMarkers();
 };

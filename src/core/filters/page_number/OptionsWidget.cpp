@@ -172,7 +172,10 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 
   auto* verificationGroup = new CollapsibleGroupBox(tr("Verify"), this);
   verificationGroup->setObjectName(QStringLiteral("pageNumberVerificationGroup"));
-  verificationGroup->setToolTip(tr("Review and confirm the recognized page number."));
+  verificationGroup->setToolTip(
+      tr("Thumbnail colors: green = confirmed, blue = current OCR, gray = old OCR, "
+         "red = unconfirmed manual number, purple = no OCR result.\n"
+         "! = warning."));
   auto* verificationLayout = new QVBoxLayout(verificationGroup);
   m_resultMessage->setWordWrap(true);
   m_resultMessage->setObjectName(QStringLiteral("pageNumberResultMessage"));
@@ -183,8 +186,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   connect(m_resultMessageTimer, &QTimer::timeout, this, &OptionsWidget::updateResultMessage);
   m_resultMessage->setToolTip(
       tr("Tesseract confidence is an OCR score from 0 to 100, not a calibrated probability. Ollama does not provide "
-         "a confidence score. Low-confidence results are reported as text warnings. An asterisk on a thumbnail marks "
-         "a manually entered page number; the toolbar's six-spoked icon separately highlights statistical outliers."));
+         "a confidence score. Low-confidence results are reported as text warnings. The toolbar's six-spoked icon "
+         "separately highlights statistical outliers."));
   verificationLayout->addWidget(m_resultMessage);
   m_manualNumber->setObjectName(QStringLiteral("confirmedPageNumberEdit"));
   m_manualNumber->setValidator(new QRegularExpressionValidator(

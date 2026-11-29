@@ -41,10 +41,12 @@ struct PageResult {
   QString errorMessage;
 };
 
+enum class ThumbnailState { NoOcr, CurrentOcr, StaleOcr, Manual, Confirmed, NoNumber };
+
 struct ThumbnailNumber {
   QString text;
+  ThumbnailState state = ThumbnailState::NoOcr;
   bool warning = false;
-  bool manuallySet = false;
 };
 
 class Settings : public QObject {

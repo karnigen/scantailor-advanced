@@ -15,6 +15,7 @@
 #include <core/NullTaskStatus.h>
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
+#include <filters/page_layout/Thumbnail.h>
 #include <filters/page_number/Filter.h>
 #include <filters/page_number/ImageView.h>
 #include <filters/page_number/OcrEngine.h>
@@ -43,6 +44,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -111,6 +113,90 @@ void TestUxQt::testButtonClickEmitsSignal() {
 
   QTest::mouseClick(&button, Qt::LeftButton);
   QCOMPARE(spy.count(), 2);
+}
+
+void TestUxQt::testPageNumberThumbnailColorsAndMarkers() {
+  using page_number::ThumbnailNumber;
+  using page_number::ThumbnailState;
+  const QRectF pageRect(0.0, 0.0, 100.0, 160.0);
+  const ImageTransformation transform(pageRect, Dpi(300, 300));
+  const page_layout::Params params(Margins(0.0, 0.0, 0.0, 0.0), pageRect, pageRect, QSizeF(100.0, 160.0),
+                                   page_layout::Alignment(), false);
+  auto render = [&](const ThumbnailNumber& number, const QSize& size) {
+    page_layout::Thumbnail thumbnail({}, QSizeF(size), ImageId(), params, transform, QPolygonF(pageRect), false,
+                                     number);
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(Qt::black);
+    QPainter painter(&image);
+    thumbnail.paintOverImage(painter, QTransform(), QTransform());
+    painter.end();
+    return image;
+  };
+  auto hasColor = [](const QImage& image, const auto& matches) {
+    int count = 0;
+    for (int y = 0; y < image.height(); ++y) {
+      for (int x = 0; x < image.width(); ++x) {
+        if (matches(image.pixelColor(x, y))) {
+          ++count;
+        }
+      }
+    }
+    return count > 20;
+  };
+  const QSize size(100, 174);
+  ThumbnailNumber number;
+  number.text = "8";
+  number.state = ThumbnailState::CurrentOcr;
+  QVERIFY(hasColor(render(number, size), [](const QColor& c) {
+    return c.blue() > c.red() * 2 && c.blue() > c.green() && c.blue() > 150 && c.red() < 60;
+  }));
+  number.state = ThumbnailState::Confirmed;
+  QVERIFY(hasColor(render(number, size),
+                   [](const QColor& c) { return c.green() > c.red() * 2 && c.green() > c.blue() && c.red() < 60; }));
+  number.state = ThumbnailState::Manual;
+  QVERIFY(hasColor(render(number, size),
+                   [](const QColor& c) { return c.red() > c.green() * 2 && c.red() > c.blue() * 2 && c.red() > 150; }));
+  number.state = ThumbnailState::StaleOcr;
+  QVERIFY(hasColor(render(number, size), [](const QColor& c) {
+    return c.red() >= 80 && c.red() <= 120 && qAbs(c.red() - c.green()) < 10 && qAbs(c.red() - c.blue()) < 15;
+  }));
+  number.state = ThumbnailState::NoOcr;
+  number.text = "?";
+  QVERIFY(hasColor(render(number, size), [](const QColor& c) {
+    return c.red() > c.green() && c.blue() > c.red() && c.green() < 70 && c.blue() > 140;
+  }));
+
+  number.state = ThumbnailState::Confirmed;
+  number.text = "8";
+  for (const QSize& thumbSize : {QSize(100, 174), QSize(35, 70)}) {
+    const QImage plain = render(number, thumbSize);
+    number.warning = true;
+    const QImage warned = render(number, thumbSize);
+    number.warning = false;
+    int warningPixels = 0;
+    int plainWarningPixels = 0;
+    int numberPixels = 0;
+    const int lowerHalf = 14 + (thumbSize.height() - 14) / 2;
+    for (int y = 0; y < thumbSize.height(); ++y) {
+      for (int x = 0; x < thumbSize.width(); ++x) {
+        const QColor c = warned.pixelColor(x, y);
+        const QColor p = plain.pixelColor(x, y);
+        if (c.red() > 200 && c.green() > 180 && c.blue() < 150) {
+          QVERIFY(y < lowerHalf);
+          ++warningPixels;
+        }
+        if (p.red() > 200 && p.green() > 180 && p.blue() < 150) {
+          ++plainWarningPixels;
+        }
+        if (y >= lowerHalf && c.red() > 220 && c.green() > 220 && c.blue() > 220) {
+          ++numberPixels;
+        }
+      }
+    }
+    QVERIFY(warningPixels > 3);
+    QCOMPARE(plainWarningPixels, 0);
+    QVERIFY(numberPixels > 2);
+  }
 }
 
 void TestUxQt::testCheckBoxToggleChangesState() {

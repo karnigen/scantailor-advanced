@@ -547,7 +547,9 @@ std::unordered_map<PageId, ThumbnailNumber> Settings::thumbnailNumbers(
 
   std::unordered_map<PageId, ThumbnailNumber> numbers;
   std::vector<PageObservation> observations;
+  std::vector<bool> currentResults;
   observations.reserve(orderedPageIds.size());
+  currentResults.reserve(orderedPageIds.size());
   for (const PageId& pageId : orderedPageIds) {
     const auto resultIt = pageResults.find(pageId);
     const PageResult result = resultIt == pageResults.end() ? PageResult() : resultIt->second;
@@ -559,17 +561,22 @@ std::unordered_map<PageId, ThumbnailNumber> Settings::thumbnailNumbers(
     ThumbnailNumber thumbnail;
     if (result.confirmedNoNumber) {
       thumbnail.text = QStringLiteral("-");
+      thumbnail.state = ThumbnailState::NoNumber;
     } else if (!result.manualNumber.isEmpty()) {
       thumbnail.text = result.manualNumber;
-      thumbnail.manuallySet = true;
+      thumbnail.state = result.confirmedNumber ? ThumbnailState::Confirmed : ThumbnailState::Manual;
     } else if (!result.recognizedNumber.isEmpty()) {
       thumbnail.text = result.recognizedNumber;
-      thumbnail.warning = !currentResult && !result.confirmedNumber;
+      thumbnail.state = result.confirmedNumber ? ThumbnailState::Confirmed
+                        : currentResult        ? ThumbnailState::CurrentOcr
+                                               : ThumbnailState::StaleOcr;
     } else {
       thumbnail.text = QStringLiteral("?");
-      thumbnail.warning = true;
     }
+    thumbnail.warning = currentResult && !result.errorMessage.isEmpty() && !result.confirmedNumber
+                        && result.manualNumber.isEmpty() && !result.confirmedNoNumber;
     numbers.emplace(pageId, std::move(thumbnail));
+    currentResults.push_back(currentResult);
 
     observations.push_back({currentResult || result.confirmedNumber ? result.recognizedNumber : QString(),
                             currentResult && !result.confirmedNumber ? result.confidence : -1.0, result.manualNumber,
@@ -579,6 +586,9 @@ std::unordered_map<PageId, ThumbnailNumber> Settings::thumbnailNumbers(
 
   for (const PageWarning& warning : SequenceAnalyzer::analyze(observations)) {
     if (warning.pageIndex >= orderedPageIds.size() || warning.kind == WarningKind::BaselineOutlier) {
+      continue;
+    }
+    if (warning.kind == WarningKind::NoNumber && !currentResults[warning.pageIndex]) {
       continue;
     }
     numbers[orderedPageIds[warning.pageIndex]].warning = true;

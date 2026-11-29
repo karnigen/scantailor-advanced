@@ -21,17 +21,42 @@ Thumbnail::Thumbnail(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                      const ImageTransformation& xform,
                      const QPolygonF& physContentRect,
                      bool deviant,
-                     const QString& pageNumber,
-                     const bool pageNumberWarning,
-                     const bool pageNumberManuallySet)
-    : ThumbnailBase(std::move(thumbnailCache), maxSize, imageId, xform, xform.resultingRect(), pageNumber),
+                     const page_number::ThumbnailNumber& pageNumber)
+    : ThumbnailBase(std::move(thumbnailCache), maxSize, imageId, xform, xform.resultingRect(), pageNumber.text),
       m_params(params),
       m_virtContentRect(xform.transform().map(physContentRect).boundingRect()),
       m_virtOuterRect(xform.resultingRect()),
       m_deviant(deviant),
-      m_pageNumber(pageNumber),
-      m_pageNumberWarning(pageNumberWarning),
-      m_pageNumberManuallySet(pageNumberManuallySet) {}
+      m_pageNumber(pageNumber) {
+  if (!pageNumber.text.isEmpty()) {
+    QString state;
+    switch (pageNumber.state) {
+      case page_number::ThumbnailState::NoOcr:
+        state = pageNumber.warning ? tr("OCR failed or found no number") : tr("No OCR result");
+        break;
+      case page_number::ThumbnailState::CurrentOcr:
+        state = tr("Unconfirmed OCR result");
+        break;
+      case page_number::ThumbnailState::StaleOcr:
+        state = tr("Older OCR result");
+        break;
+      case page_number::ThumbnailState::Manual:
+        state = tr("Unconfirmed manual number");
+        break;
+      case page_number::ThumbnailState::Confirmed:
+        state = tr("Confirmed number");
+        break;
+      case page_number::ThumbnailState::NoNumber:
+        state = tr("Intentionally unnumbered");
+        break;
+    }
+    QString tip = tr("Page number: %1\n%2").arg(pageNumber.text, state);
+    if (pageNumber.warning) {
+      tip += tr("\nWarning: check page-number details");
+    }
+    setToolTip(tip);
+  }
+}
 
 void Thumbnail::paintOverImage(QPainter& painter, const QTransform& imageToDisplay, const QTransform& thumbToDisplay) {
   // We work in display coordinates because we want to be
@@ -97,33 +122,66 @@ void Thumbnail::paintOverImage(QPainter& painter, const QTransform& imageToDispl
   painter.setPen(pen);
   painter.drawRect(outerRect);
 
-  if (!m_pageNumber.isEmpty()) {
+  if (!m_pageNumber.text.isEmpty()) {
     const double fontSize = std::max(7.0, std::min(outerRect.height() * 0.34, 30.0));
     QFont font = painter.font();
     font.setBold(true);
     font.setPixelSize(qRound(fontSize));
     painter.setFont(font);
     const QFontMetricsF metrics(font);
-    const double badgeWidth = std::min(outerRect.width() * 0.86, metrics.horizontalAdvance(m_pageNumber) + fontSize);
-    const double badgeHeight = std::min(outerRect.height() * 0.48, fontSize * 1.55);
+    const double markerHeight = m_pageNumber.warning ? std::max(7.0, fontSize * 0.55) : 0.0;
+    const double badgeWidth
+        = std::min(outerRect.width() * 0.9,
+                   std::max(metrics.horizontalAdvance(m_pageNumber.text) + fontSize * 0.7, markerHeight + 4.0));
+    const double badgeHeight = std::min(outerRect.height() * 0.7, fontSize * 1.4 + markerHeight);
     const QRectF badgeRect(outerRect.center().x() - badgeWidth / 2.0, outerRect.center().y() - badgeHeight / 2.0,
                            badgeWidth, badgeHeight);
 
     painter.setPen(Qt::NoPen);
-    painter.setBrush(m_pageNumberWarning ? QColor(0xb7, 0x20, 0x20, 220) : QColor(0x20, 0x20, 0x20, 175));
+    QColor color;
+    switch (m_pageNumber.state) {
+      case page_number::ThumbnailState::NoOcr:
+        color = QColor(0x6a, 0x32, 0x9f);
+        break;
+      case page_number::ThumbnailState::CurrentOcr:
+        color = QColor(0x17, 0x5a, 0xb6);
+        break;
+      case page_number::ThumbnailState::StaleOcr:
+        color = QColor(0x60, 0x66, 0x6c);
+        break;
+      case page_number::ThumbnailState::Manual:
+        color = QColor(0xb3, 0x26, 0x1e);
+        break;
+      case page_number::ThumbnailState::Confirmed:
+        color = QColor(0x14, 0x73, 0x3c);
+        break;
+      case page_number::ThumbnailState::NoNumber:
+        color = QColor(0x37, 0x37, 0x37);
+        break;
+    }
+    painter.setBrush(color);
     painter.drawRoundedRect(badgeRect, badgeHeight * 0.15, badgeHeight * 0.15);
+    const QRectF textRect(badgeRect.left(), badgeRect.top() + markerHeight, badgeRect.width(),
+                          badgeRect.height() - markerHeight);
+    while (font.pixelSize() > 5
+           && (QFontMetricsF(font).horizontalAdvance(m_pageNumber.text) > textRect.width() - 4.0
+               || QFontMetricsF(font).height() > textRect.height())) {
+      font.setPixelSize(font.pixelSize() - 1);
+    }
+    painter.setFont(font);
     painter.setPen(Qt::white);
-    painter.drawText(badgeRect, Qt::AlignCenter, m_pageNumber);
-    if (m_pageNumberManuallySet) {
+    painter.drawText(textRect, Qt::AlignCenter, m_pageNumber.text);
+    if (m_pageNumber.warning) {
+      const int markerSize = qMax(7, qRound(markerHeight));
+      const QRectF markerRect(badgeRect.left(), badgeRect.top(), markerHeight, markerHeight);
+      painter.setPen(Qt::NoPen);
+      painter.setBrush(QColor(0xff, 0xe0, 0x70));
+      painter.drawEllipse(markerRect);
       QFont markerFont(font);
-      const int markerSize = qMax(8, qRound(fontSize * 0.65));
       markerFont.setPixelSize(markerSize);
       painter.setFont(markerFont);
-      const double markerExtent = static_cast<double>(markerSize);
-      const QRectF markerRect(badgeRect.right() - markerExtent * 1.1, badgeRect.top() + markerExtent * 0.05,
-                              markerExtent, markerExtent);
-      painter.setPen(QColor(255, 235, 130));
-      painter.drawText(markerRect, Qt::AlignCenter, QStringLiteral("*"));
+      painter.setPen(QColor(0x22, 0x22, 0x22));
+      painter.drawText(markerRect, Qt::AlignCenter, QStringLiteral("!"));
     }
   }
 

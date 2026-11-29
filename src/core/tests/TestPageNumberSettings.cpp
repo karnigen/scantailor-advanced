@@ -166,7 +166,7 @@ TEST_CASE("PageNumberSettingsTestSuite / display manual or current OCR number on
   CHECK(settings.displayNumberForPage(pageId) == "14");
 }
 
-TEST_CASE("PageNumberSettingsTestSuite / mark manually entered thumbnail numbers") {
+TEST_CASE("PageNumberSettingsTestSuite / distinguish OCR and confirmed manual thumbnail numbers") {
   const std::vector<PageId> pages{PageId(ImageId(std::filesystem::path("ocr-page.tif"))),
                                   PageId(ImageId(std::filesystem::path("manual-page.tif")))};
   page_number::Settings settings;
@@ -177,9 +177,66 @@ TEST_CASE("PageNumberSettingsTestSuite / mark manually entered thumbnail numbers
   const auto numbers = settings.thumbnailNumbers(pages);
 
   CHECK(numbers.at(pages[0]).text == "12");
-  CHECK_FALSE(numbers.at(pages[0]).manuallySet);
+  CHECK(numbers.at(pages[0]).state == page_number::ThumbnailState::CurrentOcr);
   CHECK(numbers.at(pages[1]).text == "13");
-  CHECK(numbers.at(pages[1]).manuallySet);
+  CHECK(numbers.at(pages[1]).state == page_number::ThumbnailState::Confirmed);
+}
+
+TEST_CASE("PageNumberSettingsTestSuite / distinguish thumbnail states from warnings") {
+  using page_number::ThumbnailState;
+  const PageId pageId(ImageId(std::filesystem::path("thumbnail-status.tif")));
+  page_number::Settings settings;
+  auto thumbnail = [&]() { return settings.thumbnailNumbers({pageId}).at(pageId); };
+
+  CHECK(thumbnail().text == "?");
+  CHECK(thumbnail().state == ThumbnailState::NoOcr);
+  CHECK_FALSE(thumbnail().warning);
+
+  settings.setOcrResult(pageId, "iv", 12.0, QRectF(), QString(), settings.configurationRevision());
+  CHECK(thumbnail().state == ThumbnailState::CurrentOcr);
+  CHECK(thumbnail().warning);
+  settings.setOcrResult(pageId, "iv", 90.0, QRectF(), QString(), settings.configurationRevision());
+  CHECK(thumbnail().state == ThumbnailState::CurrentOcr);
+  CHECK_FALSE(thumbnail().warning);
+  REQUIRE(settings.setRegionForPage(pageId, QRectF(0.2, 0.2, 0.1, 0.1)));
+  CHECK(thumbnail().state == ThumbnailState::StaleOcr);
+  CHECK_FALSE(thumbnail().warning);
+  REQUIRE(settings.setNumberConfirmed(pageId, true));
+  CHECK(thumbnail().state == ThumbnailState::Confirmed);
+  CHECK_FALSE(thumbnail().warning);
+
+  REQUIRE(settings.setManualNumber(pageId, QString::fromUtf8("١٢")));
+  CHECK(thumbnail().state == ThumbnailState::Confirmed);
+  REQUIRE(settings.setNumberConfirmed(pageId, false));
+  CHECK(thumbnail().state == ThumbnailState::Manual);
+
+  settings.setConfirmedNoNumber(pageId, true);
+  CHECK(thumbnail().state == ThumbnailState::NoNumber);
+  CHECK(thumbnail().text == "-");
+  CHECK_FALSE(thumbnail().warning);
+}
+
+TEST_CASE("PageNumberSettingsTestSuite / retain OCR and sequence warnings independently of thumbnail state") {
+  using page_number::ThumbnailState;
+  const std::vector<PageId> pages{PageId(ImageId(std::filesystem::path("warning-one.tif"))),
+                                  PageId(ImageId(std::filesystem::path("warning-four.tif"))),
+                                  PageId(ImageId(std::filesystem::path("warning-error.tif"))),
+                                  PageId(ImageId(std::filesystem::path("warning-empty.tif")))};
+  page_number::Settings settings;
+  const auto revision = settings.configurationRevision();
+  settings.setOcrResult(pages[0], "1", 90.0, QRectF(), QString(), revision);
+  settings.setOcrResult(pages[1], "4", 90.0, QRectF(), QString(), revision);
+  REQUIRE(settings.setNumberConfirmed(pages[1], true));
+  settings.setOcrResult(pages[2], QString(), -1.0, QRectF(), "OCR error", revision);
+  settings.setOcrResult(pages[3], QString(), -1.0, QRectF(), QString(), revision);
+
+  const auto numbers = settings.thumbnailNumbers(pages);
+  CHECK(numbers.at(pages[1]).state == ThumbnailState::Confirmed);
+  CHECK(numbers.at(pages[1]).warning);
+  CHECK(numbers.at(pages[2]).state == ThumbnailState::NoOcr);
+  CHECK(numbers.at(pages[2]).warning);
+  CHECK(numbers.at(pages[3]).state == ThumbnailState::NoOcr);
+  CHECK(numbers.at(pages[3]).warning);
 }
 
 TEST_CASE("PageNumberSettingsTestSuite / flag sequence gaps and suppress an intentional section boundary") {
