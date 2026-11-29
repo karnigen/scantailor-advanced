@@ -15,6 +15,7 @@
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
 #include <QSignalBlocker>
+#include <QTimer>
 #include <QToolTip>
 #include <QVBoxLayout>
 
@@ -52,6 +53,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_applyToButton(new QPushButton(tr("Apply to ..."), this)),
       m_engineMessage(new QLabel(this)),
       m_resultMessage(new QLabel(this)),
+      m_resultMessageTimer(new QTimer(this)),
       m_warningMessage(new QLabel(this)),
       m_statisticsMessage(new QLabel(this)),
       m_manualNumber(new QLineEdit(this)),
@@ -175,6 +177,10 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_resultMessage->setWordWrap(true);
   m_resultMessage->setObjectName(QStringLiteral("pageNumberResultMessage"));
   m_resultMessage->setTextFormat(Qt::RichText);
+  m_resultMessageTimer->setObjectName(QStringLiteral("pageNumberResultMessageTimer"));
+  m_resultMessageTimer->setSingleShot(true);
+  m_resultMessageTimer->setInterval(1500);
+  connect(m_resultMessageTimer, &QTimer::timeout, this, &OptionsWidget::updateResultMessage);
   m_resultMessage->setToolTip(
       tr("Tesseract confidence is an OCR score from 0 to 100, not a calibrated probability. Ollama does not provide "
          "a confidence score. Low-confidence results are reported as text warnings. An asterisk on a thumbnail marks "
@@ -271,6 +277,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     if (!m_settings->setNumberConfirmed(m_pageId, confirmed)) {
       const QSignalBlocker blocker(m_validNumber);
       m_validNumber->setChecked(false);
+      m_resultMessageTimer->stop();
       m_resultMessage->setText(tr("No number to confirm"));
       m_resultMessage->setToolTip(tr("Enter a page number or recognize one before confirming it."));
       return;
@@ -462,6 +469,7 @@ void OptionsWidget::saveRegion(const QRectF& region) {
 }
 
 void OptionsWidget::updateResultMessage() {
+  m_resultMessageTimer->stop();
   const PageResult result = m_settings->pageResult(m_pageId);
   const bool current = result.processed && result.configurationRevision == m_settings->configurationRevision()
                        && result.regionRevision == m_settings->regionRevision(m_pageId);
@@ -499,6 +507,12 @@ void OptionsWidget::updateResultMessage() {
     m_resultMessage->setToolTip(
         tr("Review the OCR candidate and confidence, then confirm or correct the page number."));
   }
+}
+
+void OptionsWidget::showTemporaryResultMessage(const QString& message, const QString& toolTip) {
+  m_resultMessage->setText(message);
+  m_resultMessage->setToolTip(toolTip);
+  m_resultMessageTimer->start();
 }
 
 void OptionsWidget::updateSummary() {
@@ -604,10 +618,10 @@ void OptionsWidget::updateSummary() {
 
 void OptionsWidget::recognizeCurrentPage() {
   if (m_settings->pageResult(m_pageId).confirmedNumber) {
-    m_resultMessage->setText(tr("Confirmed; OCR skipped"));
-    m_resultMessage->setToolTip(tr("Uncheck Valid number to recognize this page again."));
+    showTemporaryResultMessage(tr("Confirmed; OCR skipped"), tr("Uncheck Valid number to recognize this page again."));
     return;
   }
+  m_resultMessageTimer->stop();
   m_resultMessage->setText(tr("Page number recognition queued."));
   emit pageNumberRecognitionRequested(m_pageId);
   showRecognitionFeedback();
@@ -637,9 +651,10 @@ void OptionsWidget::showRecognitionDialog() {
       ++queued;
     }
     if (skipped) {
-      m_resultMessage->setText(tr("OCR queued: %1; confirmed skipped: %2").arg(queued).arg(skipped));
-      m_resultMessage->setToolTip(tr("Confirmed numbers are skipped. Uncheck Valid number to recognize them again."));
+      showTemporaryResultMessage(tr("OCR queued: %1; confirmed skipped: %2").arg(queued).arg(skipped),
+                                 tr("Confirmed numbers are skipped. Uncheck Valid number to recognize them again."));
     } else {
+      m_resultMessageTimer->stop();
       m_resultMessage->setText(tr("Page number recognition queued."));
       showRecognitionFeedback();
     }

@@ -640,6 +640,53 @@ void TestUxQt::testPageNumberCandidateEmphasizesNumberWithoutUnavailableText() {
   QVERIFY(!resultMessage->text().contains(QStringLiteral("unavailable")));
 }
 
+void TestUxQt::testPageNumberSkippedRecognitionMessageIsTemporary() {
+  auto settings = std::make_shared<page_number::Settings>();
+  auto pages = std::make_shared<ProjectPages>();
+  const PageSelectionAccessor selection(std::make_shared<EmptyPageSelectionProvider>());
+  const PageId first(ImageId(std::filesystem::path("confirmed-page.tif")));
+  const PageId second(ImageId(std::filesystem::path("next-page.tif")));
+  settings->setOcrResult(first, QStringLiteral("5"), -1.0, QRectF(), QString(), settings->configurationRevision());
+  QVERIFY(settings->setNumberConfirmed(first, true));
+  settings->setOcrResult(second, QStringLiteral("6"), -1.0, QRectF(), QString(), settings->configurationRevision());
+
+  page_number::OptionsWidget widget(settings, pages, selection);
+  widget.preUpdateUI(first);
+  auto* result = widget.findChild<QLabel*>(QStringLiteral("pageNumberResultMessage"));
+  auto* timer = widget.findChild<QTimer*>(QStringLiteral("pageNumberResultMessageTimer"));
+  QVERIFY(result);
+  QVERIFY(timer);
+  timer->setInterval(100);
+  const QString candidate = QStringLiteral("OCR candidate: <b><big>5</big></b>");
+  QCOMPARE(result->text(), candidate);
+  widget.recognizeCurrentPage();
+  QCOMPARE(result->text(), QStringLiteral("Confirmed; OCR skipped"));
+  QTest::qWait(60);
+  widget.recognizeCurrentPage();
+  QTest::qWait(60);
+  QCOMPARE(result->text(), QStringLiteral("Confirmed; OCR skipped"));
+  QTRY_COMPARE(result->text(), candidate);
+
+  auto* recognize = widget.findChild<QPushButton*>(QStringLiteral("recognizePages"));
+  QVERIFY(recognize);
+  recognize->click();
+  auto* dialog = widget.findChild<QDialog*>(QStringLiteral("pageNumberRecognitionDialog"));
+  QVERIFY(dialog);
+  auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
+  QVERIFY(buttons);
+  buttons->button(QDialogButtonBox::Ok)->click();
+  QCOMPARE(result->text(), QStringLiteral("OCR queued: 0; confirmed skipped: 1"));
+  QTRY_COMPARE(result->text(), candidate);
+
+  widget.recognizeCurrentPage();
+  widget.preUpdateUI(second);
+  QCOMPARE(result->text(), QStringLiteral("OCR candidate: <b><big>6</big></b>"));
+  widget.recognizeCurrentPage();
+  QCOMPARE(result->text(), QStringLiteral("Page number recognition queued."));
+  QTest::qWait(150);
+  QCOMPARE(result->text(), QStringLiteral("Page number recognition queued."));
+}
+
 void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
   auto settings = std::make_shared<page_number::Settings>();
   auto pages = std::make_shared<ProjectPages>();

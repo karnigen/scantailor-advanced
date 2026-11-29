@@ -22,6 +22,7 @@ class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QTimer;
 class ProjectPages;
 
 namespace page_number {
@@ -62,6 +63,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void saveCurrentRegion();
   void saveRegion(const QRectF& region);
   void updateResultMessage();
+  void showTemporaryResultMessage(const QString& message, const QString& toolTip);
   void updateSummary();
   void showRecognitionFeedback();
   void showApplyToDialog();
@@ -93,6 +95,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QPushButton* m_applyToButton;
   QLabel* m_engineMessage;
   QLabel* m_resultMessage;
+  QTimer* m_resultMessageTimer;
   QLabel* m_warningMessage;
   QLabel* m_statisticsMessage;
   QLineEdit* m_manualNumber;
