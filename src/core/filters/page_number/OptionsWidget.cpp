@@ -39,10 +39,10 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     : m_settings(std::move(settings)),
       m_pages(std::move(pages)),
       m_pageSelectionAccessor(pageSelectionAccessor),
-      m_autoRecognitionCheckBox(new QCheckBox(tr("Automatically recognize pages"), this)),
+      m_autoRecognitionCheckBox(new QCheckBox(tr("Automatic OCR"), this)),
       m_ocrBackendCombo(new QComboBox(this)),
       m_processingIndicator(new QLabel(this)),
-      m_languageLabel(new QLabel(tr("Tesseract language"), this)),
+      m_languageLabel(new QLabel(tr("Language"), this)),
       m_languageCombo(new QComboBox(this)),
       m_xSpin(new QDoubleSpinBox(this)),
       m_ySpin(new QDoubleSpinBox(this)),
@@ -55,15 +55,16 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_warningMessage(new QLabel(this)),
       m_statisticsMessage(new QLabel(this)),
       m_manualNumber(new QLineEdit(this)),
-      m_sectionStart(new QCheckBox(tr("Intentional numbering change (start a new section)"), this)),
-      m_confirmNoNumber(new QCheckBox(tr("This page intentionally has no number"), this)),
+      m_sectionStart(new QCheckBox(tr("New section"), this)),
+      m_confirmNoNumber(new QCheckBox(tr("No number"), this)),
       m_recognizeButton(new QPushButton(tr("Recognize ..."), this)),
       m_cancelRecognitionButton(new QPushButton(tr("Cancel OCR"), this)),
       m_saveRegionButton(new QPushButton(tr("Save region..."), this)) {
   auto* layout = new QVBoxLayout(this);
 
-  auto* recognitionGroup = new CollapsibleGroupBox(tr("Page number recognition"), this);
+  auto* recognitionGroup = new CollapsibleGroupBox(tr("Recognition"), this);
   recognitionGroup->setObjectName(QStringLiteral("pageNumberRecognitionGroup"));
+  recognitionGroup->setToolTip(tr("Page number recognition and OCR controls."));
   auto* recognitionLayout = new QVBoxLayout(recognitionGroup);
   m_autoRecognitionCheckBox->setObjectName(QStringLiteral("automaticPageNumberRecognition"));
   m_recognizeButton->setObjectName(QStringLiteral("recognizePages"));
@@ -74,10 +75,13 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
          "current result. Leave this off while editing regions to keep page navigation responsive."));
   recognitionLayout->addWidget(m_autoRecognitionCheckBox);
   auto* recognitionForm = new QFormLayout;
+  recognitionForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
   recognitionLayout->addLayout(recognitionForm);
 
   m_ocrBackendCombo->addItem(tr("Ollama (Qwen3-VL)"), QStringLiteral("ollama"));
-  m_ocrBackendCombo->addItem(tr("Tesseract (fallback)"), QStringLiteral("tesseract"));
+  m_ocrBackendCombo->addItem(tr("Tesseract"), QStringLiteral("tesseract"));
+  m_ocrBackendCombo->setToolTip(tr("Choose the OCR engine. Tesseract is the fallback engine."));
+  m_ocrBackendCombo->setMinimumWidth(180);
   auto* engineSelectorLayout = new QHBoxLayout;
   engineSelectorLayout->setContentsMargins(0, 0, 0, 0);
   engineSelectorLayout->setSpacing(6);
@@ -94,6 +98,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     languages.prepend(QStringLiteral("eng"));
   }
   m_languageCombo->addItems(languages);
+  m_languageLabel->setToolTip(tr("Select the language used by Tesseract OCR."));
+  m_languageCombo->setToolTip(m_languageLabel->toolTip());
   recognitionForm->addRow(m_languageLabel, m_languageCombo);
   updateOcrControls();
   m_engineMessage->setWordWrap(true);
@@ -111,30 +117,45 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 
   auto* regionGroup = new CollapsibleGroupBox(tr("Search region"), this);
   regionGroup->setObjectName(QStringLiteral("pageNumberSearchRegionGroup"));
+  regionGroup->setToolTip(tr("Search region on the original page, in percentages."));
   auto* regionLayout = new QVBoxLayout(regionGroup);
-  auto* regionLabel = new QLabel(tr("Search region on the original page (percentages):"), this);
+  auto* regionLabel = new QLabel(tr("Region (%):"), this);
   regionLabel->setToolTip(
       tr("Drag inside the region to move it. Drag a corner or edge to resize. Focus the image and use arrow keys to "
          "move the region; Shift+arrow resizes it and Ctrl uses finer steps."));
   regionLayout->addWidget(regionLabel);
   auto* regionForm = new QFormLayout;
+  regionForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
   regionLayout->addLayout(regionForm);
   const auto configurePercentSpin = [](QDoubleSpinBox* spin) {
+    spin->setMinimumWidth(160);
     spin->setRange(0.0, 100.0);
-    spin->setDecimals(1);
-    spin->setSingleStep(0.5);
+    spin->setDecimals(2);
+    spin->setSingleStep(0.1);
     spin->setSuffix(QStringLiteral("%"));
   };
   configurePercentSpin(m_xSpin);
   configurePercentSpin(m_ySpin);
   configurePercentSpin(m_widthSpin);
   configurePercentSpin(m_heightSpin);
+  m_xSpin->setObjectName(QStringLiteral("pageNumberRegionX"));
+  m_ySpin->setObjectName(QStringLiteral("pageNumberRegionY"));
+  m_widthSpin->setObjectName(QStringLiteral("pageNumberRegionWidth"));
+  m_heightSpin->setObjectName(QStringLiteral("pageNumberRegionHeight"));
   m_widthSpin->setMinimum(0.1);
   m_heightSpin->setMinimum(0.1);
   regionForm->addRow(tr("X"), m_xSpin);
   regionForm->addRow(tr("Y"), m_ySpin);
-  regionForm->addRow(tr("Width"), m_widthSpin);
-  regionForm->addRow(tr("Height"), m_heightSpin);
+  auto* widthLabel = new QLabel(tr("Width"), this);
+  widthLabel->setObjectName(QStringLiteral("pageNumberRegionWidthLabel"));
+  widthLabel->setToolTip(tr("Width of the search region, as a percentage of the page."));
+  m_widthSpin->setToolTip(widthLabel->toolTip());
+  regionForm->addRow(widthLabel, m_widthSpin);
+  auto* heightLabel = new QLabel(tr("Height"), this);
+  heightLabel->setObjectName(QStringLiteral("pageNumberRegionHeightLabel"));
+  heightLabel->setToolTip(tr("Height of the search region, as a percentage of the page."));
+  m_heightSpin->setToolTip(heightLabel->toolTip());
+  regionForm->addRow(heightLabel, m_heightSpin);
   m_saveRegionButton->setObjectName(QStringLiteral("savePageNumberRegion"));
   m_saveRegionButton->setToolTip(tr("Save page-number region images without running OCR."));
   m_saveRegionButton->setEnabled(false);
@@ -142,8 +163,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   regionLayout->addWidget(m_applyToButton);
   layout->addWidget(regionGroup);
 
-  auto* verificationGroup = new CollapsibleGroupBox(tr("Page number verification"), this);
+  auto* verificationGroup = new CollapsibleGroupBox(tr("Verify"), this);
   verificationGroup->setObjectName(QStringLiteral("pageNumberVerificationGroup"));
+  verificationGroup->setToolTip(tr("Review and confirm the recognized page number."));
   auto* verificationLayout = new QVBoxLayout(verificationGroup);
   m_resultMessage->setWordWrap(true);
   m_resultMessage->setObjectName(QStringLiteral("pageNumberResultMessage"));
@@ -158,18 +180,21 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[0-9]{0,6}")), m_manualNumber));
   auto* verificationForm = new QFormLayout;
   verificationLayout->addLayout(verificationForm);
-  verificationForm->addRow(tr("Confirmed page number"), m_manualNumber);
+  verificationForm->addRow(tr("Page number"), m_manualNumber);
+  m_manualNumber->setToolTip(tr("Confirm or manually enter this page's printed number."));
   verificationLayout->addWidget(m_confirmNoNumber);
   m_sectionStart->setToolTip(
       tr("Treat this page as the beginning of a new numbering section. This suppresses a sequence warning here and "
          "checks following page numbers from this number."));
+  m_confirmNoNumber->setToolTip(tr("Confirm that this page intentionally has no printed page number."));
   verificationLayout->addWidget(m_sectionStart);
   m_warningMessage->setWordWrap(true);
   verificationLayout->addWidget(m_warningMessage);
   layout->addWidget(verificationGroup);
 
-  auto* statisticsGroup = new CollapsibleGroupBox(tr("Page number statistics"), this);
+  auto* statisticsGroup = new CollapsibleGroupBox(tr("Stats"), this);
   statisticsGroup->setObjectName(QStringLiteral("pageNumberStatisticsGroup"));
+  statisticsGroup->setToolTip(tr("Page-number recognition and verification statistics."));
   auto* statisticsLayout = new QVBoxLayout(statisticsGroup);
   m_statisticsMessage->setObjectName(QStringLiteral("pageNumberStatistics"));
   m_statisticsMessage->setWordWrap(true);
@@ -273,13 +298,17 @@ void OptionsWidget::postUpdateUI() {
   }
 
   if (!result.errorMessage.isEmpty()) {
-    m_engineMessage->setText(tr("OCR could not run: %1").arg(result.errorMessage));
+    m_engineMessage->setText(tr("OCR error"));
+    m_engineMessage->setToolTip(tr("OCR could not run: %1").arg(result.errorMessage));
   } else if (m_settings->ocrBackend() == OcrBackend::Tesseract && !m_languageDiscoveryError.isEmpty()) {
-    m_engineMessage->setText(tr("Tesseract OCR is unavailable: %1").arg(m_languageDiscoveryError));
+    m_engineMessage->setText(tr("Tesseract unavailable"));
+    m_engineMessage->setToolTip(tr("Tesseract OCR is unavailable: %1").arg(m_languageDiscoveryError));
   } else if (m_settings->ocrBackend() == OcrBackend::Ollama) {
-    m_engineMessage->setText(tr("Using local Ollama model %1").arg(m_settings->ollamaModel()));
+    m_engineMessage->setText(tr("Ollama: %1").arg(m_settings->ollamaModel()));
+    m_engineMessage->setToolTip(tr("Using local Ollama model %1").arg(m_settings->ollamaModel()));
   } else {
     m_engineMessage->clear();
+    m_engineMessage->setToolTip(QString());
   }
   updateResultMessage();
   updateSummary();
@@ -288,7 +317,7 @@ void OptionsWidget::postUpdateUI() {
 void OptionsWidget::setProcessingActive(const bool active) {
   m_processingIndicator->setStyleSheet(
       active ? QStringLiteral("QLabel { background-color: #ff9f1c; border: 1px solid #e67e00; border-radius: 6px; }")
-             : QStringLiteral("QLabel { background-color: #555555; border: 1px solid #777777; border-radius: 6px; }"));
+             : QStringLiteral("QLabel { background-color: #b0b0b0; border: 1px solid #777777; border-radius: 6px; }"));
   m_processingIndicator->setToolTip(active ? tr("Page computation or OCR is running.")
                                            : tr("No page computation or OCR is running."));
   m_processingIndicator->setAccessibleDescription(m_processingIndicator->toolTip());
@@ -298,7 +327,8 @@ void OptionsWidget::setManualRecognitionActive(const bool active) {
   m_recognizeButton->setEnabled(!active);
   m_recognizeButton->setText(active ? tr("OCR running...") : tr("Recognize ..."));
   m_cancelRecognitionButton->setVisible(active);
-  m_recognitionStatus->setText(active ? tr("Page number OCR is running or queued. Please wait.") : QString());
+  m_recognitionStatus->setText(active ? tr("OCR queued or running") : QString());
+  m_recognitionStatus->setToolTip(active ? tr("Page number OCR is running or queued. Please wait.") : QString());
   m_recognitionStatus->setVisible(active);
 }
 
@@ -364,21 +394,27 @@ void OptionsWidget::saveRegion(const QRectF& region) {
 void OptionsWidget::updateResultMessage() {
   const PageResult result = m_settings->pageResult(m_pageId);
   if (!result.processed) {
-    m_resultMessage->setText(tr("No current OCR result. Recognize this page or run batch processing."));
+    m_resultMessage->setText(tr("No OCR result"));
+    m_resultMessage->setToolTip(tr("Recognize this page or run batch processing to get a current OCR result."));
   } else if (result.configurationRevision != m_settings->configurationRevision()
              || result.regionRevision != m_settings->regionRevision(m_pageId)) {
-    m_resultMessage->setText(tr("Search settings changed. Recognize this page or run batch processing."));
+    m_resultMessage->setText(tr("Settings changed"));
+    m_resultMessage->setToolTip(tr("Search settings changed. Recognize this page or run batch processing."));
   } else if (result.recognizedNumber.isEmpty()) {
-    m_resultMessage->setText(tr("No OCR number detected."));
+    m_resultMessage->setText(tr("No number detected"));
+    m_resultMessage->setToolTip(tr("OCR did not detect a page number in the selected region."));
   } else if (result.confidence < 0.0) {
     const QString emphasizedNumber
         = QStringLiteral("<b><big>%1</big></b>").arg(result.recognizedNumber.toHtmlEscaped());
     m_resultMessage->setText(tr("OCR candidate: %1").arg(emphasizedNumber));
+    m_resultMessage->setToolTip(tr("Review the OCR candidate and confirm or correct the page number."));
   } else {
     const QString emphasizedNumber
         = QStringLiteral("<b><big>%1</big></b>").arg(result.recognizedNumber.toHtmlEscaped());
     m_resultMessage->setText(
         tr("OCR candidate: %1 (confidence %2%)").arg(emphasizedNumber).arg(result.confidence, 0, 'f', 1));
+    m_resultMessage->setToolTip(
+        tr("Review the OCR candidate and confidence, then confirm or correct the page number."));
   }
 }
 
@@ -418,6 +454,7 @@ void OptionsWidget::updateSummary() {
   }
 
   QStringList messages;
+  QStringList warningDetails;
   const std::vector<PageWarning> warnings = SequenceAnalyzer::analyze(observations);
   std::vector<bool> warningPages(observations.size(), false);
   std::size_t missingNumberCount = 0;
@@ -431,31 +468,46 @@ void OptionsWidget::updateSummary() {
     }
     switch (warning.kind) {
       case WarningKind::NoNumber:
-        messages.push_back(tr("No number detected; confirm if this page is intentionally unnumbered."));
+        messages.push_back(tr("No number"));
+        warningDetails.push_back(tr("No number detected; confirm if this page is intentionally unnumbered."));
         break;
       case WarningKind::LowConfidence:
-        messages.push_back(tr("Low OCR confidence; review or enter the page number."));
+        messages.push_back(tr("Low confidence"));
+        warningDetails.push_back(tr("Low OCR confidence; review or enter the page number."));
         break;
       case WarningKind::Gap:
-        messages.push_back(tr("Possible missing number in the sequence."));
+        messages.push_back(tr("Sequence gap"));
+        warningDetails.push_back(tr("Possible missing number in the sequence."));
         break;
       case WarningKind::Duplicate:
-        messages.push_back(tr("Repeated page number."));
+        messages.push_back(tr("Duplicate number"));
+        warningDetails.push_back(tr("Repeated page number."));
         break;
       case WarningKind::OutOfOrder:
-        messages.push_back(tr("Page number is out of sequence."));
+        messages.push_back(tr("Out of order"));
+        warningDetails.push_back(tr("Page number is out of sequence."));
         break;
       case WarningKind::SuggestedSectionStart:
-        messages.push_back(tr("Possible new numbering section; confirm the section start if correct."));
+        messages.push_back(tr("Possible new section"));
+        warningDetails.push_back(tr("Possible new numbering section; confirm the section start if correct."));
         break;
       case WarningKind::BaselineOutlier:
-        messages.push_back(tr("Page number baseline differs from neighboring pages."));
+        messages.push_back(tr("Baseline differs"));
+        warningDetails.push_back(tr("Page number baseline differs from neighboring pages."));
         break;
     }
   }
   m_warningMessage->setText(messages.join(QLatin1Char('\n')));
+  m_warningMessage->setToolTip(warningDetails.join(QLatin1Char('\n')));
   const int warningPageCount = static_cast<int>(std::count(warningPages.begin(), warningPages.end(), true));
-  m_statisticsMessage->setText(
+  m_statisticsMessage->setText(tr("Recognized: %1\nManual: %2\nUnknown: %3\nErrors: %4\nWarnings: %5\nMissing: %6")
+                                   .arg(recognizedCount)
+                                   .arg(manualCount)
+                                   .arg(undeterminedCount)
+                                   .arg(errorCount)
+                                   .arg(warningPageCount)
+                                   .arg(static_cast<qulonglong>(missingNumberCount)));
+  m_statisticsMessage->setToolTip(
       tr("OCR recognized: %1\nManually set: %2\nUndetermined: %3\nOCR errors: %4\nPages with warnings: %5\n"
          "Missing page numbers: %6")
           .arg(recognizedCount)

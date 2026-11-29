@@ -28,6 +28,7 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QKeySequence>
@@ -360,6 +361,7 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   const PageId pageId;
   page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
   widget.preUpdateUI(pageId);
+  widget.resize(270, 700);
   widget.show();
   QApplication::processEvents();
 
@@ -375,6 +377,42 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   QVERIFY(cancelButton);
   QVERIFY(recognitionStatus);
   QVERIFY(processingIndicator);
+  auto* regionGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberSearchRegionGroup"));
+  QVERIFY(regionGroup);
+  recognitionGroup->setCollapsed(false);
+  regionGroup->setCollapsed(false);
+  QApplication::processEvents();
+  QCOMPARE(widget.width(), 270);
+  QVERIFY(processingIndicator->isVisible());
+  const QPoint indicatorBottomRight = processingIndicator->mapTo(&widget, processingIndicator->rect().bottomRight());
+  QVERIFY(indicatorBottomRight.x() <= widget.rect().right());
+  const QList<QDoubleSpinBox*> regionSpins = widget.findChildren<QDoubleSpinBox*>();
+  QCOMPARE(regionSpins.size(), 4);
+  for (const QDoubleSpinBox* spin : regionSpins) {
+    QVERIFY(spin->width() >= 160);
+    QCOMPARE(spin->decimals(), 2);
+    const QPoint spinBottomRight = spin->mapTo(&widget, spin->rect().bottomRight());
+    QVERIFY(spinBottomRight.x() <= widget.rect().right());
+  }
+  auto* widthLabel = widget.findChild<QLabel*>(QStringLiteral("pageNumberRegionWidthLabel"));
+  auto* widthSpin = widget.findChild<QDoubleSpinBox*>(QStringLiteral("pageNumberRegionWidth"));
+  auto* heightLabel = widget.findChild<QLabel*>(QStringLiteral("pageNumberRegionHeightLabel"));
+  auto* heightSpin = widget.findChild<QDoubleSpinBox*>(QStringLiteral("pageNumberRegionHeight"));
+  QVERIFY(widthLabel);
+  QVERIFY(widthSpin);
+  QVERIFY(heightLabel);
+  QVERIFY(heightSpin);
+  QCOMPARE(widthLabel->text(), QStringLiteral("Width"));
+  QCOMPARE(heightLabel->text(), QStringLiteral("Height"));
+  QVERIFY(widthLabel->toolTip().contains(QStringLiteral("Width")));
+  QVERIFY(heightLabel->toolTip().contains(QStringLiteral("Height")));
+  for (const auto& pair : {qMakePair(widthLabel, widthSpin), qMakePair(heightLabel, heightSpin)}) {
+    const int labelCenterY = pair.first->mapTo(&widget, pair.first->rect().center()).y();
+    const int spinTopY = pair.second->mapTo(&widget, pair.second->rect().topLeft()).y();
+    const int spinBottomY = pair.second->mapTo(&widget, pair.second->rect().bottomLeft()).y();
+    QVERIFY(labelCenterY >= spinTopY);
+    QVERIFY(labelCenterY <= spinBottomY);
+  }
   const QString idleTooltip = processingIndicator->toolTip();
   QVERIFY(!idleTooltip.isEmpty());
   widget.setProcessingActive(true);
@@ -417,7 +455,8 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
   QVERIFY(!recognizeButton->isEnabled());
   QCOMPARE(recognizeButton->text(), QStringLiteral("OCR running..."));
   QVERIFY(!recognitionStatus->isHidden());
-  QVERIFY(recognitionStatus->text().contains(QStringLiteral("Please wait")));
+  QCOMPARE(recognitionStatus->text(), QStringLiteral("OCR queued or running"));
+  QVERIFY(recognitionStatus->toolTip().contains(QStringLiteral("Please wait")));
   QVERIFY(!cancelButton->isHidden());
   cancelButton->click();
   QCOMPARE(cancelSpy.count(), 1);
@@ -595,10 +634,11 @@ void TestUxQt::testPageNumberStatisticsSummarizeProjectResults() {
   QVERIFY(statisticsGroup);
   QVERIFY(statistics);
   const QString text = statistics->text();
-  QVERIFY(text.contains(QStringLiteral("OCR recognized: 2")));
-  QVERIFY(text.contains(QStringLiteral("Manually set: 1")));
-  QVERIFY(text.contains(QStringLiteral("Undetermined: 1")));
-  QVERIFY(text.contains(QStringLiteral("OCR errors: 1")));
-  QVERIFY(text.contains(QStringLiteral("Pages with warnings: 3")));
-  QVERIFY(text.contains(QStringLiteral("Missing page numbers: 2")));
+  QVERIFY(text.contains(QStringLiteral("Recognized: 2")));
+  QVERIFY(text.contains(QStringLiteral("Manual: 1")));
+  QVERIFY(text.contains(QStringLiteral("Unknown: 1")));
+  QVERIFY(text.contains(QStringLiteral("Errors: 1")));
+  QVERIFY(text.contains(QStringLiteral("Warnings: 3")));
+  QVERIFY(text.contains(QStringLiteral("Missing: 2")));
+  QVERIFY(statistics->toolTip().contains(QStringLiteral("OCR recognized: 2")));
 }
