@@ -56,6 +56,31 @@ TEST_CASE("PageNumberSettingsTestSuite / run OCR only when enabled, requested, o
   CHECK(settings.shouldRunOcr(pageId, configurationRevision + 1, regionRevision, true));
 }
 
+TEST_CASE("PageNumberSettingsTestSuite / skip confirmed unnumbered pages and reject late OCR results") {
+  page_number::Settings settings;
+  const PageId pageId(ImageId(std::filesystem::path("unnumbered-page.tif")));
+  const auto revision = settings.configurationRevision();
+  const auto regionRevision = settings.regionRevision(pageId);
+  settings.setOcrResult(pageId, "old", 90.0, QRectF(), "old error", revision, regionRevision);
+  settings.setAutomaticRecognitionEnabled(true);
+  settings.requestRecognition(pageId);
+  settings.setConfirmedNoNumber(pageId, true);
+
+  CHECK_FALSE(settings.shouldRunOcr(pageId, revision, regionRevision, false));
+  CHECK_FALSE(settings.shouldRunOcr(pageId, revision, regionRevision, true));
+  settings.requestRecognition(pageId);
+  CHECK_FALSE(settings.shouldRunOcr(pageId, revision, regionRevision, false));
+  settings.setOcrResult(pageId, "late", 100.0, QRectF(), QString(), revision, regionRevision);
+  CHECK(settings.pageResult(pageId).recognizedNumber == "old");
+  CHECK(settings.pageResult(pageId).errorMessage == "old error");
+
+  settings.setAutomaticRecognitionEnabled(false);
+  settings.setConfirmedNoNumber(pageId, false);
+  CHECK_FALSE(settings.shouldRunOcr(pageId, revision, regionRevision, false));
+  settings.requestRecognition(pageId);
+  CHECK(settings.shouldRunOcr(pageId, revision, regionRevision, false));
+}
+
 TEST_CASE("PageNumberSettingsTestSuite / select Ollama or Tesseract and persist supported Qwen models") {
   page_number::Settings settings;
   const std::uint64_t initialRevision = settings.configurationRevision();

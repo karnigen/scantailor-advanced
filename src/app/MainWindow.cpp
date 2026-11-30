@@ -1747,8 +1747,13 @@ void MainWindow::requestPageNumberRecognition(const PageId& pageId) {
   if (!isProjectLoaded() || isBatchProcessingInProgress() || pageId.isNull()) {
     return;
   }
-  if (m_stages->pageNumberFilter()->settings()->pageResult(pageId).confirmedNumber) {
+  const page_number::PageResult result = m_stages->pageNumberFilter()->settings()->pageResult(pageId);
+  if (result.confirmedNumber) {
     QMainWindow::statusBar()->showMessage(tr("Page number is confirmed; OCR was skipped."), 5000);
+    return;
+  }
+  if (result.confirmedNoNumber) {
+    QMainWindow::statusBar()->showMessage(tr("Page is marked as having no number; OCR was skipped."), 5000);
     return;
   }
   if (m_pageNumberRecognitionPages.find(pageId) != m_pageNumberRecognitionPages.end()) {

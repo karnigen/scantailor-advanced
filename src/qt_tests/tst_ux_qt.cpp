@@ -798,6 +798,135 @@ void TestUxQt::testPageNumberOcrIndicatorTracksActualRecognition() {
   QTRY_COMPARE(indicator->toolTip(), idle);
 }
 
+void TestUxQt::testPageNumberUnnumberedPagesSkipOcr() {
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  int requests = 0;
+  connect(&server, &QTcpServer::newConnection, &server, [&] {
+    QTcpSocket* socket = server.nextPendingConnection();
+    ++requests;
+    connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+      socket->readAll();
+      const QByteArray body(R"({"response":"12"})");
+      socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                    + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+      socket->disconnectFromHost();
+    });
+  });
+  ApplicationSettings& appSettings = ApplicationSettings::getInstance();
+  struct RestoreOllamaSettings {
+    ApplicationSettings& settings;
+    QString host;
+    int port;
+    ~RestoreOllamaSettings() {
+      settings.setOllamaHost(host);
+      settings.setOllamaPort(port);
+    }
+  } restore{appSettings, appSettings.getOllamaHost(), appSettings.getOllamaPort()};
+  QVERIFY(appSettings.setOllamaHost(QStringLiteral("127.0.0.1")));
+  QVERIFY(appSettings.setOllamaPort(server.serverPort()));
+
+  const ImageMetadata metadata(QSize(200, 200), Dpi(300, 300));
+  const ImageId imageId(std::filesystem::path("ocr-no-number.tif"));
+  const auto pages = std::make_shared<ProjectPages>(
+      std::vector<ImageInfo>{ImageInfo(imageId, metadata, 1, false, false)}, Qt::LeftToRight);
+  const PageId pageId = pages->toPageSequence(PAGE_VIEW).pageAt(0).id();
+  const auto filter = std::make_shared<page_number::Filter>(pages, PageSelectionAccessor(nullptr));
+  const auto settings = filter->settings();
+  settings->setAutomaticRecognitionEnabled(true);
+  settings->setConfirmedNoNumber(pageId, true);
+  QImage image(200, 200, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  image.setDotsPerMeterX(11811);
+  image.setDotsPerMeterY(11811);
+  const FilterData data(image);
+  const auto run = [&data](const std::shared_ptr<page_number::Task>& task) {
+    return std::async(std::launch::async, [task, &data] {
+      NullTaskStatus status;
+      return task->process(status, data, QPolygonF());
+    });
+  };
+
+  for (const auto& task : {filter->createTask(pageId, nullptr, false), filter->createTask(pageId, nullptr, true),
+                           filter->createTask(pageId, nullptr, false, {}, true)}) {
+    auto completed = run(task);
+    QTRY_VERIFY_WITH_TIMEOUT(completed.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready, 5000);
+    QVERIFY(completed.get());
+  }
+  QCOMPARE(requests, 0);
+  QVERIFY(!settings->pageResult(pageId).processed);
+
+  settings->setConfirmedNoNumber(pageId, false);
+  auto recognized = run(filter->createTask(pageId, nullptr, false, {}, true));
+  QTRY_VERIFY_WITH_TIMEOUT(recognized.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready, 5000);
+  QVERIFY(recognized.get());
+  QCOMPARE(requests, 1);
+  QVERIFY(settings->pageResult(pageId).processed);
+}
+
+void TestUxQt::testPageNumberUnnumberedRecognitionFeedback() {
+  const ImageMetadata metadata(QSize(100, 100), Dpi(300, 300));
+  const std::vector<ImageInfo> images{
+      ImageInfo(ImageId(std::filesystem::path("unnumbered.tif")), metadata, 1, false, false),
+      ImageInfo(ImageId(std::filesystem::path("confirmed.tif")), metadata, 1, false, false),
+      ImageInfo(ImageId(std::filesystem::path("unconfirmed.tif")), metadata, 1, false, false)};
+  const auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  const PageSequence sequence = pages->toPageSequence(PAGE_VIEW);
+  const PageId unnumbered = sequence.pageAt(0).id();
+  const PageId confirmed = sequence.pageAt(1).id();
+  const PageId unconfirmed = sequence.pageAt(2).id();
+  const auto settings = std::make_shared<page_number::Settings>();
+  settings->setOcrResult(unnumbered, QString(), -1.0, QRectF(0.1, 0.1, 0.2, 0.2), QStringLiteral("old error"),
+                         settings->configurationRevision());
+  QVERIFY(settings->setManualNumber(confirmed, QStringLiteral("3")));
+  const PageSelectionAccessor selection(std::make_shared<FixedPageSelectionProvider>(sequence));
+  page_number::OptionsWidget widget(settings, pages, selection);
+  widget.preUpdateUI(unnumbered);
+  auto* noNumber = widget.findChild<QCheckBox*>(QStringLiteral("confirmedNoPageNumber"));
+  auto* result = widget.findChild<QLabel*>(QStringLiteral("pageNumberResultMessage"));
+  auto* engine = widget.findChild<QLabel*>(QStringLiteral("pageNumberEngineMessage"));
+  auto* recognize = widget.findChild<QPushButton*>(QStringLiteral("recognizePages"));
+  QVERIFY(noNumber);
+  QVERIFY(result);
+  QVERIFY(engine);
+  QVERIFY(recognize);
+  QCOMPARE(result->text(), QStringLiteral("OCR failed"));
+  QSignalSpy resultSpy(&widget, &page_number::OptionsWidget::resultChanged);
+  noNumber->setChecked(true);
+  QCOMPARE(result->text(), QStringLiteral("No number confirmed"));
+  QVERIFY(!engine->text().contains(QStringLiteral("OCR failed")));
+  QVERIFY(!engine->font().bold());
+  QVERIFY(!resultSpy.isEmpty());
+  QCOMPARE(resultSpy.last().at(0).toRectF(), QRectF());
+  QCOMPARE(resultSpy.last().at(1).toString(), QString());
+
+  std::vector<PageId> requested;
+  connect(&widget, &page_number::OptionsWidget::pageNumberRecognitionRequested, &widget,
+          [&requested](const PageId& page) { requested.push_back(page); });
+  widget.recognizeCurrentPage();
+  QCOMPARE(result->text(), QStringLiteral("No number; OCR skipped"));
+  QVERIFY(requested.empty());
+
+  recognize->click();
+  auto* dialog = widget.findChild<QDialog*>(QStringLiteral("pageNumberRecognitionDialog"));
+  QVERIFY(dialog);
+  auto* allPages = dialog->findChild<QRadioButton*>(QStringLiteral("allPagesRB"));
+  auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
+  QVERIFY(allPages);
+  QVERIFY(buttons);
+  allPages->setChecked(true);
+  buttons->button(QDialogButtonBox::Ok)->click();
+  QCOMPARE(requested.size(), std::size_t(1));
+  QVERIFY(requested.front() == unconfirmed);
+  QCOMPARE(result->text(), QStringLiteral("OCR queued: 1; confirmed skipped: 1; no number skipped: 1"));
+
+  noNumber->setChecked(false);
+  QCOMPARE(result->text(), QStringLiteral("OCR failed"));
+  widget.recognizeCurrentPage();
+  QCOMPARE(requested.size(), std::size_t(2));
+  QVERIFY(requested.back() == unnumbered);
+}
+
 void TestUxQt::testPageNumberCandidateEmphasizesNumberWithoutUnavailableText() {
   auto settings = std::make_shared<page_number::Settings>();
   auto pages = std::make_shared<ProjectPages>();

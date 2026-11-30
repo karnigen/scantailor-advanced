@@ -208,11 +208,12 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       tr("Confirm this page's number. Confirmed numbers are not replaced by OCR, even if the "
          "search region or OCR settings change."));
   verificationLayout->addWidget(m_validNumber);
+  m_confirmNoNumber->setObjectName(QStringLiteral("confirmedNoPageNumber"));
   verificationLayout->addWidget(m_confirmNoNumber);
   m_sectionStart->setToolTip(
       tr("Treat this page as the beginning of a new numbering section. This suppresses a sequence warning here and "
          "checks following page numbers from this number."));
-  m_confirmNoNumber->setToolTip(tr("Confirm that this page intentionally has no printed page number."));
+  m_confirmNoNumber->setToolTip(tr("Confirm that this page intentionally has no printed page number. OCR skips it."));
   verificationLayout->addWidget(m_sectionStart);
   m_warningMessage->setObjectName(QStringLiteral("pageNumberWarningMessage"));
   m_warningMessage->setWordWrap(true);
@@ -474,7 +475,7 @@ void OptionsWidget::updateResultMessage() {
   const PageResult result = m_settings->pageResult(m_pageId);
   const bool current = result.processed && result.configurationRevision == m_settings->configurationRevision()
                        && result.regionRevision == m_settings->regionRevision(m_pageId);
-  const bool ocrFailed = current && !result.errorMessage.isEmpty();
+  const bool ocrFailed = current && !result.confirmedNoNumber && !result.errorMessage.isEmpty();
   QFont engineFont = m_engineMessage->font();
   engineFont.setBold(ocrFailed);
   m_engineMessage->setFont(engineFont);
@@ -498,8 +499,11 @@ void OptionsWidget::updateResultMessage() {
   const QString displayNumber = result.confirmedNoNumber ? QString()
                                 : manuallySet            ? result.manualNumber
                                                          : result.recognizedNumber;
-  emit resultChanged(current ? result.bounds : QRectF(), displayNumber, manuallySet);
-  if (!current && !result.recognizedNumber.isEmpty()) {
+  emit resultChanged(current && !result.confirmedNoNumber ? result.bounds : QRectF(), displayNumber, manuallySet);
+  if (result.confirmedNoNumber) {
+    m_resultMessage->setText(tr("No number confirmed"));
+    m_resultMessage->setToolTip(tr("This page is marked as having no number and will be skipped by OCR."));
+  } else if (!current && !result.recognizedNumber.isEmpty()) {
     const QString number = QStringLiteral("<b><big>%1</big></b>").arg(result.recognizedNumber.toHtmlEscaped());
     m_resultMessage->setText(result.confirmedNumber ? tr("Confirmed: %1").arg(number) : tr("Old OCR: %1").arg(number));
     m_resultMessage->setToolTip(result.confirmedNumber
@@ -718,8 +722,13 @@ void OptionsWidget::showStatisticsPages(const QString& category) {
 }
 
 void OptionsWidget::recognizeCurrentPage() {
-  if (m_settings->pageResult(m_pageId).confirmedNumber) {
+  const PageResult result = m_settings->pageResult(m_pageId);
+  if (result.confirmedNumber) {
     showTemporaryResultMessage(tr("Confirmed; OCR skipped"), tr("Uncheck Valid number to recognize this page again."));
+    return;
+  }
+  if (result.confirmedNoNumber) {
+    showTemporaryResultMessage(tr("No number; OCR skipped"), tr("Uncheck No number to recognize this page."));
     return;
   }
   m_resultMessageTimer->stop();
@@ -742,16 +751,29 @@ void OptionsWidget::showRecognitionDialog() {
       return;
     }
     int skipped = 0;
+    int noNumberSkipped = 0;
     int queued = 0;
     for (const PageId& pageId : pages) {
-      if (m_settings->pageResult(pageId).confirmedNumber) {
+      const PageResult result = m_settings->pageResult(pageId);
+      if (result.confirmedNoNumber) {
+        ++noNumberSkipped;
+        continue;
+      }
+      if (result.confirmedNumber) {
         ++skipped;
         continue;
       }
       emit pageNumberRecognitionRequested(pageId);
       ++queued;
     }
-    if (skipped) {
+    if (noNumberSkipped) {
+      showTemporaryResultMessage(tr("OCR queued: %1; confirmed skipped: %2; no number skipped: %3")
+                                     .arg(queued)
+                                     .arg(skipped)
+                                     .arg(noNumberSkipped),
+                                 tr("Confirmed and unnumbered pages are skipped. Uncheck Valid number or No number "
+                                    "to recognize them again."));
+    } else if (skipped) {
       showTemporaryResultMessage(tr("OCR queued: %1; confirmed skipped: %2").arg(queued).arg(skipped),
                                  tr("Confirmed numbers are skipped. Uncheck Valid number to recognize them again."));
     } else {

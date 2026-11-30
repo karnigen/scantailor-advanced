@@ -309,6 +309,10 @@ void Settings::setAutomaticRecognitionEnabled(const bool enabled) {
 
 void Settings::requestRecognition(const PageId& pageId) {
   QMutexLocker locker(&m_mutex);
+  const auto resultIt = m_pageResults.find(pageId);
+  if (resultIt != m_pageResults.end() && resultIt->second.confirmedNoNumber) {
+    return;
+  }
   m_recognitionRequests.insert(pageId);
 }
 
@@ -323,7 +327,7 @@ bool Settings::shouldRunOcr(const PageId& pageId,
                             const bool batch) const {
   QMutexLocker locker(&m_mutex);
   const auto resultIt = m_pageResults.find(pageId);
-  if (resultIt != m_pageResults.end() && resultIt->second.confirmedNumber) {
+  if (resultIt != m_pageResults.end() && (resultIt->second.confirmedNumber || resultIt->second.confirmedNoNumber)) {
     return false;
   }
   if (m_recognitionRequests.find(pageId) != m_recognitionRequests.end()) {
@@ -617,7 +621,7 @@ void Settings::setOcrResult(const PageId& pageId,
   }
 
   PageResult& result = m_pageResults[pageId];
-  if (result.confirmedNumber) {
+  if (result.confirmedNumber || result.confirmedNoNumber) {
     return;
   }
   result.recognizedNumber = number;
@@ -691,6 +695,7 @@ void Settings::setConfirmedNoNumber(const PageId& pageId, const bool confirmed) 
   if (confirmed) {
     result.manualNumber.clear();
     result.confirmedNumber = false;
+    m_recognitionRequests.erase(pageId);
   }
   if (changed) {
     ++m_thumbnailRevision;

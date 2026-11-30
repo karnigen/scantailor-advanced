@@ -170,11 +170,11 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     const bool current = pageResult.processed && pageResult.configurationRevision == revision
                          && pageResult.regionRevision == regionRevision;
     return std::make_shared<UiUpdater>(m_filter, m_pageId, data.origImage(), QImage(), data.xform(),
-                                       current ? pageResult.bounds : QRectF(), resultNumber, manuallySet,
-                                       m_batchProcessing);
+                                       current && !pageResult.confirmedNoNumber ? pageResult.bounds : QRectF(),
+                                       resultNumber, manuallySet, m_batchProcessing);
   }
 
-  if (!pageResult.confirmedNumber
+  if (!pageResult.confirmedNumber && !pageResult.confirmedNoNumber
       && (m_forceRecognition || m_settings->shouldRunOcr(m_pageId, revision, regionRevision, m_batchProcessing))) {
     const QString language = m_settings->language();
     const QString filteredCharacters = m_settings->filteredCharacters();
@@ -246,8 +246,8 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   const bool current = pageResult.processed && pageResult.configurationRevision == m_settings->configurationRevision()
                        && pageResult.regionRevision == m_settings->regionRevision(m_pageId);
   return std::make_shared<UiUpdater>(m_filter, m_pageId, data.origImage(), downscaledImage, data.xform(),
-                                     current ? pageResult.bounds : QRectF(), resultNumber, manuallySet,
-                                     m_batchProcessing);
+                                     current && !pageResult.confirmedNoNumber ? pageResult.bounds : QRectF(),
+                                     resultNumber, manuallySet, m_batchProcessing);
 }
 
 }  // namespace page_number
