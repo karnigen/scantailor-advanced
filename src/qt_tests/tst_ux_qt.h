@@ -20,12 +20,13 @@ class TestUxQt : public QObject {
   void testSettingsDialogSelectsPageNumberOcrModel();
   void testSettingsDialogDiscoversOllamaModels();
   void testPageNumberOcrUsesConfiguredTimeout();
+  void testPageNumberOllamaUnavailableShowsError();
   void testPageNumberManualOverrideCanBeCleared();
   void testPageNumberRecognitionIsManualByDefaultAndCanBeRequested();
   void testPageNumberOcrIndicatorTracksActualRecognition();
   void testPageNumberCandidateEmphasizesNumberWithoutUnavailableText();
   void testPageNumberSkippedRecognitionMessageIsTemporary();
-  void testPageNumberImageViewContextMenuAndSpaceShortcut();
+  void testPageNumberImageViewContextMenuAndXShortcut();
   void testPageNumberApplyDialogDefaults();
   void testOutputApplyDialogDefaults();
   void testPageNumberRegionApplyAndProjectRoundTrip();

@@ -6,7 +6,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFont>
 #include <QFormLayout>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -112,6 +114,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
          "keep all characters. Manual page numbers are not filtered."));
   recognitionForm->addRow(tr("Filter"), m_filteredCharacters);
   updateOcrControls();
+  m_engineMessage->setObjectName(QStringLiteral("pageNumberEngineMessage"));
+  m_engineMessage->setTextFormat(Qt::PlainText);
   m_engineMessage->setWordWrap(true);
   recognitionLayout->addWidget(m_engineMessage);
   auto* recognitionActionsLayout = new QHBoxLayout;
@@ -207,6 +211,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
          "checks following page numbers from this number."));
   m_confirmNoNumber->setToolTip(tr("Confirm that this page intentionally has no printed page number."));
   verificationLayout->addWidget(m_sectionStart);
+  m_warningMessage->setObjectName(QStringLiteral("pageNumberWarningMessage"));
   m_warningMessage->setWordWrap(true);
   verificationLayout->addWidget(m_warningMessage);
   layout->addWidget(verificationGroup);
@@ -362,19 +367,6 @@ void OptionsWidget::postUpdateUI() {
     m_validNumber->setChecked(result.confirmedNumber);
   }
 
-  if (!result.errorMessage.isEmpty()) {
-    m_engineMessage->setText(tr("OCR error"));
-    m_engineMessage->setToolTip(tr("OCR could not run: %1").arg(result.errorMessage));
-  } else if (m_settings->ocrBackend() == OcrBackend::Tesseract && !m_languageDiscoveryError.isEmpty()) {
-    m_engineMessage->setText(tr("Tesseract unavailable"));
-    m_engineMessage->setToolTip(tr("Tesseract OCR is unavailable: %1").arg(m_languageDiscoveryError));
-  } else if (m_settings->ocrBackend() == OcrBackend::Ollama) {
-    m_engineMessage->setText(tr("Ollama: %1").arg(m_settings->ollamaModel()));
-    m_engineMessage->setToolTip(tr("Using local Ollama model %1").arg(m_settings->ollamaModel()));
-  } else {
-    m_engineMessage->clear();
-    m_engineMessage->setToolTip(QString());
-  }
   updateResultMessage();
   updateSummary();
 }
@@ -476,6 +468,26 @@ void OptionsWidget::updateResultMessage() {
   const PageResult result = m_settings->pageResult(m_pageId);
   const bool current = result.processed && result.configurationRevision == m_settings->configurationRevision()
                        && result.regionRevision == m_settings->regionRevision(m_pageId);
+  const bool ocrFailed = current && !result.errorMessage.isEmpty();
+  QFont engineFont = m_engineMessage->font();
+  engineFont.setBold(ocrFailed);
+  m_engineMessage->setFont(engineFont);
+  m_engineMessage->setFrameShape(ocrFailed ? QFrame::StyledPanel : QFrame::NoFrame);
+  m_engineMessage->setMargin(ocrFailed ? 6 : 0);
+  if (ocrFailed) {
+    m_engineMessage->setText(tr("OCR failed: %1").arg(result.errorMessage));
+    m_engineMessage->setToolTip(
+        QStringLiteral("<p>%1</p>").arg(tr("OCR could not run: %1").arg(result.errorMessage).toHtmlEscaped()));
+  } else if (m_settings->ocrBackend() == OcrBackend::Tesseract && !m_languageDiscoveryError.isEmpty()) {
+    m_engineMessage->setText(tr("Tesseract unavailable"));
+    m_engineMessage->setToolTip(tr("Tesseract OCR is unavailable: %1").arg(m_languageDiscoveryError));
+  } else if (m_settings->ocrBackend() == OcrBackend::Ollama) {
+    m_engineMessage->setText(tr("Ollama: %1").arg(m_settings->ollamaModel()));
+    m_engineMessage->setToolTip(tr("Using local Ollama model %1").arg(m_settings->ollamaModel()));
+  } else {
+    m_engineMessage->clear();
+    m_engineMessage->setToolTip(QString());
+  }
   const bool manuallySet = !result.manualNumber.isEmpty();
   const QString displayNumber = result.confirmedNoNumber ? QString()
                                 : manuallySet            ? result.manualNumber
@@ -494,6 +506,9 @@ void OptionsWidget::updateResultMessage() {
              || result.regionRevision != m_settings->regionRevision(m_pageId)) {
     m_resultMessage->setText(tr("Settings changed"));
     m_resultMessage->setToolTip(tr("Search settings changed. Recognize this page or run batch processing."));
+  } else if (ocrFailed) {
+    m_resultMessage->setText(tr("OCR failed"));
+    m_resultMessage->setToolTip(m_engineMessage->toolTip());
   } else if (result.recognizedNumber.isEmpty()) {
     m_resultMessage->setText(tr("No number detected"));
     m_resultMessage->setToolTip(tr("OCR did not detect a page number in the selected region."));
@@ -528,6 +543,7 @@ void OptionsWidget::updateSummary() {
   int manualCount = 0;
   int undeterminedCount = 0;
   int errorCount = 0;
+  bool currentPageHasOcrError = false;
   observations.reserve(static_cast<std::size_t>(std::distance(pageSequence.begin(), pageSequence.end())));
   for (const PageInfo& page : pageSequence) {
     if (page.id() == m_pageId) {
@@ -537,6 +553,9 @@ void OptionsWidget::updateSummary() {
     const PageResult result = m_settings->pageResult(page.id());
     const bool currentResult = result.processed && result.configurationRevision == configurationRevision
                                && result.regionRevision == m_settings->regionRevision(page.id());
+    if (page.id() == m_pageId) {
+      currentPageHasOcrError = currentResult && !result.errorMessage.isEmpty();
+    }
     if (!result.confirmedNoNumber) {
       if (!result.manualNumber.isEmpty()) {
         ++manualCount;
@@ -569,8 +588,13 @@ void OptionsWidget::updateSummary() {
     }
     switch (warning.kind) {
       case WarningKind::NoNumber:
-        messages.push_back(tr("No number"));
-        warningDetails.push_back(tr("No number detected; confirm if this page is intentionally unnumbered."));
+        if (currentPageHasOcrError) {
+          messages.push_back(tr("OCR failed"));
+          warningDetails.push_back(tr("OCR failed; see the error in Recognition."));
+        } else {
+          messages.push_back(tr("No number"));
+          warningDetails.push_back(tr("No number detected; confirm if this page is intentionally unnumbered."));
+        }
         break;
       case WarningKind::LowConfidence:
         messages.push_back(tr("Low confidence"));

@@ -449,6 +449,89 @@ void TestUxQt::testPageNumberOcrUsesConfiguredTimeout() {
   QVERIFY(timer.elapsed() >= 900);
 }
 
+void TestUxQt::testPageNumberOllamaUnavailableShowsError() {
+  QTcpServer server;
+  QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+  const quint16 unusedPort = server.serverPort();
+  server.close();
+
+  ApplicationSettings& appSettings = ApplicationSettings::getInstance();
+  struct RestoreOllamaSettings {
+    ApplicationSettings& settings;
+    QString host;
+    int port;
+    ~RestoreOllamaSettings() {
+      settings.setOllamaHost(host);
+      settings.setOllamaPort(port);
+    }
+  } restore{appSettings, appSettings.getOllamaHost(), appSettings.getOllamaPort()};
+  QVERIFY(appSettings.setOllamaHost(QStringLiteral("127.0.0.1")));
+  QVERIFY(appSettings.setOllamaPort(unusedPort));
+
+  const ImageMetadata metadata(QSize(200, 200), Dpi(300, 300));
+  const ImageId imageId(std::filesystem::path("ocr-unavailable.tif"));
+  const auto pages = std::make_shared<ProjectPages>(
+      std::vector<ImageInfo>{ImageInfo(imageId, metadata, 1, false, false)}, Qt::LeftToRight);
+  const PageId pageId = pages->toPageSequence(PAGE_VIEW).pageAt(0).id();
+  const auto filter = std::make_shared<page_number::Filter>(pages, PageSelectionAccessor(nullptr));
+  auto* widget = filter->optionsWidget();
+  widget->preUpdateUI(pageId);
+
+  QImage image(200, 200, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  image.setDotsPerMeterX(11811);
+  image.setDotsPerMeterY(11811);
+  const FilterData data(image);
+  NullTaskStatus status;
+  QVERIFY(filter->createTask(pageId, nullptr, false, {}, true)->process(status, data, QPolygonF()));
+  const auto settings = filter->settings();
+  const page_number::PageResult result = settings->pageResult(pageId);
+  QVERIFY(result.processed);
+  QVERIFY(result.errorMessage.contains(QStringLiteral("Cannot connect to Ollama")));
+  QVERIFY(result.errorMessage.contains(QString::number(unusedPort)));
+  QVERIFY(result.errorMessage.contains(QStringLiteral("Ollama is running")));
+  QVERIFY(!result.errorMessage.contains(QStringLiteral("HTTP 0")));
+
+  widget->postUpdateUI();
+  widget->show();
+  auto* recognitionGroup = widget->findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberRecognitionGroup"));
+  auto* engineMessage = widget->findChild<QLabel*>(QStringLiteral("pageNumberEngineMessage"));
+  auto* resultMessage = widget->findChild<QLabel*>(QStringLiteral("pageNumberResultMessage"));
+  auto* warningMessage = widget->findChild<QLabel*>(QStringLiteral("pageNumberWarningMessage"));
+  QVERIFY(recognitionGroup);
+  QVERIFY(engineMessage);
+  QVERIFY(resultMessage);
+  QVERIFY(warningMessage);
+  recognitionGroup->setCollapsed(false);
+  QVERIFY(engineMessage->isVisible());
+  QCOMPARE(engineMessage->text(), QStringLiteral("OCR failed: ") + result.errorMessage);
+  QCOMPARE(engineMessage->textFormat(), Qt::PlainText);
+  QVERIFY(engineMessage->font().bold());
+  QCOMPARE(engineMessage->frameShape(), QFrame::StyledPanel);
+  QCOMPARE(resultMessage->text(), QStringLiteral("OCR failed"));
+  QCOMPARE(warningMessage->text(), QStringLiteral("OCR failed"));
+
+  settings->setOcrResult(pageId, QString(), -1.0, QRectF(), QString(), settings->configurationRevision(),
+                         settings->regionRevision(pageId));
+  widget->postUpdateUI();
+  QCOMPARE(resultMessage->text(), QStringLiteral("No number detected"));
+  QCOMPARE(warningMessage->text(), QStringLiteral("No number"));
+  QVERIFY(!engineMessage->font().bold());
+  QCOMPARE(engineMessage->frameShape(), QFrame::NoFrame);
+
+  const QString unsafeError = QStringLiteral("<b>server error</b>");
+  settings->setOcrResult(pageId, QString(), -1.0, QRectF(), unsafeError, settings->configurationRevision(),
+                         settings->regionRevision(pageId));
+  widget->postUpdateUI();
+  QVERIFY(engineMessage->text().contains(unsafeError));
+  QVERIFY(engineMessage->toolTip().contains(QStringLiteral("&lt;b&gt;")));
+  settings->setFilteredCharacters(settings->filteredCharacters() + QStringLiteral("x"));
+  widget->postUpdateUI();
+  QCOMPARE(resultMessage->text(), QStringLiteral("Settings changed"));
+  QVERIFY(!engineMessage->text().contains(unsafeError));
+  QVERIFY(!engineMessage->font().bold());
+}
+
 void TestUxQt::testPageNumberManualOverrideCanBeCleared() {
   auto settings = std::make_shared<page_number::Settings>();
   auto pages = std::make_shared<ProjectPages>();
@@ -778,7 +861,7 @@ void TestUxQt::testPageNumberSkippedRecognitionMessageIsTemporary() {
   QCOMPARE(result->text(), QStringLiteral("Page number recognition queued."));
 }
 
-void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
+void TestUxQt::testPageNumberImageViewContextMenuAndXShortcut() {
   auto settings = std::make_shared<page_number::Settings>();
   auto pages = std::make_shared<ProjectPages>();
   const PageSelectionAccessor pageSelectionAccessor(nullptr);
@@ -801,11 +884,21 @@ void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
   QPointer<page_number::ImageView> imageView
       = new page_number::ImageView(image, image, transformation, QRectF(), optionsWidget);
   hostLayout.addWidget(imageView.data());
+  auto* checkBox = new QCheckBox(QStringLiteral("Checkbox"), &host);
+  hostLayout.addWidget(checkBox);
   host.resize(240, 240);
   host.show();
   imageView->setFocus();
 
   QTest::keyClick(imageView.data(), Qt::Key_Space);
+  QCOMPARE(recognitionRequestCount, 0);
+  QTest::keyClick(imageView.data(), Qt::Key_X, Qt::ControlModifier);
+  QCOMPARE(recognitionRequestCount, 0);
+  QTest::keyClick(imageView.data(), Qt::Key_X);
+  QCOMPARE(recognitionRequestCount, 1);
+  checkBox->setFocus();
+  QTest::keyClick(checkBox, Qt::Key_Space);
+  QVERIFY(checkBox->isChecked());
   QCOMPARE(recognitionRequestCount, 1);
 
   std::set<PageId> savedPages;
@@ -830,7 +923,7 @@ void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
   QVERIFY(menu);
   QCOMPARE(QStringList({menu->actions().at(0)->text(), menu->actions().at(1)->text()}),
            QStringList({QStringLiteral("Recognize this page"), QStringLiteral("Save this page")}));
-  QCOMPARE(menu->actions().at(0)->shortcut(), QKeySequence(Qt::Key_Space));
+  QCOMPARE(menu->actions().at(0)->shortcut(), QKeySequence(Qt::Key_X));
   QPointer<QMenu> menuGuard(menu);
   menu->actions().at(0)->trigger();
   QVERIFY(!menu->isVisible());

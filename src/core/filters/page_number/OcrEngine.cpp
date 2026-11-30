@@ -6,6 +6,7 @@
 #include <core/ApplicationSettings.h>
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QJsonArray>
@@ -370,6 +371,15 @@ bool OcrEngine::recognizeOllama(const QImage& image,
 
   const QByteArray response = reply->readAll();
   if (reply->error() != QNetworkReply::NoError) {
+    if (reply->error() == QNetworkReply::ConnectionRefusedError || reply->error() == QNetworkReply::HostNotFoundError) {
+      *errorMessage = QCoreApplication::translate(
+                          "page_number::OcrEngine",
+                          "Cannot connect to Ollama at %1. Make sure Ollama is running and check the host and port "
+                          "in Settings. (%2)")
+                          .arg(endpoint.toDisplayString(), reply->errorString());
+      reply->deleteLater();
+      return false;
+    }
     const int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QString responseText = QString::fromUtf8(response).trimmed();
     *errorMessage

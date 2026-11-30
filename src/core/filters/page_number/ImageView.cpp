@@ -129,7 +129,7 @@ void ImageView::contextMenuEvent(QContextMenuEvent* event) {
   auto* const menu = new QMenu(window());
   connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
   QAction* const recognizeAction = menu->addAction(tr("Recognize this page"));
-  recognizeAction->setShortcut(QKeySequence(Qt::Key_Space));
+  recognizeAction->setShortcut(QKeySequence(Qt::Key_X));
   QAction* const saveAction = menu->addAction(tr("Save this page"));
   saveAction->setToolTip(tr("Save only this page's region."));
   connect(recognizeAction, &QAction::triggered, menu, &QMenu::close);
@@ -182,7 +182,7 @@ void ImageView::updateDraggedRegion(const QPointF& widgetPoint) {
 }
 
 void ImageView::keyPressEvent(QKeyEvent* event) {
-  if (event->key() == Qt::Key_Space && event->modifiers() == Qt::NoModifier) {
+  if (event->key() == Qt::Key_X && event->modifiers() == Qt::NoModifier) {
     if (!event->isAutoRepeat()) {
       m_optionsWidget.recognizeCurrentPage();
     }
