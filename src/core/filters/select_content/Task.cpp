@@ -152,6 +152,14 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data) 
     }
   }
 
+  if (newParams.pageDetectionMode() != MODE_DISABLED && newParams.contentRect().isValid()) {
+    const QRectF contentRect = newParams.contentRect().intersected(newParams.pageRect());
+    if (contentRect != newParams.contentRect()) {
+      newParams.setContentRect(contentRect);
+      newParams.setContentSizeMM(physSizeCalc.sizeMM(contentRect));
+    }
+  }
+
   OptionsWidget::UiData uiData;
   uiData.setSizeCalc(physSizeCalc);
   uiData.setContentRect(newParams.contentRect());
@@ -217,6 +225,8 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
 
   QObject::connect(view, SIGNAL(manualContentRectSet(const QRectF&)), optWidget,
                    SLOT(manualContentRectSet(const QRectF&)));
+  QObject::connect(view, SIGNAL(contentRectConstrained(const QRectF&)), optWidget,
+                   SLOT(contentRectConstrained(const QRectF&)));
   QObject::connect(view, SIGNAL(manualPageRectSet(const QRectF&)), optWidget, SLOT(manualPageRectSet(const QRectF&)));
   QObject::connect(view, SIGNAL(pageRectSizeChanged(const QSizeF&)), optWidget,
                    SLOT(updatePageRectSize(const QSizeF&)));

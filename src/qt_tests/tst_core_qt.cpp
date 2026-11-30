@@ -15,15 +15,20 @@
 #include <filters/page_split/Filter.h>
 #include <filters/select_content/CacheDrivenTask.h>
 #include <filters/select_content/Dependencies.h>
+#include <filters/select_content/ImageView.h>
 #include <filters/select_content/OptionsWidget.h>
 #include <filters/select_content/Settings.h>
+#include <filters/select_content/Task.h>
 #include <foundation/Utils.h>
 
+#include <QAction>
 #include <QComboBox>
 #include <QDomDocument>
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileInfo>
+#include <QMouseEvent>
+#include <QPushButton>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QString>
@@ -37,8 +42,10 @@
 #include "BackgroundTask.h"
 #include "BasicImageView.h"
 #include "CompositeCacheDrivenTask.h"
+#include "ContentBoxCollector.h"
 #include "ContentBoxPropagator.h"
 #include "FileNameDisambiguator.h"
+#include "FilterData.h"
 #include "FilterResult.h"
 #include "ImageInfo.h"
 #include "ImageTransformation.h"
@@ -65,6 +72,21 @@ class SelectContentCache : public CompositeCacheDrivenTask {
  private:
   select_content::CacheDrivenTask m_task;
   ImageTransformation m_xform;
+};
+
+class CapturedContentBox : public ContentBoxCollector {
+ public:
+  void process(const ImageTransformation&, const QRectF& page, const QRectF& content, bool enabled) override {
+    called = true;
+    pageRect = page;
+    contentRect = content;
+    pageEnabled = enabled;
+  }
+
+  bool called = false;
+  bool pageEnabled = false;
+  QRectF pageRect;
+  QRectF contentRect;
 };
 
 struct AsyncTaskState {
@@ -574,6 +596,270 @@ void TestCoreQt::testPageDimensionsCommitAfterEditing() {
   };
   replaceValue(widthSpinBox);
   replaceValue(heightSpinBox);
+}
+
+void TestCoreQt::testContentBoxDoesNotResizePage_data() {
+  QTest::addColumn<bool>("locked");
+  QTest::addColumn<bool>("resize");
+  QTest::addColumn<bool>("enabled");
+  QTest::addColumn<int>("direction");
+  for (int direction = 0; direction < 4; ++direction) {
+    const QByteArray suffix = QByteArray::number(direction);
+    QTest::newRow(("custom-move-" + suffix).constData()) << false << false << true << direction;
+    QTest::newRow(("custom-resize-" + suffix).constData()) << false << true << true << direction;
+    QTest::newRow(("preset-move-" + suffix).constData()) << true << false << true << direction;
+    QTest::newRow(("preset-resize-" + suffix).constData()) << true << true << true << direction;
+  }
+  QTest::newRow("disabled-move") << false << false << false << 0;
+  QTest::newRow("disabled-resize") << false << true << false << 0;
+}
+
+void TestCoreQt::testContentBoxDoesNotResizePage() {
+  QFETCH(bool, locked);
+  QFETCH(bool, resize);
+  QFETCH(bool, enabled);
+  QFETCH(int, direction);
+
+  QImage image(600, 600, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const ImageTransformation xform(QRectF(image.rect()), Dpi(300, 300));
+  const QRectF contentRect(180, 180, 100, 100);
+  const QRectF pageRect(100, 100, 250, 250);
+  select_content::ImageView view(image, image, ContentMask(), xform, contentRect, pageRect, enabled, locked);
+  view.resize(800, 800);
+  view.show();
+  QTRY_VERIFY(view.viewport()->width() > 0);
+
+  QSignalSpy contentSpy(&view, &select_content::ImageView::manualContentRectSet);
+  QSignalSpy pageSpy(&view, &select_content::ImageView::manualPageRectSet);
+  QSignalSpy sizeSpy(&view, &select_content::ImageView::pageRectSizeChanged);
+  const QPointF edgePoints[]
+      = {QPointF(contentRect.right(), contentRect.center().y()), QPointF(contentRect.left(), contentRect.center().y()),
+         QPointF(contentRect.center().x(), contentRect.top()), QPointF(contentRect.center().x(), contentRect.bottom())};
+  const QPointF endPoints[] = {QPointF(430, contentRect.center().y()), QPointF(20, contentRect.center().y()),
+                               QPointF(contentRect.center().x(), 20), QPointF(contentRect.center().x(), 430)};
+  const QPoint start = view.virtualToWidget().map(resize ? edgePoints[direction] : contentRect.center()).toPoint();
+  const QPoint end = view.virtualToWidget().map(endPoints[direction]).toPoint();
+  if (!resize) {
+    QTest::keyPress(view.viewport(), Qt::Key_Shift);
+  }
+  const Qt::KeyboardModifiers modifiers = resize ? Qt::NoModifier : Qt::ShiftModifier;
+  QTest::mouseMove(view.viewport(), start);
+  QTest::mousePress(view.viewport(), Qt::LeftButton, modifiers, start);
+  QVERIFY(view.interactionState().captured());
+  QMouseEvent move(QEvent::MouseMove, QPointF(end), QPointF(view.viewport()->mapToGlobal(end)), Qt::NoButton,
+                   Qt::LeftButton, modifiers);
+  QApplication::sendEvent(view.viewport(), &move);
+  QTest::mouseRelease(view.viewport(), Qt::LeftButton, modifiers, end);
+  if (!resize) {
+    QTest::keyRelease(view.viewport(), Qt::Key_Shift);
+  }
+
+  QCOMPARE(contentSpy.count(), 1);
+  const QRectF movedContentRect = contentSpy.takeFirst().at(0).toRectF();
+  QCOMPARE(pageSpy.count(), 0);
+  QCOMPARE(sizeSpy.count(), 0);
+  if (!enabled) {
+    QVERIFY(movedContentRect.right() > pageRect.right());
+  } else {
+    QVERIFY(pageRect.adjusted(-0.01, -0.01, 0.01, 0.01).contains(movedContentRect));
+    const qreal edges[]
+        = {movedContentRect.right(), movedContentRect.left(), movedContentRect.top(), movedContentRect.bottom()};
+    const qreal pageEdges[] = {pageRect.right(), pageRect.left(), pageRect.top(), pageRect.bottom()};
+    QVERIFY(std::abs(edges[direction] - pageEdges[direction]) < 0.01);
+    if (!resize) {
+      QVERIFY(std::abs(movedContentRect.width() - contentRect.width()) < 0.01);
+      QVERIFY(std::abs(movedContentRect.height() - contentRect.height()) < 0.01);
+    }
+
+    const QPoint pageStart = view.virtualToWidget().map(QPointF(120, 120)).toPoint();
+    const QPoint pageEnd = pageStart + QPoint(10, 10);
+    QTest::keyPress(view.viewport(), Qt::Key_Shift);
+    QTest::mouseMove(view.viewport(), pageStart);
+    QTest::mousePress(view.viewport(), Qt::LeftButton, Qt::ShiftModifier, pageStart);
+    QVERIFY(view.interactionState().captured());
+    QMouseEvent pageMove(QEvent::MouseMove, QPointF(pageEnd), QPointF(view.viewport()->mapToGlobal(pageEnd)),
+                         Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
+    QApplication::sendEvent(view.viewport(), &pageMove);
+    QTest::mouseRelease(view.viewport(), Qt::LeftButton, Qt::ShiftModifier, pageEnd);
+    QTest::keyRelease(view.viewport(), Qt::Key_Shift);
+    QCOMPARE(pageSpy.count(), 1);
+    const QRectF movedPageRect = pageSpy.takeFirst().at(0).toRectF();
+    QVERIFY(std::abs(movedPageRect.width() - pageRect.width()) < 0.01);
+    QVERIFY(std::abs(movedPageRect.height() - pageRect.height()) < 0.01);
+  }
+}
+
+void TestCoreQt::testCustomPageDimensionsRemainFixed() {
+  const Dpi dpi(25, 25);
+  const PageId pageId(ImageId(core::toFileSystemPath(QStringLiteral("/tmp/page.tif"))), PageId::SINGLE_PAGE);
+  const PageInfo page(pageId, ImageMetadata(QSize(600, 600), dpi), 1, false, false);
+  const auto settings = std::make_shared<select_content::Settings>();
+  select_content::OptionsWidget widget(settings, PageSelectionAccessor(nullptr));
+  widget.preUpdateUI(page);
+
+  const QRectF contentRect(180, 180, 100, 100);
+  const QRectF pageRect(100, 100, 250, 250);
+  select_content::OptionsWidget::UiData uiData;
+  uiData.setContentRect(contentRect);
+  uiData.setPageRect(pageRect);
+  uiData.setContentDetectionMode(MODE_AUTO);
+  uiData.setPageDetectionMode(MODE_AUTO);
+  widget.postUpdateUI(uiData);
+
+  QImage image(600, 600, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const ImageTransformation xform(QRectF(image.rect()), dpi);
+  select_content::ImageView view(image, image, ContentMask(), xform, contentRect, pageRect, true, false);
+  QObject::connect(&view, &select_content::ImageView::manualPageRectSet, &widget,
+                   &select_content::OptionsWidget::manualPageRectSet);
+  QObject::connect(&view, &select_content::ImageView::pageRectSizeChanged, &widget,
+                   &select_content::OptionsWidget::updatePageRectSize);
+  QObject::connect(&view, &select_content::ImageView::contentRectConstrained, &widget,
+                   &select_content::OptionsWidget::contentRectConstrained);
+  QObject::connect(&view, &select_content::ImageView::manualContentRectSet, &widget,
+                   &select_content::OptionsWidget::manualContentRectSet);
+  QObject::connect(&widget, &select_content::OptionsWidget::pageRectChangedLocally, &view,
+                   &select_content::ImageView::pageRectSetExternally);
+  QObject::connect(&widget, &select_content::OptionsWidget::pageRectSizeLockChanged, &view,
+                   &select_content::ImageView::setPageRectSizeLocked);
+
+  auto* manualButton = widget.findChild<QPushButton*>(QStringLiteral("pageDetectManualBtn"));
+  QVERIFY(manualButton);
+  manualButton->click();
+
+  view.resize(800, 800);
+  view.show();
+  QTRY_VERIFY(view.viewport()->width() > 0);
+  QSignalSpy pageSpy(&view, &select_content::ImageView::manualPageRectSet);
+  const QPoint start = view.virtualToWidget().map(QPointF(pageRect.right(), pageRect.center().y())).toPoint();
+  const QPoint end = view.virtualToWidget().map(QPointF(420, pageRect.center().y())).toPoint();
+  QTest::mouseMove(view.viewport(), start);
+  QTest::mousePress(view.viewport(), Qt::LeftButton, Qt::NoModifier, start);
+  QVERIFY(view.interactionState().captured());
+  QMouseEvent move(QEvent::MouseMove, QPointF(end), QPointF(view.viewport()->mapToGlobal(end)), Qt::NoButton,
+                   Qt::LeftButton, Qt::NoModifier);
+  QApplication::sendEvent(view.viewport(), &move);
+  QTest::mouseRelease(view.viewport(), Qt::LeftButton, Qt::NoModifier, end);
+  QCOMPARE(pageSpy.count(), 1);
+  QVERIFY(pageSpy.takeFirst().at(0).toRectF().width() > pageRect.width());
+
+  auto* widthSpinBox = widget.findChild<QDoubleSpinBox*>(QStringLiteral("widthSpinBox"));
+  QVERIFY(widthSpinBox);
+  QSignalSpy dimensionsSpy(&widget, &select_content::OptionsWidget::pageRectChangedLocally);
+  QSignalSpy contentSpy(&view, &select_content::ImageView::contentRectConstrained);
+  widthSpinBox->setValue(widthSpinBox->value() / 2);
+  QCOMPARE(dimensionsSpy.count(), 1);
+  QCOMPARE(pageSpy.count(), 0);
+  const QRectF requestedPageRect = dimensionsSpy.takeFirst().at(0).toRectF();
+  QVERIFY(requestedPageRect.right() < contentRect.right());
+  QCOMPARE(contentSpy.count(), 1);
+  QCOMPARE(contentSpy.takeFirst().at(0).toRectF(), contentRect.intersected(requestedPageRect));
+  auto params = settings->getPageParams(pageId);
+  QVERIFY(params);
+  QCOMPARE(params->pageRect(), requestedPageRect);
+  QCOMPARE(params->contentRect(), contentRect.intersected(requestedPageRect));
+  QCOMPARE(params->contentDetectionMode(), MODE_AUTO);
+
+  auto* pageSizeCombo = widget.findChild<QComboBox*>(QStringLiteral("pageSizeCombo"));
+  QVERIFY(pageSizeCombo);
+  const int a6Index = pageSizeCombo->findText(QStringLiteral("A6 (portrait)"));
+  QVERIFY(a6Index > 0);
+  pageSizeCombo->setCurrentIndex(a6Index);
+  QCOMPARE(dimensionsSpy.count(), 1);
+  const QRectF presetPageRect = dimensionsSpy.takeFirst().at(0).toRectF();
+  QCOMPARE(contentSpy.count(), 1);
+  const QRectF presetContentRect = contentSpy.takeFirst().at(0).toRectF();
+  QVERIFY(presetPageRect.contains(presetContentRect));
+  params = settings->getPageParams(pageId);
+  QCOMPARE(params->pageRect(), presetPageRect);
+  QCOMPARE(params->contentRect(), presetContentRect);
+  QCOMPARE(params->contentDetectionMode(), MODE_AUTO);
+
+  widthSpinBox->setValue(1.0);
+  QCOMPARE(contentSpy.count(), 1);
+  QVERIFY(contentSpy.takeFirst().at(0).toRectF().isEmpty());
+  params = settings->getPageParams(pageId);
+  QVERIFY(params->contentRect().isEmpty());
+
+  auto* createAction = view.findChild<QAction*>(QStringLiteral("selectContentCreateBox"));
+  QVERIFY(createAction);
+  QSignalSpy createdSpy(&view, &select_content::ImageView::manualContentRectSet);
+  createAction->trigger();
+  QCOMPARE(createdSpy.count(), 1);
+  params = settings->getPageParams(pageId);
+  QVERIFY(params->contentRect().isValid());
+  QVERIFY(params->pageRect().contains(params->contentRect()));
+}
+
+void TestCoreQt::testStoredContentIsConstrainedToPage() {
+  QImage image(600, 600, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  image.setDotsPerMeterX(11811);
+  image.setDotsPerMeterY(11811);
+  const FilterData data(image);
+  const ImageTransformation& xform = data.xform();
+  const PageId pageId(ImageId("/page.tif", 0), PageId::SINGLE_PAGE);
+  const PageInfo page(pageId, ImageMetadata(image.size(), Dpi(300, 300)), 1, false, false);
+  const QRectF pageRect(100, 100, 200, 200);
+  const QRectF contentRect(250, 150, 100, 100);
+
+  for (const AutoManualMode mode : {MODE_MANUAL, MODE_DISABLED}) {
+    const auto settings = std::make_shared<select_content::Settings>();
+    const select_content::Dependencies deps(xform.resultingPreCropArea(), MODE_MANUAL, mode, false);
+    settings->setPageParams(
+        pageId, select_content::Params(contentRect, QSizeF(10, 10), pageRect, deps, MODE_MANUAL, mode, false));
+    const QRectF expected = mode == MODE_DISABLED ? contentRect : contentRect.intersected(pageRect);
+    select_content::CacheDrivenTask cache(settings, nullptr);
+    CapturedContentBox captured;
+    cache.process(page, &captured, xform);
+    QVERIFY(captured.called);
+    QCOMPARE(captured.pageRect, pageRect);
+    QCOMPARE(captured.pageEnabled, mode != MODE_DISABLED);
+    QCOMPARE(captured.contentRect, expected);
+
+    EmptyResultBackgroundTask status;
+    select_content::Task task(nullptr, nullptr, settings, pageId, true, false);
+    QVERIFY(task.process(status, data));
+    const auto params = settings->getPageParams(pageId);
+    QVERIFY(params);
+    QCOMPARE(params->contentRect(), expected);
+    QCOMPARE(params->pageRect(), pageRect);
+  }
+}
+
+void TestCoreQt::testEnablingPageBoundaryConstrainsContent() {
+  const Dpi dpi(300, 300);
+  const PageId pageId(ImageId("/page.tif", 0), PageId::SINGLE_PAGE);
+  const PageInfo page(pageId, ImageMetadata(QSize(600, 600), dpi), 1, false, false);
+  const auto settings = std::make_shared<select_content::Settings>();
+  select_content::OptionsWidget widget(settings, PageSelectionAccessor(nullptr));
+  widget.preUpdateUI(page);
+  const QRectF pageRect(100, 100, 200, 200);
+  const QRectF contentRect(250, 150, 100, 100);
+  select_content::OptionsWidget::UiData uiData;
+  uiData.setContentRect(contentRect);
+  uiData.setPageRect(pageRect);
+  uiData.setContentDetectionMode(MODE_MANUAL);
+  uiData.setPageDetectionMode(MODE_DISABLED);
+  widget.postUpdateUI(uiData);
+
+  QImage image(600, 600, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const ImageTransformation xform(QRectF(image.rect()), dpi);
+  select_content::ImageView view(image, image, ContentMask(), xform, contentRect, pageRect, false, false);
+  QObject::connect(&view, &select_content::ImageView::contentRectConstrained, &widget,
+                   &select_content::OptionsWidget::contentRectConstrained);
+  QObject::connect(&widget, &select_content::OptionsWidget::pageRectStateChanged, &view,
+                   &select_content::ImageView::setPageRectEnabled);
+  auto* manualButton = widget.findChild<QPushButton*>(QStringLiteral("pageDetectManualBtn"));
+  QVERIFY(manualButton);
+  manualButton->click();
+  const auto params = settings->getPageParams(pageId);
+  QVERIFY(params);
+  QCOMPARE(params->contentRect(), contentRect.intersected(pageRect));
+  QCOMPARE(params->pageRect(), pageRect);
+  QCOMPARE(params->contentDetectionMode(), MODE_MANUAL);
 }
 
 void TestCoreQt::testUtilsDoubleToString() {

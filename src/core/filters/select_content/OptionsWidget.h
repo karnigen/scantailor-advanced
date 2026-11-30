@@ -92,6 +92,8 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
 
   void manualContentRectSet(const QRectF& contentRect);
 
+  void contentRectConstrained(const QRectF& contentRect);
+
   void manualPageRectSet(const QRectF& pageRect);
 
   void updatePageRectSize(const QSizeF& size);

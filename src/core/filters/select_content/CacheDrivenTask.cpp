@@ -41,13 +41,15 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
     return;
   }
 
+  const bool pageRectEnabled = params->pageDetectionMode() != MODE_DISABLED;
+  const QRectF contentRect
+      = pageRectEnabled ? params->contentRect().intersected(params->pageRect()) : params->contentRect();
   if (auto* col = dynamic_cast<ContentBoxCollector*>(collector)) {
-    col->process(xform, params->pageRect(), params->contentRect(), params->pageDetectionMode() != MODE_DISABLED);
+    col->process(xform, params->pageRect(), contentRect, pageRectEnabled);
   }
 
   if (m_nextTask) {
-    m_nextTask->process(pageInfo, collector, xform, params->pageRect(), params->contentRect(),
-                        params->pageDetectionMode() != MODE_DISABLED);
+    m_nextTask->process(pageInfo, collector, xform, params->pageRect(), contentRect, pageRectEnabled);
     return;
   }
 
@@ -57,8 +59,8 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
 
   if (auto* thumbCol = dynamic_cast<ThumbnailCollector*>(collector)) {
     thumbCol->processThumbnail(std::unique_ptr<QGraphicsItem>(new Thumbnail(
-        thumbCol->thumbnailCache(), thumbCol->maxLogicalThumbSize(), pageInfo.imageId(), xform, params->contentRect(),
-        params->pageRect(), params->pageDetectionMode() != MODE_DISABLED,
+        thumbCol->thumbnailCache(), thumbCol->maxLogicalThumbSize(), pageInfo.imageId(), xform, contentRect,
+        params->pageRect(), pageRectEnabled,
         m_settings->deviationProvider().isDeviant(pageInfo.id(), deviationCoef, deviationThreshold, true))));
   }
 }  // CacheDrivenTask::process

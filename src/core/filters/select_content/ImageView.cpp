@@ -37,7 +37,6 @@ ImageView::ImageView(const QImage& image,
       m_pageRect(pageRect),
       m_pageRectEnabled(pageRectEnabled),
       m_pageRectSizeLocked(pageRectSizeLocked),
-      m_pageRectReloadRequested(false),
       m_minBoxSize(10.0, 10.0),
       m_contentMask(contentMask),
       m_adjustmentVerticalModifier(Qt::ControlModifier),
@@ -174,11 +173,14 @@ void ImageView::createContentBox() {
     return;
   }
 
-  const QRectF virtualRect(virtualDisplayRect());
+  const QRectF virtualRect(contentBounds());
+  if (!virtualRect.isValid()) {
+    qWarning() << "Cannot create a content box outside the image and page boundary";
+    return;
+  }
   QRectF contentRect(0, 0, virtualRect.width() * 0.7, virtualRect.height() * 0.7);
   contentRect.moveCenter(virtualRect.center());
   m_contentRect = contentRect;
-  forcePageRectDescribeContent();
   enableContentRectInteraction(true);
 
   update();
@@ -268,8 +270,9 @@ QPointF ImageView::contentRectCornerPosition(int edgeMask) const {
 
 void ImageView::contentRectCornerMoveRequest(int edgeMask, const QPointF& pos) {
   QRectF r(virtualToWidget().mapRect(m_contentRect));
-  const qreal minw = m_minBoxSize.width();
-  const qreal minh = m_minBoxSize.height();
+  const QRectF bounds(virtualToWidget().mapRect(contentBounds()));
+  const qreal minw = std::min(m_minBoxSize.width(), bounds.width());
+  const qreal minh = std::min(m_minBoxSize.height(), bounds.height());
 
   if (edgeMask & TOP) {
     r.setTop(std::min(pos.y(), r.bottom() - minh));
@@ -285,8 +288,6 @@ void ImageView::contentRectCornerMoveRequest(int edgeMask, const QPointF& pos) {
 
   forceInsideImage(r, edgeMask);
   m_contentRect = widgetToVirtual().mapRect(r);
-
-  forcePageRectDescribeContent();
 
   update();
 }
@@ -311,10 +312,6 @@ void ImageView::contentRectEdgeMoveRequest(int edge, const QLineF& line) {
 
 void ImageView::contentRectDragFinished() {
   emit manualContentRectSet(m_contentRect);
-  if (m_pageRectReloadRequested) {
-    emit manualPageRectSet(m_pageRect);
-    m_pageRectReloadRequested = false;
-  }
 }
 
 QPointF ImageView::pageRectCornerPosition(int edgeMask) const {
@@ -353,7 +350,9 @@ void ImageView::pageRectCornerMoveRequest(int edgeMask, const QPointF& pos) {
   }
 
   m_pageRect = widgetToVirtual().mapRect(r);
-  forcePageRectDescribeContent();
+  if (m_contentRect.isValid()) {
+    m_pageRect |= m_contentRect;
+  }
 
   update();
   emit pageRectSizeChanged(m_pageRect.size());
@@ -382,9 +381,9 @@ void ImageView::pageRectDragFinished() {
 }
 
 void ImageView::forceInsideImage(QRectF& widgetRect, const int edgeMask) const {
-  const qreal minw = m_minBoxSize.width();
-  const qreal minh = m_minBoxSize.height();
-  const QRectF imageRect(virtualToWidget().mapRect(virtualDisplayRect()));
+  const QRectF imageRect(virtualToWidget().mapRect(contentBounds()));
+  const qreal minw = std::min(m_minBoxSize.width(), imageRect.width());
+  const qreal minh = std::min(m_minBoxSize.height(), imageRect.height());
 
   if ((edgeMask & LEFT) && (widgetRect.left() < imageRect.left())) {
     widgetRect.setLeft(imageRect.left());
@@ -404,16 +403,21 @@ void ImageView::forceInsideImage(QRectF& widgetRect, const int edgeMask) const {
   }
 }
 
-void ImageView::forcePageRectDescribeContent() {
-  if (!m_contentRect.isValid() || m_pageRectSizeLocked) {
+QRectF ImageView::contentBounds() const {
+  return m_pageRectEnabled ? virtualDisplayRect().intersected(m_pageRect) : virtualDisplayRect();
+}
+
+void ImageView::constrainContentRect() {
+  if (!m_contentRect.isValid()) {
     return;
   }
-
-  const QRectF oldPageRect = m_pageRect;
-  m_pageRect |= m_contentRect;
-  if (m_pageRectEnabled && (m_pageRect != oldPageRect)) {
-    m_pageRectReloadRequested = true;
-    emit pageRectSizeChanged(m_pageRect.size());
+  const QRectF constrained = m_contentRect.intersected(contentBounds());
+  if (constrained != m_contentRect) {
+    m_contentRect = constrained;
+    if (!m_contentRect.isValid()) {
+      enableContentRectInteraction(false);
+    }
+    emit contentRectConstrained(m_contentRect);
   }
 }
 
@@ -424,7 +428,7 @@ QRectF ImageView::contentRectPosition() const {
 void ImageView::contentRectMoveRequest(const QPolygonF& polyMoved) {
   QRectF contentRectInWidget(polyMoved.boundingRect());
 
-  const QRectF imageRect(virtualToWidget().mapRect(virtualDisplayRect()));
+  const QRectF imageRect(virtualToWidget().mapRect(contentBounds()));
   if (contentRectInWidget.left() < imageRect.left()) {
     contentRectInWidget.translate(imageRect.left() - contentRectInWidget.left(), 0);
   }
@@ -439,8 +443,6 @@ void ImageView::contentRectMoveRequest(const QPolygonF& polyMoved) {
   }
 
   m_contentRect = widgetToVirtual().mapRect(contentRectInWidget);
-
-  forcePageRectDescribeContent();
 
   update();
 }
@@ -479,10 +481,7 @@ void ImageView::pageRectSetExternally(const QRectF& pageRect) {
   }
   m_pageRect = pageRect;
 
-  forcePageRectDescribeContent();
-  if (m_pageRectReloadRequested) {
-    emit manualPageRectSet(m_pageRect);
-  }
+  constrainContentRect();
 
   update();
 }
@@ -507,7 +506,7 @@ void ImageView::correctContentBox(const QPointF& pos, const Qt::KeyboardModifier
   }
 
   const QPointF posInVirtual = widgetToVirtual().map(pos);
-  const QRectF foundAreaInVirtual = contentImageToVirtual.mapRect(QRectF(foundArea)).intersected(virtualDisplayRect());
+  const QRectF foundAreaInVirtual = contentImageToVirtual.mapRect(QRectF(foundArea)).intersected(contentBounds());
   if (foundAreaInVirtual.isEmpty()) {
     return;
   }
@@ -516,7 +515,6 @@ void ImageView::correctContentBox(const QPointF& pos, const Qt::KeyboardModifier
   // else include the content at the position into the content rect.
   if (!m_contentRect.contains(posInVirtual)) {
     m_contentRect |= foundAreaInVirtual;
-    forcePageRectDescribeContent();
   } else {
     const bool onlyHorizontalDirection = (mask == m_adjustmentHorizontalModifier);
     const bool onlyVerticalDirection = (mask == m_adjustmentVerticalModifier);
@@ -564,6 +562,9 @@ void ImageView::correctContentBox(const QPointF& pos, const Qt::KeyboardModifier
 
 void ImageView::setPageRectEnabled(const bool state) {
   m_pageRectEnabled = state;
+  if (state) {
+    constrainContentRect();
+  }
   enablePageRectInteraction(state);
   update();
 }

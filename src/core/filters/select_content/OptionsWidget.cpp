@@ -76,6 +76,12 @@ void OptionsWidget::manualContentRectSet(const QRectF& contentRect) {
   emit invalidateThumbnail(m_pageId);
 }
 
+void OptionsWidget::contentRectConstrained(const QRectF& contentRect) {
+  m_uiData.setContentRect(contentRect);
+  commitCurrentParams();
+  emit invalidateThumbnail(m_pageId);
+}
+
 void OptionsWidget::manualPageRectSet(const QRectF& pageRect) {
   m_uiData.setPageRect(pageRect);
   m_uiData.setPageDetectionMode(MODE_MANUAL);
