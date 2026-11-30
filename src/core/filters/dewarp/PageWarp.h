@@ -52,5 +52,6 @@ class PageWarp {
 dewarping::DistortionModel detect(const QImage& gray,
                                   const ImageTransformation& input,
                                   const QPolygonF& sourceContent,
+                                  double depth,
                                   const TaskStatus& status);
 }  // namespace dewarp

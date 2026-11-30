@@ -8,6 +8,7 @@
 #include <QPointF>
 #include <QTransform>
 #include <deque>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -65,10 +66,13 @@ class DistortionModelBuilder {
   /**
    * \brief Tries to build a distortion model based on information provided so far.
    *
+   * \param accept Optional constraint on candidate models, applied before selection.
    * \return A DistortionModel that may be invalid.
    * \see DistortionModel::isValid()
    */
-  DistortionModel tryBuildModel(DebugImages* dbg = nullptr, const QImage* dbgBackground = nullptr) const;
+  DistortionModel tryBuildModel(DebugImages* dbg = nullptr,
+                                const QImage* dbgBackground = nullptr,
+                                const std::function<bool(const DistortionModel&)>& accept = {}) const;
 
  private:
   struct TracedCurve;

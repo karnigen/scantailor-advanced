@@ -258,6 +258,7 @@ SerializableSpline PageWarp::mapZone(const SerializableSpline& spline, const Poi
 dewarping::DistortionModel detect(const QImage& gray,
                                   const ImageTransformation& input,
                                   const QPolygonF& sourceContent,
+                                  double depth,
                                   const TaskStatus& status) {
   status.throwIfCancelled();
   const int dpi = std::min(200, std::min(input.origDpi().horizontal(), input.origDpi().vertical()));
@@ -280,6 +281,16 @@ dewarping::DistortionModel detect(const QImage& gray,
                                    builder, status);
   status.throwIfCancelled();
   builder.transform(QTransform::fromTranslate(crop.x(), crop.y()) * toAnalysis.inverted());
-  return builder.tryBuildModel();
+  return builder.tryBuildModel(nullptr, nullptr, [&](const dewarping::DistortionModel& candidate) {
+    status.throwIfCancelled();
+    try {
+      const PageWarp validated(input, sourceContent, candidate, depth);
+      return true;
+    } catch (const std::invalid_argument&) {
+      return false;
+    } catch (const std::runtime_error&) {
+      return false;
+    }
+  });
 }
 }  // namespace dewarp

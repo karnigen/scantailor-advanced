@@ -3,6 +3,7 @@
 
 #include "filters/dewarp/PageWarp.h"
 
+#include <DistortionModelBuilder.h>
 #include <QDomDocument>
 #include <QPainter>
 
@@ -112,16 +113,44 @@ TEST_CASE("Dewarp detects curved text and declines a blank scan", "[dewarp]") {
   const NullTaskStatus status;
   QImage blank(scanSize, QImage::Format_RGB32);
   blank.fill(Qt::white);
-  CHECK_FALSE(dewarp::detect(blank, input, QPolygonF(contentRect), status).isValid());
+  CHECK_FALSE(dewarp::detect(blank, input, QPolygonF(contentRect), 2.0, status).isValid());
 
   const auto truth = curledModel();
   const QImage scan = curvedScan(truth, true);
-  const auto detected = dewarp::detect(scan, input, QPolygonF(contentRect), status);
+  const auto detected = dewarp::detect(scan, input, QPolygonF(contentRect), 2.0, status);
   REQUIRE(detected.isValid());
   const dewarp::PageWarp warp(input, QPolygonF(contentRect), detected, 2.0);
   const QImage guide = curvedScan(truth);
   const QImage corrected = warp.render(guide, guide.size());
   CHECK(inkSpread(corrected, 100, 620) < inkSpread(guide, 100, 620) / 2);
+}
+
+TEST_CASE("Dewarp can choose another pair when the best fitting guides are rejected", "[dewarp]") {
+  const auto truth = curledModel();
+  const dewarping::CylindricalSurfaceDewarper geometry(truth.topCurve().polyline(), truth.bottomCurve().polyline(),
+                                                       2.0);
+  dewarping::DistortionModelBuilder builder(Vec2d(0, 1));
+  builder.setVerticalBounds(QLineF(45, 0, 45, 780), QLineF(675, 0, 675, 780));
+  for (int row = 0; row <= 6; ++row) {
+    std::vector<QPointF> line;
+    for (int col = 1; col < 80; ++col) {
+      line.push_back(geometry.mapToWarpedSpace(QPointF(col / 80.0, row / 6.0)));
+    }
+    builder.addHorizontalCurve(line);
+  }
+
+  const auto best = builder.tryBuildModel();
+  REQUIRE(best.isValid());
+  const auto isBest = [&best](const dewarping::DistortionModel& model) {
+    return model.topCurve().polyline() == best.topCurve().polyline()
+           && model.bottomCurve().polyline() == best.bottomCurve().polyline();
+  };
+  const auto alternative = builder.tryBuildModel(nullptr, nullptr, [&](const dewarping::DistortionModel& candidate) {
+    return candidate.isValid() && !isBest(candidate);
+  });
+  REQUIRE(alternative.isValid());
+  CHECK_FALSE(isBest(alternative));
+  CHECK_FALSE(builder.tryBuildModel(nullptr, nullptr, [](const auto&) { return false; }).isValid());
 }
 
 TEST_CASE("Dewarp retains the source crop and rejects crossed guides", "[dewarp]") {

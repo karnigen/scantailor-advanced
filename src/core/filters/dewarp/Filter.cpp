@@ -44,9 +44,10 @@
 
 namespace dewarp {
 namespace {
-QByteArray detectionKey(const PageId& page, const ImageTransformation& input, const QPolygonF& content) {
+QByteArray detectionKey(const PageId& page, const ImageTransformation& input, const QPolygonF& content, double depth) {
   const QFileInfo file(core::toQString(page.imageId().filePath()));
-  return PageWarp::geometryKey(input, content) + ':' + QByteArray::number(file.size()) + ':'
+  return QByteArrayLiteral("stable-1:") + PageWarp::geometryKey(input, content) + ':'
+         + QByteArray::number(depth, 'g', 17) + ':' + QByteArray::number(file.size()) + ':'
          + QByteArray::number(file.lastModified().toMSecsSinceEpoch());
 }
 
@@ -418,11 +419,11 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   QString message;
   bool failed = false;
   if (params.mode != Filter::Mode::Off && hasContent(data.xform(), sourceContent)) {
-    const QByteArray key = detectionKey(m_page, data.xform(), sourceContent);
+    const QByteArray key = detectionKey(m_page, data.xform(), sourceContent, params.depth);
     const bool redetect = params.mode == Filter::Mode::Auto && params.autoKey != key;
     bool updateDetectedModel = redetect;
     if (redetect) {
-      params.model = detect(data.grayImageBlackOnWhite().toQImage(), data.xform(), sourceContent, status);
+      params.model = detect(data.grayImageBlackOnWhite().toQImage(), data.xform(), sourceContent, params.depth, status);
       params.autoKey = key;
     }
     std::shared_ptr<const PageWarp> warp;
@@ -446,10 +447,9 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         updateDetectedModel = true;
       }
     } else if (params.mode == Filter::Mode::Auto) {
-      message = Filter::tr(
-          "No reliable curves found. The original geometry is used; adjust the guides to correct it manually.");
+      message = Filter::tr("Auto could not safely straighten this page. The original geometry is used.");
       if (redetect) {
-        qWarning() << message << core::toQString(m_page.imageId().filePath()) << m_page.subPage();
+        qInfo() << message << core::toQString(m_page.imageId().filePath()) << m_page.subPage();
       }
     } else {
       message = Filter::tr("Drag the guides in the Before tab to apply a correction.");
@@ -488,8 +488,8 @@ void CacheDrivenTask::process(const PageInfo& page,
   }
   const Filter::Params params = m_filter->params(page.id());
   if (params.mode != Filter::Mode::Off && hasContent(input, sourceContent)) {
-    const bool pending
-        = params.mode == Filter::Mode::Auto && params.autoKey != detectionKey(page.id(), input, sourceContent);
+    const bool pending = params.mode == Filter::Mode::Auto
+                         && params.autoKey != detectionKey(page.id(), input, sourceContent, params.depth);
     if (!pending && params.model.isValid()) {
       try {
         auto warp = std::make_shared<PageWarp>(input, sourceContent, params.model, params.depth);
