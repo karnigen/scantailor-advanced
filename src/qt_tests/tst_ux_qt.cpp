@@ -413,6 +413,41 @@ void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
   settings.setOllamaModels(originalModels);
 }
 
+void TestUxQt::testDocumentOcrLocalOnlyPreference() {
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  struct Restore {
+    ApplicationSettings& settings;
+    bool localOnly;
+    QStringList models;
+    ~Restore() {
+      settings.setDocumentOcrLocalOnly(localOnly);
+      settings.setOllamaModels(models);
+    }
+  } restore{settings, settings.isDocumentOcrLocalOnly(), settings.getOllamaModels()};
+  QVERIFY(settings.setDocumentOcrLocalOnly(false));
+  settings.setOllamaModels({QStringLiteral("remote:cloud")});
+
+  SettingsDialog dialog;
+  auto* localOnly = dialog.findChild<QCheckBox*>(QStringLiteral("documentOcrLocalOnlyCheckBox"));
+  auto* modelBox = dialog.findChild<QComboBox*>(QStringLiteral("pageNumberOcrModelBox"));
+  QVERIFY(localOnly);
+  QVERIFY(modelBox);
+  QVERIFY(!localOnly->isChecked());
+  QVERIFY(modelBox->findData(QStringLiteral("remote:cloud")) >= 0);
+  localOnly->setChecked(true);
+  QVERIFY(modelBox->findData(QStringLiteral("remote:cloud")) >= 0);
+  dialog.accept();
+  QVERIFY(settings.isDocumentOcrLocalOnly());
+
+  SettingsDialog reopened;
+  auto* reopenedCheckBox = reopened.findChild<QCheckBox*>(QStringLiteral("documentOcrLocalOnlyCheckBox"));
+  QVERIFY(reopenedCheckBox);
+  QVERIFY(reopenedCheckBox->isChecked());
+  reopenedCheckBox->setChecked(false);
+  reopened.reject();
+  QVERIFY(settings.isDocumentOcrLocalOnly());
+}
+
 void TestUxQt::testExternalToolSettingsAndChecks() {
 #if defined(Q_OS_WIN)
   QSKIP("The fixture uses POSIX executable scripts.");
@@ -609,9 +644,11 @@ void TestUxQt::testExternalToolPlaceholderContrastInDarkTheme() {
 void TestUxQt::testPageNumberOcrUsesConfiguredTimeout() {
   QTcpServer server;
   QVERIFY(server.listen(QHostAddress::LocalHost, 0));
-  connect(&server, &QTcpServer::newConnection, &server, [&server] {
+  QByteArray receivedRequest;
+  connect(&server, &QTcpServer::newConnection, &server, [&server, &receivedRequest] {
     QTcpSocket* const socket = server.nextPendingConnection();
-    connect(socket, &QTcpSocket::readyRead, socket, [socket] { socket->readAll(); });
+    connect(socket, &QTcpSocket::readyRead, socket,
+            [socket, &receivedRequest] { receivedRequest += socket->readAll(); });
   });
 
   ApplicationSettings& settings = ApplicationSettings::getInstance();
@@ -623,16 +660,19 @@ void TestUxQt::testPageNumberOcrUsesConfiguredTimeout() {
     QString host;
     int port;
     int timeout;
+    bool documentLocalOnly;
     ~RestoreOllamaSettings() {
       settings.setOllamaHost(host);
       settings.setOllamaPort(port);
       settings.setPageNumberOcrTimeoutSeconds(timeout);
+      settings.setDocumentOcrLocalOnly(documentLocalOnly);
     }
-  } restore{settings, originalHost, originalPort, originalTimeout};
+  } restore{settings, originalHost, originalPort, originalTimeout, settings.isDocumentOcrLocalOnly()};
 
   QVERIFY(settings.setOllamaHost(QStringLiteral("127.0.0.1")));
   QVERIFY(settings.setOllamaPort(server.serverPort()));
   QVERIFY(settings.setPageNumberOcrTimeoutSeconds(1));
+  QVERIFY(settings.setDocumentOcrLocalOnly(true));
 
   QImage image(8, 8, QImage::Format_RGB32);
   image.fill(Qt::white);
@@ -642,6 +682,7 @@ void TestUxQt::testPageNumberOcrUsesConfiguredTimeout() {
   timer.start();
   QVERIFY(!page_number::OcrEngine::recognizeOllama(image, QStringLiteral("qwen3-vl:2b"), &candidates, &errorMessage));
   QVERIFY(errorMessage.contains(QStringLiteral("timed out after 1 seconds")));
+  QVERIFY(receivedRequest.startsWith("POST /api/generate "));
   QVERIFY(timer.elapsed() >= 900);
 }
 

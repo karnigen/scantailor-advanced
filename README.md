@@ -20,6 +20,8 @@ Process scans interactively through page splitting, deskewing, content selection
 
 Page Number Check can use Tesseract or Ollama to recognize page labels; it does not create a searchable document. In Settings → External tools, select and test the Tesseract, `pdfimages`, and `pdftocairo` executables. An empty path uses the environment and PATH. For Tesseract, the optional language-data directory must contain the `.traineddata` files; an empty directory setting preserves `TESSDATA_PREFIX` or Tesseract's default.
 
+Settings → Document OCR stores a local-model preference for a future document OCR feature. Document OCR is not implemented, so this setting does not currently filter or check models and does not affect Page Number Check.
+
 ## Building
 
 For build requirements, package workflows, and local instructions, see [Building and packaging](docs/building.md). For test instructions, see [TESTING.md](TESTING.md).

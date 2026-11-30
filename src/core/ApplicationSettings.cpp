@@ -57,6 +57,7 @@ const QString ApplicationSettings::SINGLE_COLUMN_THUMBNAIL_DISPLAY_KEY = "single
 const QString ApplicationSettings::LANGUAGE_KEY = "language";
 const QString ApplicationSettings::PAGE_NUMBER_OCR_MODEL_KEY = "page_number_ocr_model";
 const QString ApplicationSettings::PAGE_NUMBER_OCR_TIMEOUT_SECONDS_KEY = "page_number_ocr_timeout_seconds";
+const QString ApplicationSettings::DOCUMENT_OCR_LOCAL_ONLY_KEY = "document_ocr_local_only";
 const QString ApplicationSettings::OLLAMA_HOST_KEY = "ollama_host";
 const QString ApplicationSettings::OLLAMA_PORT_KEY = "ollama_port";
 const QString ApplicationSettings::OLLAMA_MODELS_KEY = "ollama_models";
@@ -302,6 +303,20 @@ bool ApplicationSettings::setPageNumberOcrTimeoutSeconds(const int timeoutSecond
     return false;
   }
   m_settings.setValue(getKey(PAGE_NUMBER_OCR_TIMEOUT_SECONDS_KEY), timeoutSeconds);
+  return true;
+}
+
+bool ApplicationSettings::isDocumentOcrLocalOnly() const {
+  return m_settings.boolValue(getKey(DOCUMENT_OCR_LOCAL_ONLY_KEY), false);
+}
+
+bool ApplicationSettings::setDocumentOcrLocalOnly(const bool enabled) {
+  SettingsStore settings;
+  settings.setValue(getKey(DOCUMENT_OCR_LOCAL_ONLY_KEY), enabled);
+  if (settings.hasError()) {
+    qWarning() << "Unable to save document OCR settings.";
+    return false;
+  }
   return true;
 }
 

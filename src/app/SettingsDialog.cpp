@@ -65,6 +65,7 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
   ui.ollamaHostEdit->setText(settings.getOllamaHost());
   ui.ollamaPortSB->setValue(settings.getOllamaPort());
   ui.pageNumberOcrTimeoutSB->setValue(settings.getPageNumberOcrTimeoutSeconds());
+  ui.documentOcrLocalOnlyCheckBox->setChecked(settings.isDocumentOcrLocalOnly());
   const QStringList cachedOllamaModels = settings.getOllamaModels();
   updateOllamaModels(cachedOllamaModels, cachedOllamaModels.isEmpty()
                                              ? tr("No cached model list. Open this tab to query Ollama.")
@@ -336,6 +337,10 @@ bool SettingsDialog::commitChanges() {
   }
   if (!settings.setPageNumberOcrTimeoutSeconds(ui.pageNumberOcrTimeoutSB->value())) {
     QMessageBox::warning(this, tr("Settings"), tr("The page number OCR timeout is invalid."));
+    return false;
+  }
+  if (!settings.setDocumentOcrLocalOnly(ui.documentOcrLocalOnlyCheckBox->isChecked())) {
+    QMessageBox::warning(this, tr("Settings"), tr("The document OCR preference could not be saved."));
     return false;
   }
 
