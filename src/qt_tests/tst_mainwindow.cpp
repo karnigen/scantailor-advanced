@@ -1589,6 +1589,74 @@ void TestMainWindowAsync::applyAlignmentCopiesSelectedSettingsIndependently() {
   QVERIFY(topRightTarget->isChecked());
 }
 
+void TestMainWindowAsync::applyDialogsDefaultToSelectedPages() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage image(100, 120, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  std::vector<ImageInfo> images;
+  for (int i = 0; i < 2; ++i) {
+    const QString path = directory.filePath(QStringLiteral("%1.png").arg(i));
+    QVERIFY(image.save(path));
+    images.emplace_back(ImageId(core::toFileSystemPath(path)), ImageMetadata(image.size(), Dpi(300, 300)), 1, false,
+                        false);
+  }
+  const auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  MainWindow window;
+  window.switchToNewProject(pages, core::toFileSystemPath(directory.path()));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  struct DialogCase {
+    int stage;
+    const char* slot;
+    const char* currentPage;
+  };
+  const std::vector<DialogCase> cases{
+      {window.m_stages->fixOrientationFilterIdx(), "showApplyToDialog", "thisPageOnlyRB"},
+      {window.m_stages->pageSplitFilterIdx(), "showChangeDialog", "thisPageRB"},
+      {window.m_stages->deskewFilterIdx(), "showDeskewDialog", "thisPageRB"},
+      {window.m_stages->selectContentFilterIdx(), "showApplyToDialog", "thisPageOnlyRB"},
+      {window.m_stages->pageLayoutFilterIdx(), "showApplySettingsDialog", "thisPageRB"},
+      {window.m_stages->pageLayoutFilterIdx(), "showApplyAlignmentDialog", "thisPageRB"},
+  };
+  for (const DialogCase& test : cases) {
+    window.filterList->selectRow(test.stage);
+    QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, test.stage, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+    const PageSequence sequence = window.m_thumbSequence->toPageSequence();
+    QVERIFY(sequence.numPages() >= 2);
+    const PageId first = sequence.pageAt(0).id();
+    const PageId second = sequence.pageAt(1).id();
+    QVERIFY(window.m_thumbSequence->setSelection(first));
+    QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+    QTRY_VERIFY2_WITH_TIMEOUT(!window.m_optionsWidget.isNull(), test.slot, 10000);
+    auto* options = window.m_optionsWidget.data();
+    QVERIFY(options);
+    QVERIFY2(QMetaObject::invokeMethod(options, test.slot, Qt::DirectConnection), test.slot);
+    auto* dialog = options->findChild<QDialog*>();
+    QVERIFY2(dialog, test.slot);
+    auto* current = dialog->findChild<QRadioButton*>(QString::fromLatin1(test.currentPage));
+    auto* selected = dialog->findChild<QRadioButton*>(QStringLiteral("selectedPagesRB"));
+    QVERIFY2(current && selected, test.slot);
+    QVERIFY2(current->isChecked() && !selected->isEnabled(), test.slot);
+    dialog->reject();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QVERIFY(window.m_thumbSequence->setSelection(second, ThumbnailSequence::KEEP_SELECTION));
+    QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+    QCOMPARE(window.m_thumbSequence->selectedItems().size(), std::size_t(2));
+    QTRY_VERIFY2_WITH_TIMEOUT(!window.m_optionsWidget.isNull(), test.slot, 10000);
+    options = window.m_optionsWidget.data();
+    QVERIFY(options);
+    QVERIFY2(QMetaObject::invokeMethod(options, test.slot, Qt::DirectConnection), test.slot);
+    dialog = options->findChild<QDialog*>();
+    QVERIFY2(dialog, test.slot);
+    selected = dialog->findChild<QRadioButton*>(QStringLiteral("selectedPagesRB"));
+    QVERIFY2(selected && selected->isChecked(), test.slot);
+    dialog->reject();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  }
+}
+
 void TestMainWindowAsync::applySourceDpiCopiesSelectedAxesIndependently() {
   QTemporaryDir directory;
   QVERIFY(directory.isValid());

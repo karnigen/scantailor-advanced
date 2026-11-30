@@ -30,6 +30,8 @@ SaveDialog::SaveDialog(QWidget* parent, const PageId& currentPage, const PageSel
     selectedPagesHint->setEnabled(false);
     everyOtherSelectedRB->setEnabled(false);
     everyOtherSelectedHint->setEnabled(false);
+  } else {
+    selectedPagesRB->setChecked(true);
   }
   buttonBox->button(QDialogButtonBox::Ok)->setText(tr("Save"));
   connect(buttonBox, &QDialogButtonBox::accepted, this, &SaveDialog::onSubmit);

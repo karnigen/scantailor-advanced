@@ -23,6 +23,7 @@ class TestMainWindowAsync : public QObject {
   void supportedImageFormatsHelpShowsOutputAndCompression();
   void pdfToImagesMenuRequiresNoLoadedProject();
   void splitModeDialogOptionsFollowSelectedLayout();
+  void applyDialogsDefaultToSelectedPages();
   void applyAlignmentCopiesSelectedSettingsIndependently();
   void applySourceDpiCopiesSelectedAxesIndependently();
   void filterDockWidthRestoresFromConfiguration();

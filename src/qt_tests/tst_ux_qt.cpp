@@ -15,6 +15,9 @@
 #include <core/NullTaskStatus.h>
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
+#include <filters/output/ApplyColorsDialog.h>
+#include <filters/output/ChangeDewarpingDialog.h>
+#include <filters/output/ChangeDpiDialog.h>
 #include <filters/page_layout/Thumbnail.h>
 #include <filters/page_number/Filter.h>
 #include <filters/page_number/ImageView.h>
@@ -92,13 +95,15 @@ class EmptyPageSelectionProvider : public PageSelectionProvider {
 
 class FixedPageSelectionProvider : public PageSelectionProvider {
  public:
-  explicit FixedPageSelectionProvider(PageSequence pages) : m_pages(std::move(pages)) {}
+  explicit FixedPageSelectionProvider(PageSequence pages, std::set<PageId> selected = {})
+      : m_pages(std::move(pages)), m_selected(std::move(selected)) {}
   PageSequence allPages() const override { return m_pages; }
-  std::set<PageId> selectedPages() const override { return {}; }
+  std::set<PageId> selectedPages() const override { return m_selected; }
   std::vector<PageRange> selectedRanges() const override { return {}; }
 
  private:
   PageSequence m_pages;
+  std::set<PageId> m_selected;
 };
 
 }  // namespace
@@ -848,6 +853,132 @@ void TestUxQt::testPageNumberImageViewContextMenuAndSpaceShortcut() {
   QVERIFY(menuGuard.isNull());
 }
 
+void TestUxQt::testPageNumberApplyDialogDefaults() {
+  const QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const ImageMetadata metadata(QSize(100, 100), Dpi(300, 300));
+  std::vector<ImageInfo> images;
+  for (int i = 0; i < 3; ++i) {
+    images.emplace_back(ImageId(core::toFileSystemPath(directory.filePath(QStringLiteral("%1.png").arg(i)))), metadata,
+                        1, false, false);
+  }
+  const auto projectPages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  const PageSequence pages = projectPages->toPageSequence(PAGE_VIEW);
+  const PageId first = pages.pageAt(0).id();
+  const PageId second = pages.pageAt(1).id();
+  const PageId third = pages.pageAt(2).id();
+  const std::set<PageId> selected{first, second};
+  const PageSelectionAccessor selection(std::make_shared<FixedPageSelectionProvider>(pages, selected));
+  const auto filter = std::make_shared<page_number::Filter>(projectPages, selection);
+  for (const PageId& id : {first, second, third}) {
+    filter->settings()->setOcrResult(id, QStringLiteral("1"), -1.0, QRectF(), QString(),
+                                     filter->settings()->configurationRevision());
+  }
+  auto* widget = filter->optionsWidget();
+  widget->preUpdateUI(first);
+  widget->postUpdateUI();
+  auto* currentValid = widget->findChild<QCheckBox*>(QStringLiteral("validPageNumber"));
+  auto* applyButton = widget->findChild<QPushButton*>(QStringLiteral("applyPageNumberRegion"));
+  QVERIFY(currentValid && applyButton);
+  currentValid->setChecked(true);
+  widget->show();
+  applyButton->click();
+  auto* dialog = widget->findChild<QDialog*>(QStringLiteral("page_number__ApplyDialog"));
+  QVERIFY(dialog);
+  auto* selectedPages = dialog->findChild<QRadioButton*>(QStringLiteral("selectedPagesRB"));
+  auto* region = dialog->findChild<QCheckBox*>(QStringLiteral("applyRegionCheckBox"));
+  auto* noNumber = dialog->findChild<QCheckBox*>(QStringLiteral("applyNoNumberCheckBox"));
+  auto* valid = dialog->findChild<QCheckBox*>(QStringLiteral("applyValidNumberCheckBox"));
+  auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
+  QVERIFY(selectedPages && region && noNumber && valid && buttons);
+  QVERIFY(selectedPages->isChecked());
+  QVERIFY(!region->isChecked() && !noNumber->isChecked() && !valid->isChecked());
+  QVERIFY(!buttons->button(QDialogButtonBox::Ok)->isEnabled());
+  for (QCheckBox* checkbox : {region, noNumber, valid}) {
+    checkbox->setChecked(true);
+    QVERIFY(buttons->button(QDialogButtonBox::Ok)->isEnabled());
+    checkbox->setChecked(false);
+    QVERIFY(!buttons->button(QDialogButtonBox::Ok)->isEnabled());
+  }
+
+  valid->setChecked(true);
+  buttons->button(QDialogButtonBox::Ok)->click();
+  QVERIFY(filter->settings()->pageResult(second).confirmedNumber);
+  QVERIFY(!filter->settings()->pageResult(third).confirmedNumber);
+  QVERIFY(!filter->settings()->pendingFilteredRegionForPage(second));
+  QVERIFY(!filter->settings()->pendingFilteredRegionForPage(third));
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+  const PageSelectionAccessor oneSelection(
+      std::make_shared<FixedPageSelectionProvider>(pages, std::set<PageId>{first}));
+  const auto oneFilter = std::make_shared<page_number::Filter>(projectPages, oneSelection);
+  auto* oneWidget = oneFilter->optionsWidget();
+  oneWidget->preUpdateUI(first);
+  oneWidget->show();
+  oneWidget->findChild<QPushButton*>(QStringLiteral("applyPageNumberRegion"))->click();
+  auto* onePageDialog = oneWidget->findChild<QDialog*>(QStringLiteral("page_number__ApplyDialog"));
+  QVERIFY(onePageDialog);
+  QVERIFY(onePageDialog->findChild<QRadioButton*>(QStringLiteral("thisPageRB"))->isChecked());
+  QVERIFY(!onePageDialog->findChild<QRadioButton*>(QStringLiteral("selectedPagesRB"))->isEnabled());
+  onePageDialog->reject();
+
+  widget->findChild<QPushButton*>(QStringLiteral("recognizePages"))->click();
+  auto* recognitionDialog = widget->findChild<QDialog*>(QStringLiteral("pageNumberRecognitionDialog"));
+  QVERIFY(recognitionDialog);
+  QVERIFY(recognitionDialog->findChild<QRadioButton*>(QStringLiteral("selectedPagesRB"))->isChecked());
+  QVERIFY(recognitionDialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"))
+              ->button(QDialogButtonBox::Ok)
+              ->isEnabled());
+  recognitionDialog->reject();
+
+  widget->setCurrentImageTransform(QSize(100, 100), QTransform(), QRectF(0, 0, 100, 100));
+  auto* saveButton = widget->findChild<QPushButton*>(QStringLiteral("savePageNumberRegion"));
+  QVERIFY(saveButton && saveButton->isEnabled());
+  saveButton->click();
+  auto* saveDialog = widget->findChild<QDialog*>(QStringLiteral("savePageNumberRegionsDialog"));
+  QVERIFY(saveDialog);
+  QVERIFY(saveDialog->findChild<QRadioButton*>(QStringLiteral("selectedPagesRB"))->isChecked());
+  saveDialog->reject();
+}
+
+void TestUxQt::testOutputApplyDialogDefaults() {
+  const PageId first(ImageId(std::filesystem::path("first.tif")));
+  const PageId second(ImageId(std::filesystem::path("second.tif")));
+  PageSequence pages;
+  pages.append(PageInfo(first, ImageMetadata(), 1, false, false));
+  pages.append(PageInfo(second, ImageMetadata(), 1, false, false));
+  const std::set<PageId> selected{first, second};
+
+  for (const std::set<PageId>& initialSelection : {std::set<PageId>{first}, selected}) {
+    const PageSelectionAccessor selection(std::make_shared<FixedPageSelectionProvider>(pages, initialSelection));
+    std::set<PageId> appliedPages;
+    output::ApplyColorsDialog colors(nullptr, first, selection);
+    output::ChangeDpiDialog dpi(nullptr, Dpi(300, 300), first, selection);
+    output::ChangeDewarpingDialog dewarping(nullptr, first, output::DewarpingOptions(), selection);
+    connect(&colors, &output::ApplyColorsDialog::accepted, &colors,
+            [&appliedPages](const std::set<PageId>& ids) { appliedPages = ids; });
+    connect(&dpi, &output::ChangeDpiDialog::accepted, &dpi,
+            [&appliedPages](const std::set<PageId>& ids, const Dpi&) { appliedPages = ids; });
+    connect(&dewarping, &output::ChangeDewarpingDialog::accepted, &dewarping,
+            [&appliedPages](const std::set<PageId>& ids, const output::DewarpingOptions&) { appliedPages = ids; });
+    for (QDialog* dialog :
+         {static_cast<QDialog*>(&colors), static_cast<QDialog*>(&dpi), static_cast<QDialog*>(&dewarping)}) {
+      auto* selectedPages = dialog->findChild<QRadioButton*>(QStringLiteral("selectedPagesRB"));
+      auto* currentPage = dialog->findChild<QRadioButton*>(QStringLiteral("thisPageRB"));
+      auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
+      QVERIFY(selectedPages && currentPage && buttons);
+      QCOMPARE(selectedPages->isEnabled(), initialSelection.size() > 1);
+      QCOMPARE(selectedPages->isChecked(), initialSelection.size() > 1);
+      QCOMPARE(currentPage->isChecked(), initialSelection.size() == 1);
+      if (initialSelection.size() > 1) {
+        appliedPages.clear();
+        buttons->button(QDialogButtonBox::Ok)->click();
+        QCOMPARE(appliedPages, selected);
+      }
+    }
+  }
+}
+
 void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
   const QTemporaryDir directory;
   QVERIFY(directory.isValid());
@@ -910,10 +1041,13 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
   auto* allPages = dialog->findChild<QRadioButton*>(QStringLiteral("allPagesRB"));
   auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
   auto* applyValid = dialog->findChild<QCheckBox*>(QStringLiteral("applyValidNumberCheckBox"));
+  auto* applyRegion = dialog->findChild<QCheckBox*>(QStringLiteral("applyRegionCheckBox"));
   QVERIFY(allPages);
   QVERIFY(buttons);
   QVERIFY(applyValid);
+  QVERIFY(applyRegion);
   applyValid->setChecked(true);
+  applyRegion->setChecked(true);
   allPages->setChecked(true);
   bool skippedReported = false;
   QTimer::singleShot(0, [&] {
@@ -936,7 +1070,7 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
   allPages = dialog->findChild<QRadioButton*>(QStringLiteral("allPagesRB"));
   buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("buttonBox"));
   applyValid = dialog->findChild<QCheckBox*>(QStringLiteral("applyValidNumberCheckBox"));
-  auto* applyRegion = dialog->findChild<QCheckBox*>(QStringLiteral("applyRegionCheckBox"));
+  applyRegion = dialog->findChild<QCheckBox*>(QStringLiteral("applyRegionCheckBox"));
   QVERIFY(allPages && buttons && applyValid && applyRegion);
   allPages->setChecked(true);
   applyValid->setChecked(true);

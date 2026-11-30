@@ -36,6 +36,8 @@ ApplyMarginsDialog::ApplyMarginsDialog(QWidget* parent,
     selectedPagesHint->setEnabled(false);
     everyOtherSelectedRB->setEnabled(false);
     everyOtherSelectedHint->setEnabled(false);
+  } else {
+    selectedPagesRB->setChecked(true);
   }
 
   connect(buttonBox, SIGNAL(accepted()), this, SLOT(onSubmit()));

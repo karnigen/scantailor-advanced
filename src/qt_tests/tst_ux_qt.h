@@ -26,6 +26,8 @@ class TestUxQt : public QObject {
   void testPageNumberCandidateEmphasizesNumberWithoutUnavailableText();
   void testPageNumberSkippedRecognitionMessageIsTemporary();
   void testPageNumberImageViewContextMenuAndSpaceShortcut();
+  void testPageNumberApplyDialogDefaults();
+  void testOutputApplyDialogDefaults();
   void testPageNumberRegionApplyAndProjectRoundTrip();
   void testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr();
   void testPageNumberStatisticsSummarizeProjectResults();

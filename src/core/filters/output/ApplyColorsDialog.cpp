@@ -23,6 +23,8 @@ ApplyColorsDialog::ApplyColorsDialog(QWidget* parent,
   if (m_selectedPages.size() <= 1) {
     selectedPagesRB->setEnabled(false);
     selectedPagesHint->setEnabled(false);
+  } else {
+    selectedPagesRB->setChecked(true);
   }
 
   connect(buttonBox, SIGNAL(accepted()), this, SLOT(onSubmit()));

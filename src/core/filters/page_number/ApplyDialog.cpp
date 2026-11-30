@@ -40,6 +40,19 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     selectedPagesHint->setEnabled(false);
     everyOtherSelectedRB->setEnabled(false);
     everyOtherSelectedHint->setEnabled(false);
+  } else {
+    selectedPagesRB->setChecked(true);
+  }
+  if (m_mode == Mode::ApplySettings) {
+    auto* ok = buttonBox->button(QDialogButtonBox::Ok);
+    const auto updateOk = [this, ok] {
+      ok->setEnabled(applyRegionCheckBox->isChecked() || applyNoNumberCheckBox->isChecked()
+                     || applyValidNumberCheckBox->isChecked());
+    };
+    for (QCheckBox* checkbox : {applyRegionCheckBox, applyNoNumberCheckBox, applyValidNumberCheckBox}) {
+      connect(checkbox, &QCheckBox::toggled, this, updateOk);
+    }
+    updateOk();
   }
   connect(buttonBox, &QDialogButtonBox::accepted, this, &ApplyDialog::onSubmit);
 }
