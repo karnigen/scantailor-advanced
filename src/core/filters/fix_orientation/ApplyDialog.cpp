@@ -7,33 +7,36 @@
 #include <cassert>
 
 #include "PageSelectionAccessor.h"
+#include "ui_ApplyDialog.h"
 
 namespace fix_orientation {
 ApplyDialog::ApplyDialog(QWidget* parent, const PageId& curPage, const PageSelectionAccessor& pageSelectionAccessor)
     : QDialog(parent),
+      m_ui(std::make_unique<Ui::ApplyDialog>()),
       m_pages(pageSelectionAccessor.allPages()),
       m_selectedPages(pageSelectionAccessor.selectedPages()),
       m_selectedRanges(pageSelectionAccessor.selectedRanges()),
       m_curPage(curPage),
       m_btnGroup(new QButtonGroup(this)) {
-  setupUi(this);
-  m_btnGroup->addButton(thisPageOnlyRB);
-  m_btnGroup->addButton(allPagesRB);
-  m_btnGroup->addButton(thisPageAndFollowersRB);
-  m_btnGroup->addButton(selectedPagesRB);
-  m_btnGroup->addButton(everyOtherRB);
-  m_btnGroup->addButton(thisEveryOtherRB);
-  m_btnGroup->addButton(everyOtherSelectedRB);
+  m_ui->setupUi(this);
+  m_btnGroup->addButton(m_ui->thisPageOnlyRB);
+  m_btnGroup->addButton(m_ui->allPagesRB);
+  m_btnGroup->addButton(m_ui->thisPageAndFollowersRB);
+  m_btnGroup->addButton(m_ui->selectedPagesRB);
+  m_btnGroup->addButton(m_ui->everyOtherRB);
+  m_btnGroup->addButton(m_ui->thisEveryOtherRB);
+  m_btnGroup->addButton(m_ui->everyOtherSelectedRB);
   if (m_selectedPages.size() <= 1) {
-    selectedPagesRB->setEnabled(false);
-    selectedPagesHint->setEnabled(false);
-    everyOtherSelectedRB->setEnabled(false);
-    everyOtherSelectedHint->setEnabled(false);
+    m_ui->selectedPagesRB->setEnabled(false);
+    m_ui->selectedPagesHint->setEnabled(false);
   } else {
-    selectedPagesRB->setChecked(true);
+    m_ui->selectedPagesRB->setChecked(true);
   }
+  const bool contiguousSelection = m_selectedPages.size() > 1 && m_selectedRanges.size() == 1;
+  m_ui->everyOtherSelectedRB->setEnabled(contiguousSelection);
+  m_ui->everyOtherSelectedHint->setEnabled(contiguousSelection);
 
-  connect(buttonBox, SIGNAL(accepted()), this, SLOT(onSubmit()));
+  connect(m_ui->buttonBox, SIGNAL(accepted()), this, SLOT(onSubmit()));
 }
 
 ApplyDialog::~ApplyDialog() = default;
@@ -42,22 +45,22 @@ void ApplyDialog::onSubmit() {
   std::set<PageId> pages;
 
   // thisPageOnlyRB is intentionally not handled.
-  if (allPagesRB->isChecked()) {
+  if (m_ui->allPagesRB->isChecked()) {
     m_pages.selectAll().swap(pages);
     emit appliedToAllPages(pages);
     accept();
     return;
-  } else if (thisPageAndFollowersRB->isChecked()) {
+  } else if (m_ui->thisPageAndFollowersRB->isChecked()) {
     m_pages.selectPagePlusFollowers(m_curPage).swap(pages);
-  } else if (selectedPagesRB->isChecked()) {
+  } else if (m_ui->selectedPagesRB->isChecked()) {
     emit appliedTo(m_selectedPages);
     accept();
     return;
-  } else if (everyOtherRB->isChecked()) {
+  } else if (m_ui->everyOtherRB->isChecked()) {
     m_pages.selectEveryOther(m_curPage).swap(pages);
-  } else if (thisEveryOtherRB->isChecked()) {
+  } else if (m_ui->thisEveryOtherRB->isChecked()) {
     m_pages.selectThisPageAndFollowingEveryOther(m_curPage).swap(pages);
-  } else if (everyOtherSelectedRB->isChecked()) {
+  } else if (m_ui->everyOtherSelectedRB->isChecked()) {
     assert(m_selectedRanges.size() == 1);
     const PageRange& range = m_selectedRanges.front();
     range.selectEveryOther(m_curPage).swap(pages);

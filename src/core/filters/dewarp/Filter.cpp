@@ -27,6 +27,7 @@
 #include "FilterUiInterface.h"
 #include "ImagePresentation.h"
 #include "IncompleteThumbnail.h"
+#include "PageSelectionAccessor.h"
 #include "PageWarp.h"
 #include "PathUtils.h"
 #include "ProjectReader.h"
@@ -35,9 +36,11 @@
 #include "TaskStatus.h"
 #include "ThumbnailBase.h"
 #include "ThumbnailCollector.h"
+#include "filters/fix_orientation/ApplyDialog.h"
 #include "filters/output/CacheDrivenTask.h"
 #include "filters/output/DewarpingView.h"
-#include "filters/output/Task.h"
+#include "filters/page_number/Settings.h"
+#include "filters/page_number/Task.h"
 
 namespace dewarp {
 namespace {
@@ -91,12 +94,16 @@ class OptionsWidget final : public FilterOptionsWidget {
   Q_DECLARE_TR_FUNCTIONS(dewarp::OptionsWidget)
 
  public:
-  explicit OptionsWidget(Filter& filter) : m_filter(filter) {
+  OptionsWidget(Filter& filter, const PageSelectionAccessor& pageSelection)
+      : m_filter(filter), m_pageSelection(pageSelection) {
     auto* layout = new QFormLayout(this);
     m_mode = new QComboBox(this);
     m_mode->setObjectName("dewarpMode");
     m_mode->addItems({tr("Off"), tr("Auto"), tr("Manual")});
     layout->addRow(tr("Mode:"), m_mode);
+    m_apply = new QPushButton(tr("Apply to ..."), this);
+    m_apply->setObjectName("dewarpApplyTo");
+    layout->addRow(m_apply);
 
     m_depth = new QDoubleSpinBox(this);
     m_depth->setObjectName("dewarpDepth");
@@ -133,6 +140,7 @@ class OptionsWidget final : public FilterOptionsWidget {
       params.autoKey.clear();
       commit(params);
     });
+    connect(m_apply, &QPushButton::clicked, this, &OptionsWidget::showApplyDialog);
   }
 
   void update(const PageId& page, bool ready, const QString& message = {}) {
@@ -141,6 +149,7 @@ class OptionsWidget final : public FilterOptionsWidget {
     const QSignalBlocker depthBlock(m_depth);
     m_mode->setCurrentIndex(static_cast<int>(params.mode));
     m_mode->setEnabled(ready);
+    m_apply->setEnabled(ready && params.mode != Filter::Mode::Manual);
     m_depth->setValue(params.depth);
     m_depth->setEnabled(ready && params.model.isValid() && params.mode != Filter::Mode::Off);
     m_redetect->setEnabled(ready && params.mode == Filter::Mode::Auto);
@@ -169,22 +178,61 @@ class OptionsWidget final : public FilterOptionsWidget {
   int currentTab = 1;
 
  private:
+  void showApplyDialog() {
+    const Filter::Mode mode = m_filter.params(m_page).mode;
+    if (mode == Filter::Mode::Manual) {
+      return;
+    }
+    auto* dialog = new fix_orientation::ApplyDialog(this, m_page, m_pageSelection);
+    dialog->setWindowTitle(tr("Apply Dewarp mode"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    const auto apply = [this, mode](const std::set<PageId>& pages) {
+      bool changed = false;
+      bool reload = false;
+      for (const PageId& page : pages) {
+        Filter::Params params = m_filter.params(page);
+        if (params.mode != mode) {
+          params.mode = mode;
+          params.autoKey.clear();
+          m_filter.setParams(page, params);
+          m_filter.m_pageNumberSettings->invalidateRecognition(page);
+          changed = true;
+          reload |= page == m_page;
+        }
+      }
+      if (changed) {
+        emit projectSettingsChanged();
+        emit invalidateAllThumbnails();
+        if (reload) {
+          emit reloadRequested();
+        }
+      }
+    };
+    connect(dialog, &fix_orientation::ApplyDialog::appliedTo, this, apply);
+    connect(dialog, &fix_orientation::ApplyDialog::appliedToAllPages, this, apply);
+    dialog->show();
+  }
+
   void commit(const Filter::Params& params) {
     m_filter.setParams(m_page, params);
+    m_filter.m_pageNumberSettings->invalidateRecognition(m_page);
     emit projectSettingsChanged();
     emit invalidateThumbnail(m_page);
     emit reloadRequested();
   }
 
   Filter& m_filter;
+  PageSelectionAccessor m_pageSelection;
   PageId m_page;
   QComboBox* m_mode;
+  QPushButton* m_apply;
   QDoubleSpinBox* m_depth;
   QPushButton* m_redetect;
   QLabel* m_status;
 };
 
-Filter::Filter() : m_options(new OptionsWidget(*this)) {}
+Filter::Filter(const PageSelectionAccessor& pageSelection, std::shared_ptr<page_number::Settings> pageNumberSettings)
+    : m_pageNumberSettings(std::move(pageNumberSettings)), m_options(new OptionsWidget(*this, pageSelection)) {}
 Filter::~Filter() = default;
 
 QString Filter::getName() const {
@@ -270,7 +318,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
   }
 }
 
-std::shared_ptr<Task> Filter::createTask(const PageId& page, std::shared_ptr<output::Task> next, bool batch) {
+std::shared_ptr<Task> Filter::createTask(const PageId& page, std::shared_ptr<page_number::Task> next, bool batch) {
   return std::make_shared<Task>(std::static_pointer_cast<Filter>(shared_from_this()), page, std::move(next), batch);
 }
 
@@ -360,7 +408,7 @@ class Task::Result final : public FilterResult {
   QImage m_afterPreview;
 };
 
-Task::Task(std::shared_ptr<Filter> filter, const PageId& page, std::shared_ptr<output::Task> next, bool batch)
+Task::Task(std::shared_ptr<Filter> filter, const PageId& page, std::shared_ptr<page_number::Task> next, bool batch)
     : m_filter(std::move(filter)), m_page(page), m_next(std::move(next)), m_batch(batch) {}
 
 FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, const QPolygonF& sourceContent) {
@@ -413,7 +461,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     if (warp) {
       after = warp->render(data.origImage(), warp->xform().origRect().size().toSize(), &status);
       if (m_next) {
-        return m_next->process(status, FilterData(data, after, warp), warp->content());
+        return m_next->process(status, FilterData(data, after, warp), warp->content(), &data);
       }
     } else if (failed && m_next) {
       throw std::runtime_error(message.toStdString());

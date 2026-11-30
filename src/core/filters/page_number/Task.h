@@ -16,7 +16,7 @@
 class FilterData;
 class TaskStatus;
 
-namespace dewarp {
+namespace output {
 class Task;
 }
 
@@ -29,7 +29,7 @@ class Task {
 
  public:
   Task(std::shared_ptr<Filter> filter,
-       std::shared_ptr<dewarp::Task> nextTask,
+       std::shared_ptr<output::Task> nextTask,
        std::shared_ptr<Settings> settings,
        const PageId& pageId,
        bool batch,
@@ -38,13 +38,16 @@ class Task {
        bool forceRecognition = false);
   ~Task();
 
-  FilterResultPtr process(const TaskStatus& status, const FilterData& data, const QPolygonF& contentRectPhys);
+  FilterResultPtr process(const TaskStatus& status,
+                          const FilterData& data,
+                          const QPolygonF& contentRectPhys,
+                          const FilterData* sourceData = nullptr);
 
  private:
   class UiUpdater;
 
   std::shared_ptr<Filter> m_filter;
-  std::shared_ptr<dewarp::Task> m_nextTask;
+  std::shared_ptr<output::Task> m_nextTask;
   std::shared_ptr<Settings> m_settings;
   PageId m_pageId;
   bool m_batchProcessing;

@@ -13,12 +13,15 @@
 #include "PageId.h"
 #include "PageRange.h"
 #include "PageSequence.h"
-#include "ui_ApplyDialog.h"
 
 class PageSelectionAccessor;
 
 namespace fix_orientation {
-class ApplyDialog : public QDialog, private Ui::ApplyDialog {
+namespace Ui {
+class ApplyDialog;
+}
+
+class ApplyDialog : public QDialog {
   Q_OBJECT
  public:
   ApplyDialog(QWidget* parent, const PageId& curPage, const PageSelectionAccessor& pageSelectionAccessor);
@@ -36,6 +39,7 @@ class ApplyDialog : public QDialog, private Ui::ApplyDialog {
   void onSubmit();
 
  private:
+  std::unique_ptr<Ui::ApplyDialog> m_ui;
   PageSequence m_pages;
   std::set<PageId> m_selectedPages;
   std::vector<PageRange> m_selectedRanges;

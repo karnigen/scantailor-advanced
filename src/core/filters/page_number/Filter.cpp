@@ -174,6 +174,9 @@ QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc)
                          && result.regionRevision == m_settings->regionRevision(pageId);
     pageEl.setAttribute("processed", current ? "1" : "0");
     pageEl.setAttribute("error", result.errorMessage);
+    if (!result.pageWarpKey.isEmpty()) {
+      pageEl.setAttribute("page-warp-key", QString::fromLatin1(result.pageWarpKey));
+    }
     if (pendingRegionIt != pendingFilteredRegions.end()) {
       pageEl.setAttribute("region-space", "filtered");
       appendRegion(doc, pageEl, pendingRegionIt->second);
@@ -253,6 +256,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
     double confidence;
     QRectF bounds;
     QString errorMessage;
+    QByteArray pageWarpKey;
     QString manual;
     bool confirmed;
     bool noNumber;
@@ -314,7 +318,8 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
       const bool confirmed = pageEl.hasAttribute("confirmed-number")
                                  ? pageEl.attribute("confirmed-number") == QLatin1String("1")
                                  : !manual.isEmpty();
-      storedOcrResults.push_back({pageId, recognized, confidence, bounds, pageEl.attribute("error"), manual, confirmed,
+      storedOcrResults.push_back({pageId, recognized, confidence, bounds, pageEl.attribute("error"),
+                                  pageEl.attribute("page-warp-key").toLatin1(), manual, confirmed,
                                   pageEl.attribute("no-number") == QLatin1String("1"), current});
     }
 
@@ -324,7 +329,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
   const std::uint64_t configurationRevision = m_settings->configurationRevision();
   for (const StoredOcrResult& result : storedOcrResults) {
     m_settings->setOcrResult(result.pageId, result.number, result.confidence, result.bounds, result.errorMessage,
-                             configurationRevision, m_settings->regionRevision(result.pageId));
+                             configurationRevision, m_settings->regionRevision(result.pageId), result.pageWarpKey);
     if (!result.current) {
       m_settings->invalidateRecognition(result.pageId);
     }
@@ -341,7 +346,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
 void Filter::loadDefaultSettings(const PageInfo&) {}
 
 std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
-                                         std::shared_ptr<dewarp::Task> nextTask,
+                                         std::shared_ptr<output::Task> nextTask,
                                          const bool batch,
                                          QString regionImageOutputPath,
                                          const bool forceRecognition) {

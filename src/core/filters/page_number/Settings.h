@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QByteArray>
 #include <QMutex>
 #include <QObject>
 #include <QPolygonF>
@@ -39,6 +40,7 @@ struct PageResult {
   std::uint64_t configurationRevision = 0;
   std::uint64_t regionRevision = 0;
   QString errorMessage;
+  QByteArray pageWarpKey;
 };
 
 enum class ThumbnailState { NoOcr, CurrentOcr, StaleOcr, Manual, Confirmed, NoNumber };
@@ -123,7 +125,8 @@ class Settings : public QObject {
                     const QRectF& bounds,
                     const QString& errorMessage,
                     std::uint64_t configurationRevision,
-                    std::uint64_t regionRevision = 0);
+                    std::uint64_t regionRevision = 0,
+                    const QByteArray& pageWarpKey = {});
   bool setManualNumber(const PageId& pageId, const QString& number);
   bool setNumberConfirmed(const PageId& pageId, bool confirmed);
   void setConfirmedSectionStart(const PageId& pageId, bool confirmed);

@@ -21,12 +21,17 @@
 class AbstractFilterDataCollector;
 class FilterData;
 class ImageTransformation;
+class PageSelectionAccessor;
 class TaskStatus;
 
 namespace output {
 class CacheDrivenTask;
-class Task;
 }  // namespace output
+
+namespace page_number {
+class Settings;
+class Task;
+}  // namespace page_number
 
 namespace dewarp {
 class OptionsWidget;
@@ -37,7 +42,7 @@ class Filter final : public AbstractFilter {
   Q_DECLARE_TR_FUNCTIONS(dewarp::Filter)
 
  public:
-  Filter();
+  Filter(const PageSelectionAccessor& pageSelection, std::shared_ptr<page_number::Settings> pageNumberSettings);
   ~Filter() override;
 
   QString getName() const override;
@@ -48,7 +53,7 @@ class Filter final : public AbstractFilter {
   void loadSettings(const ProjectReader& reader, const QDomElement& filtersEl) override;
   void loadDefaultSettings(const PageInfo&) override {}
 
-  std::shared_ptr<Task> createTask(const PageId& page, std::shared_ptr<output::Task> next, bool batch);
+  std::shared_ptr<Task> createTask(const PageId& page, std::shared_ptr<page_number::Task> next, bool batch);
   std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> next);
 
  private:
@@ -69,12 +74,13 @@ class Filter final : public AbstractFilter {
 
   mutable std::mutex m_mutex;
   std::map<PageId, Params> m_pages;
+  std::shared_ptr<page_number::Settings> m_pageNumberSettings;
   SafeDeletingQObjectPtr<OptionsWidget> m_options;
 };
 
 class Task {
  public:
-  Task(std::shared_ptr<Filter> filter, const PageId& page, std::shared_ptr<output::Task> next, bool batch);
+  Task(std::shared_ptr<Filter> filter, const PageId& page, std::shared_ptr<page_number::Task> next, bool batch);
 
   FilterResultPtr process(const TaskStatus& status, const FilterData& data, const QPolygonF& sourceContent);
 
@@ -82,7 +88,7 @@ class Task {
   class Result;
   std::shared_ptr<Filter> m_filter;
   PageId m_page;
-  std::shared_ptr<output::Task> m_next;
+  std::shared_ptr<page_number::Task> m_next;
   bool m_batch;
 };
 

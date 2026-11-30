@@ -617,7 +617,8 @@ void Settings::setOcrResult(const PageId& pageId,
                             const QRectF& bounds,
                             const QString& errorMessage,
                             const std::uint64_t configurationRevision,
-                            const std::uint64_t regionRevision) {
+                            const std::uint64_t regionRevision,
+                            const QByteArray& pageWarpKey) {
   QMutexLocker locker(&m_mutex);
   const auto regionRevisionIt = m_regionRevisions.find(pageId);
   const std::uint64_t currentRegionRevision
@@ -637,6 +638,7 @@ void Settings::setOcrResult(const PageId& pageId,
   result.processed = true;
   result.configurationRevision = configurationRevision;
   result.regionRevision = regionRevision;
+  result.pageWarpKey = pageWarpKey;
   ++m_thumbnailRevision;
 }
 
@@ -710,7 +712,11 @@ void Settings::setConfirmedNoNumber(const PageId& pageId, const bool confirmed) 
 
 void Settings::invalidateRecognition(const PageId& pageId) {
   QMutexLocker locker(&m_mutex);
-  PageResult& result = m_pageResults[pageId];
+  const auto it = m_pageResults.find(pageId);
+  if (it == m_pageResults.end() || it->second.confirmedNumber || it->second.confirmedNoNumber) {
+    return;
+  }
+  PageResult& result = it->second;
   result.processed = false;
   result.configurationRevision = 0;
   ++m_thumbnailRevision;

@@ -23,14 +23,11 @@ class QRectF;
 
 namespace dewarp {
 class CacheDrivenTask;
+class Task;
 }  // namespace dewarp
 
 namespace page_number {
 class Settings;
-}
-
-namespace page_number {
-class Task;
 }
 
 namespace page_layout {
@@ -81,7 +78,7 @@ class Filter : public AbstractFilter {
   bool checkReadyForOutput(const ProjectPages& pages, const PageId* ignore = nullptr);
 
   std::shared_ptr<Task> createTask(const PageId& pageId,
-                                   std::shared_ptr<page_number::Task> nextTask,
+                                   std::shared_ptr<dewarp::Task> nextTask,
                                    bool batch,
                                    bool debug);
 

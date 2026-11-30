@@ -1091,8 +1091,8 @@ void TestMainWindowAsync::filterShortcutsUseCtrlNumberRow() {
     QVERIFY(action);
     QCOMPARE(action->shortcut(), QKeySequence(QStringLiteral("Ctrl+%1").arg(i)));
   }
-  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter6"))->toolTip().contains("page number"));
-  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter7"))->toolTip().contains("dewarp"));
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter6"))->toolTip().contains("dewarp"));
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter7"))->toolTip().contains("page number"));
   QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter8"))->toolTip().contains("output"));
 }
 
@@ -1115,9 +1115,13 @@ void TestMainWindowAsync::dewarpPersistsAndInvalidatesOutput() {
   }
   const QString imagePath = directory.filePath("curled.png");
   QVERIFY(image.save(imagePath));
+  const QString secondImagePath = directory.filePath("second.png");
+  QVERIFY(image.save(secondImagePath));
   const QString projectPath = directory.filePath("dewarp.ScanTailor");
-  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(imagePath)),
-                                                ImageMetadata(image.size(), Dpi(300, 300)), 1, false, false)};
+  const ImageMetadata metadata(image.size(), Dpi(300, 300));
+  const std::vector<ImageInfo> images{
+      ImageInfo(ImageId(core::toFileSystemPath(imagePath)), metadata, 1, false, false),
+      ImageInfo(ImageId(core::toFileSystemPath(secondImagePath)), metadata, 1, false, false)};
   MainWindow window;
   window.show();
   window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
@@ -1125,14 +1129,82 @@ void TestMainWindowAsync::dewarpPersistsAndInvalidatesOutput() {
   QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
 
   const int dewarp = window.m_stages->dewarpFilterIdx();
+  const int pageNumber = window.m_stages->pageNumberFilterIdx();
   const int output = window.m_stages->outputFilterIdx();
+  QVERIFY(dewarp < pageNumber);
   const auto mode = [&] { return window.findChild<QComboBox*>("dewarpMode"); };
   const auto preview = [&] { return window.findChild<QTabWidget*>("dewarpViews"); };
   window.filterList->selectRow(dewarp);
   QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && preview(), 10000);
   QCOMPARE(mode()->currentIndex(), 0);
+  const auto pageId = window.m_thumbSequence->selectionLeader().id();
+  const auto numberSettings = window.m_stages->pageNumberFilter()->settings();
+  numberSettings->setAutomaticRecognitionEnabled(false);
+  QVERIFY(numberSettings->setRegionForPage(pageId, QRectF(0.18, 0.25, 0.65, 0.08)));
+  const auto secondPageId = window.m_pages->toPageSequence(PAGE_VIEW).pageAt(1).id();
+  window.goToPage(secondPageId);
+  QCOMPARE(window.m_thumbSequence->selectionLeader().id(), secondPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(window.checkReadyForOutput(nullptr), 10000);
+  window.goToPage(pageId);
+  QCOMPARE(window.m_thumbSequence->selectionLeader().id(), pageId);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && window.m_workerThreadPool->isIdle(), 10000);
+  for (const PageId& id : {pageId, secondPageId}) {
+    numberSettings->setOcrResult(id, "12", 90.0, {}, {}, numberSettings->configurationRevision(),
+                                 numberSettings->regionRevision(id));
+  }
+  QVERIFY(numberSettings->setNumberConfirmed(secondPageId, true));
+  const QString regionPath = directory.filePath("num_reg/curled_pg.png");
+  window.savePageNumberRegions({pageId}, false);
+  QTRY_VERIFY_WITH_TIMEOUT(!window.isBatchProcessingInProgress() && QFileInfo::exists(regionPath), 10000);
+  const QImage originalCrop(regionPath);
+  QVERIFY(!originalCrop.isNull());
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && preview(), 10000);
+
+  const auto readProject = [&] {
+    QDomDocument doc;
+    QFile file(projectPath);
+    if (file.open(QIODevice::ReadOnly)) {
+      const auto parsed = doc.setContent(&file);
+      if (!parsed) {
+        qWarning() << "Could not read test project:" << parsed.errorMessage;
+      }
+    }
+    return doc;
+  };
+  const auto applyAll = [&] {
+    auto* button = window.findChild<QPushButton*>("dewarpApplyTo");
+    QVERIFY(button && button->isEnabled());
+    button->click();
+    auto* dialog = button->parentWidget()->findChild<QDialog*>();
+    QVERIFY(dialog);
+    auto* allPages = dialog->findChild<QRadioButton*>("allPagesRB");
+    QVERIFY(allPages);
+    allPages->setChecked(true);
+    auto* buttons = dialog->findChild<QDialogButtonBox*>();
+    QVERIFY(buttons);
+    buttons->button(QDialogButtonBox::Ok)->click();
+    QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  };
+  const auto countMode = [&readProject](const QString& name) {
+    const QDomDocument doc = readProject();
+    const auto pages = doc.elementsByTagName("dewarp").at(0).toElement().elementsByTagName("page");
+    int count = 0;
+    for (int i = 0; i < pages.size(); ++i) {
+      count += pages.at(i).toElement().attribute("mode") == name;
+    }
+    return count;
+  };
+  mode()->activated(1);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && mode()->currentIndex() == 1, 10000);
+  applyAll();
+  QCOMPARE(countMode("auto"), 2);
+  QVERIFY(!numberSettings->pageResult(pageId).processed);
+  QVERIFY(numberSettings->pageResult(secondPageId).confirmedNumber);
+  QVERIFY(numberSettings->pageResult(secondPageId).processed);
+
   mode()->activated(2);
-  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && preview() && preview()->findChild<output::DewarpingView*>(),
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && mode()->currentIndex() == 2 && preview()
+                               && preview()->findChild<output::DewarpingView*>(),
                            10000);
   std::vector<QPointF> top;
   std::vector<QPointF> bottom;
@@ -1148,23 +1220,19 @@ void TestMainWindowAsync::dewarpPersistsAndInvalidatesOutput() {
   QTRY_VERIFY_WITH_TIMEOUT(depth && depth->isEnabled(), 10000);
   QVERIFY(preview() && qobject_cast<BasicImageView*>(preview()->widget(1)));
   depth->setValue(2.4);
-  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled(), 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && mode()->currentIndex() == 2, 10000);
+  QVERIFY(!window.findChild<QPushButton*>("dewarpApplyTo")->isEnabled());
+  QVERIFY(QFile::remove(regionPath));
+  window.savePageNumberRegions({pageId}, false);
+  QTRY_VERIFY_WITH_TIMEOUT(!window.isBatchProcessingInProgress() && QFileInfo::exists(regionPath), 10000);
+  const QImage warpedCrop(regionPath);
+  QVERIFY(!warpedCrop.isNull());
+  QVERIFY(warpedCrop != originalCrop);
 
   window.filterList->selectRow(output);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, output, 10000);
   QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
   QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
-  const auto readProject = [&] {
-    QDomDocument doc;
-    QFile file(projectPath);
-    if (file.open(QIODevice::ReadOnly)) {
-      const auto parsed = doc.setContent(&file);
-      if (!parsed) {
-        qWarning() << "Could not read test project:" << parsed.errorMessage;
-      }
-    }
-    return doc;
-  };
   const auto warpKey = [&] {
     const QDomElement params = readProject().elementsByTagName("output-params").at(0).toElement();
     return params.firstChildElement("image").attribute("page-warp-key");
@@ -1182,6 +1250,15 @@ void TestMainWindowAsync::dewarpPersistsAndInvalidatesOutput() {
   QCOMPARE(mode()->currentIndex(), 2);
   mode()->activated(0);
   QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && mode()->currentIndex() == 0, 10000);
+  applyAll();
+  QCOMPARE(countMode("auto"), 0);
+  QTRY_VERIFY_WITH_TIMEOUT(!window.m_waitingForCancelledTasks && window.m_workerThreadPool->isIdle(), 10000);
+  const PageInfo reopenedPage = window.m_thumbSequence->selectionLeader();
+  QVERIFY(!reopenedPage.isNull());
+  QVERIFY(QFile::remove(regionPath));
+  window.savePageNumberRegions({reopenedPage.id()}, false);
+  QTRY_VERIFY_WITH_TIMEOUT(!window.isBatchProcessingInProgress() && QFileInfo::exists(regionPath), 10000);
+  QCOMPARE(QImage(regionPath), originalCrop);
   window.filterList->selectRow(output);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, output, 10000);
   QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);

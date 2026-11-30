@@ -2465,8 +2465,8 @@ void MainWindow::showKeyboardShortcuts() {
       QCoreApplication::translate("deskew::Filter", "Deskew & Oblique"),
       QCoreApplication::translate("select_content::Filter", "Select Content"),
       QCoreApplication::translate("page_layout::Filter", "Margins"),
-      QCoreApplication::translate("page_number::Filter", "Page Number Check"),
       QCoreApplication::translate("dewarp::Filter", "Dewarp"),
+      QCoreApplication::translate("page_number::Filter", "Page Number Check"),
       QCoreApplication::translate("output::Filter", "Output"),
   };
 
@@ -4113,17 +4113,17 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     outputTask = m_stages->outputFilter()->createTask(page.id(), m_thumbnailCache, m_outFileNameGen, batch, debug);
     debug = false;
   }
-  if (lastFilterIdx >= m_stages->dewarpFilterIdx()) {
-    dewarpTask = m_stages->dewarpFilter()->createTask(page.id(), outputTask, batch);
-    debug = false;
-  }
   if (lastFilterIdx >= m_stages->pageNumberFilterIdx()) {
     pageNumberTask = m_stages->pageNumberFilter()->createTask(
-        page.id(), dewarpTask, batch, std::move(pageNumberRegionOutputPath), forcePageNumberRecognition);
+        page.id(), outputTask, batch, std::move(pageNumberRegionOutputPath), forcePageNumberRecognition);
+    debug = false;
+  }
+  if (lastFilterIdx >= m_stages->dewarpFilterIdx()) {
+    dewarpTask = m_stages->dewarpFilter()->createTask(page.id(), pageNumberTask, batch);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->pageLayoutFilterIdx()) {
-    pageLayoutTask = m_stages->pageLayoutFilter()->createTask(page.id(), pageNumberTask, batch, debug);
+    pageLayoutTask = m_stages->pageLayoutFilter()->createTask(page.id(), dewarpTask, batch, debug);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->selectContentFilterIdx()) {
@@ -4159,7 +4159,7 @@ std::shared_ptr<CompositeCacheDrivenTask> MainWindow::createCompositeCacheDriven
   if (lastFilterIdx >= m_stages->outputFilterIdx()) {
     outputTask = m_stages->outputFilter()->createCacheDrivenTask(m_outFileNameGen);
   }
-  if (lastFilterIdx >= m_stages->dewarpFilterIdx()) {
+  if (lastFilterIdx >= m_stages->dewarpFilterIdx() && lastFilterIdx != m_stages->pageNumberFilterIdx()) {
     dewarpTask = m_stages->dewarpFilter()->createCacheDrivenTask(outputTask);
   }
   if (lastFilterIdx >= m_stages->pageLayoutFilterIdx()) {
