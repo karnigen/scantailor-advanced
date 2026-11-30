@@ -132,7 +132,7 @@ target_link_libraries(
   PRIVATE TIFF::TIFF PNG::PNG ZLIB::ZLIB JPEG::JPEG tomlplusplus::tomlplusplus WebP::webp WebP::libwebpmux
   PUBLIC Qt::Core Qt::Gui Qt::Widgets Qt::Xml Qt::Network Qt::OpenGL Qt::Svg Qt::OpenGLWidgets
   imageproc zones
-  fix_orientation page_split deskew select_content page_layout page_number output)
+  fix_orientation page_split deskew select_content page_layout page_number dewarp_stage output)
 target_include_directories(core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 set_target_properties(core PROPERTIES AUTOUIC ON)
 
@@ -149,4 +149,5 @@ add_subdirectory(filters/deskew)
 add_subdirectory(filters/select_content)
 add_subdirectory(filters/page_layout)
 add_subdirectory(filters/page_number)
+add_subdirectory(filters/dewarp)
 add_subdirectory(filters/output)

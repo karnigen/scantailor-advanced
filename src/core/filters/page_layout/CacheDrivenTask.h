@@ -20,7 +20,7 @@ class PageInfo;
 class AbstractFilterDataCollector;
 class ImageTransformation;
 
-namespace output {
+namespace dewarp {
 class CacheDrivenTask;
 }
 
@@ -35,7 +35,7 @@ class CacheDrivenTask {
   DECLARE_NON_COPYABLE(CacheDrivenTask)
 
  public:
-  CacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
+  CacheDrivenTask(std::shared_ptr<dewarp::CacheDrivenTask> nextTask,
                   std::shared_ptr<Settings> settings,
                   bool highlightMarginDeviation = true,
                   std::shared_ptr<page_number::Settings> pageNumberSettings = nullptr,
@@ -51,7 +51,7 @@ class CacheDrivenTask {
                bool pageBoundaryEnabled = false);
 
  private:
-  std::shared_ptr<output::CacheDrivenTask> m_nextTask;
+  std::shared_ptr<dewarp::CacheDrivenTask> m_nextTask;
   std::shared_ptr<Settings> m_settings;
   bool m_highlightMarginDeviation;
   std::shared_ptr<page_number::Settings> m_pageNumberSettings;

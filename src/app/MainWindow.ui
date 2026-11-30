@@ -1529,7 +1529,7 @@ QToolButton:pressed {
   </action>
   <action name="actionSwitchFilter7">
    <property name="text">
-    <string>Switch filter to output</string>
+    <string>Switch filter to dewarp</string>
    </property>
    <property name="shortcut">
     <string notr="true">Ctrl+7</string>
@@ -1538,7 +1538,21 @@ QToolButton:pressed {
     <bool>false</bool>
    </property>
    <property name="toolTip">
-    <string>Switch filter to output. Shortcut: Ctrl+7.</string>
+    <string>Switch filter to dewarp. Shortcut: Ctrl+7.</string>
+   </property>
+  </action>
+  <action name="actionSwitchFilter8">
+   <property name="text">
+    <string>Switch filter to output</string>
+   </property>
+   <property name="shortcut">
+    <string notr="true">Ctrl+8</string>
+   </property>
+   <property name="autoRepeat">
+    <bool>false</bool>
+   </property>
+   <property name="toolTip">
+    <string>Switch filter to output. Shortcut: Ctrl+8.</string>
    </property>
   </action>
   <action name="actionPixels">

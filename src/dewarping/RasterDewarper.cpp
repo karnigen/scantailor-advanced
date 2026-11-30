@@ -6,6 +6,7 @@
 
 #include <ColorMixer.h>
 #include <GrayImage.h>
+#include <TaskStatus.h>
 
 #include <QDebug>
 #include <cmath>
@@ -192,7 +193,9 @@ void areaMapGeneratrix(const PixelType* const srcData,
       }
     }
 
-    if ((fSrc32Top < -32.0f * 10000.0f) || (fSrc32Left < -32.0f * 10000.0f)
+    if (!std::isfinite(fSrc32Top) || !std::isfinite(fSrc32Left) || !std::isfinite(fSrc32Bottom)
+        || !std::isfinite(fSrc32Right) || !(fSrc32Bottom > fSrc32Top) || !(fSrc32Right > fSrc32Left)
+        || (fSrc32Top < -32.0f * 10000.0f) || (fSrc32Left < -32.0f * 10000.0f)
         || (fSrc32Bottom > 32.0f * (float(sh) + 10000.f)) || (fSrc32Right > 32.0f * (float(sw) + 10000.f))) {
       // This helps to prevent integer overflows.
       *pDst = bgColor;
@@ -406,7 +409,9 @@ void dewarpGeneric(const PixelType* const srcData,
                    const int dstStride,
                    const CylindricalSurfaceDewarper& distortionModel,
                    const QRectF& modelDomain,
-                   const PixelType bgColor) {
+                   const PixelType bgColor,
+                   const TaskStatus* status,
+                   const QTransform& sourceTransform) {
   const int srcWidth = srcSize.width();
   const int srcHeight = srcSize.height();
   const int dstWidth = dstSize.width();
@@ -424,12 +429,16 @@ void dewarpGeneric(const PixelType* const srcData,
   std::vector<Vec2f> nextGridColumn(dstHeight + 1);
 
   for (int dstX = 0; dstX <= dstWidth; ++dstX) {
+    if (status) {
+      status->throwIfCancelled();
+    }
     const double modelX = (dstX - modelDomainLeft) * modelXScale;
     const CylindricalSurfaceDewarper::Generatrix generatrix(distortionModel.mapGeneratrix(modelX, state));
 
     const HomographicTransform<1, float> homog(generatrix.pln2img.mat());
-    const Vec2f origin(generatrix.imgLine.p1());
-    const Vec2f vec(generatrix.imgLine.p2() - generatrix.imgLine.p1());
+    const QPointF top = sourceTransform.map(generatrix.imgLine.p1());
+    const Vec2f origin(top);
+    const Vec2f vec(sourceTransform.map(generatrix.imgLine.p2()) - top);
     for (int dstY = 0; dstY <= dstHeight; ++dstY) {
       const float modelY = (float(dstY) - modelDomainTop) * modelYScale;
       nextGridColumn[dstY] = origin + vec * homog(modelY);
@@ -454,12 +463,15 @@ QImage dewarpGrayscale(const QImage& src,
                        const QSize& dstSize,
                        const CylindricalSurfaceDewarper& distortionModel,
                        const QRectF& modelDomain,
-                       const QColor& bgColor) {
+                       const QColor& bgColor,
+                       const TaskStatus* status,
+                       const QTransform& sourceTransform) {
   GrayImage dst(dstSize);
   const auto bgSample = static_cast<uint8_t>(qGray(bgColor.rgb()));
   dst.fill(bgSample);
   dewarpGeneric<GrayColorMixer<MixingWeight>, uint8_t>(src.bits(), src.size(), src.bytesPerLine(), dst.data(), dstSize,
-                                                       dst.stride(), distortionModel, modelDomain, bgSample);
+                                                       dst.stride(), distortionModel, modelDomain, bgSample, status,
+                                                       sourceTransform);
   return dst.toQImage();
 }
 
@@ -467,12 +479,17 @@ QImage dewarpRgb(const QImage& src,
                  const QSize& dstSize,
                  const CylindricalSurfaceDewarper& distortionModel,
                  const QRectF& modelDomain,
-                 const QColor& bgColor) {
+                 const QColor& bgColor,
+                 const TaskStatus* status,
+                 const QTransform& sourceTransform) {
   QImage dst(dstSize, QImage::Format_RGB32);
+  if (dst.isNull()) {
+    throw std::bad_alloc();
+  }
   dst.fill(bgColor.rgb());
-  dewarpGeneric<RgbColorMixer<MixingWeight>, uint32_t>((const uint32_t*) src.bits(), src.size(), src.bytesPerLine() / 4,
-                                                       (uint32_t*) dst.bits(), dstSize, dst.bytesPerLine() / 4,
-                                                       distortionModel, modelDomain, bgColor.rgb());
+  dewarpGeneric<RgbColorMixer<MixingWeight>, uint32_t>(
+      (const uint32_t*) src.bits(), src.size(), src.bytesPerLine() / 4, (uint32_t*) dst.bits(), dstSize,
+      dst.bytesPerLine() / 4, distortionModel, modelDomain, bgColor.rgb(), status, sourceTransform);
   return dst;
 }
 
@@ -480,12 +497,17 @@ QImage dewarpArgb(const QImage& src,
                   const QSize& dstSize,
                   const CylindricalSurfaceDewarper& distortionModel,
                   const QRectF& modelDomain,
-                  const QColor& bgColor) {
+                  const QColor& bgColor,
+                  const TaskStatus* status,
+                  const QTransform& sourceTransform) {
   QImage dst(dstSize, QImage::Format_ARGB32);
+  if (dst.isNull()) {
+    throw std::bad_alloc();
+  }
   dst.fill(bgColor.rgba());
   dewarpGeneric<ArgbColorMixer<MixingWeight>, uint32_t>(
       (const uint32_t*) src.bits(), src.size(), src.bytesPerLine() / 4, (uint32_t*) dst.bits(), dstSize,
-      dst.bytesPerLine() / 4, distortionModel, modelDomain, bgColor.rgba());
+      dst.bytesPerLine() / 4, distortionModel, modelDomain, bgColor.rgba(), status, sourceTransform);
   return dst;
 }
 }  // namespace
@@ -494,7 +516,9 @@ QImage RasterDewarper::dewarp(const QImage& src,
                               const QSize& dstSize,
                               const CylindricalSurfaceDewarper& distortionModel,
                               const QRectF& modelDomain,
-                              const QColor& bgColor) {
+                              const QColor& bgColor,
+                              const TaskStatus* status,
+                              const QTransform& sourceTransform) {
   if (modelDomain.isEmpty()) {
     throw std::invalid_argument("RasterDewarper: modelDomain is empty.");
   }
@@ -503,30 +527,42 @@ QImage RasterDewarper::dewarp(const QImage& src,
     case QImage::Format_Invalid:
       return QImage();
     case QImage::Format_RGB32:
-      return dewarpRgb(src, dstSize, distortionModel, modelDomain, bgColor);
+      return dewarpRgb(src, dstSize, distortionModel, modelDomain, bgColor, status, sourceTransform);
     case QImage::Format_ARGB32:
-      return dewarpArgb(src, dstSize, distortionModel, modelDomain, bgColor);
+      return dewarpArgb(src, dstSize, distortionModel, modelDomain, bgColor, status, sourceTransform);
+    case QImage::Format_Grayscale8:
+      return dewarpGrayscale(src, dstSize, distortionModel, modelDomain, bgColor, status, sourceTransform);
     case QImage::Format_Indexed8:
       if (src.isGrayscale()) {
-        return dewarpGrayscale(src, dstSize, distortionModel, modelDomain, bgColor);
+        return dewarpGrayscale(src, dstSize, distortionModel, modelDomain, bgColor, status, sourceTransform);
       } else if (src.allGray()) {
         // Only shades of gray but non-standard palette.
-        return dewarpGrayscale(GrayImage(src).toQImage(), dstSize, distortionModel, modelDomain, bgColor);
+        return dewarpGrayscale(GrayImage(src).toQImage(), dstSize, distortionModel, modelDomain, bgColor, status,
+                               sourceTransform);
       }
       break;
     case QImage::Format_Mono:
     case QImage::Format_MonoLSB:
       if (src.allGray()) {
-        return dewarpGrayscale(GrayImage(src).toQImage(), dstSize, distortionModel, modelDomain, bgColor);
+        return dewarpGrayscale(GrayImage(src).toQImage(), dstSize, distortionModel, modelDomain, bgColor, status,
+                               sourceTransform);
       }
       break;
     default:;
   }
   // Generic case: convert to either RGB32 or ARGB32.
   if (src.hasAlphaChannel()) {
-    return dewarpArgb(src.convertToFormat(QImage::Format_ARGB32), dstSize, distortionModel, modelDomain, bgColor);
+    const QImage converted = src.convertToFormat(QImage::Format_ARGB32);
+    if (converted.isNull()) {
+      throw std::bad_alloc();
+    }
+    return dewarpArgb(converted, dstSize, distortionModel, modelDomain, bgColor, status, sourceTransform);
   } else {
-    return dewarpRgb(src.convertToFormat(QImage::Format_RGB32), dstSize, distortionModel, modelDomain, bgColor);
+    const QImage converted = src.convertToFormat(QImage::Format_RGB32);
+    if (converted.isNull()) {
+      throw std::bad_alloc();
+    }
+    return dewarpRgb(converted, dstSize, distortionModel, modelDomain, bgColor, status, sourceTransform);
   }
 }  // RasterDewarper::dewarp
 }  // namespace dewarping

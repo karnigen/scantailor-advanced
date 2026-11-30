@@ -22,6 +22,7 @@
 #include "core/AbstractFilterDataCollector.h"
 #include "core/PathUtils.h"
 #include "core/ThumbnailCollector.h"
+#include "filters/dewarp/PageWarp.h"
 
 namespace output {
 CacheDrivenTask::CacheDrivenTask(std::shared_ptr<Settings> settings, const OutputFileNameGenerator& outFileNameGen)
@@ -32,7 +33,8 @@ CacheDrivenTask::~CacheDrivenTask() = default;
 void CacheDrivenTask::process(const PageInfo& pageInfo,
                               AbstractFilterDataCollector* collector,
                               const ImageTransformation& xform,
-                              const QPolygonF& contentRectPhys) {
+                              const QPolygonF& contentRectPhys,
+                              const dewarp::PageWarp* warp) {
   if (auto* thumbCol = dynamic_cast<ThumbnailCollector*>(collector)) {
     const QFileInfo sourceFileInfo(core::toQString(pageInfo.id().imageId().filePath()));
     const std::filesystem::path outFilePath(m_outFileNameGen.filePathFor(pageInfo.id()));
@@ -52,7 +54,7 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
     const Params params(m_settings->getParams(pageInfo.id()));
     RenderParams renderParams(params.colorParams(), params.splittingOptions());
 
-    ImageTransformation newXform(xform);
+    ImageTransformation newXform(warp ? warp->xform() : xform);
     newXform.postScaleToDpi(params.outputDpi());
 
     bool needReprocess = false;
@@ -65,12 +67,15 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
         break;
       }
 
-      const OutputGenerator generator(newXform, contentRectPhys);
-      const OutputImageParams newOutputImageParams(
+      const OutputGenerator generator(newXform, warp ? warp->content() : contentRectPhys);
+      OutputImageParams newOutputImageParams(
           generator.outputImageSize(), generator.outputContentRect(), newXform, params.outputDpi(),
           params.colorParams(), params.splittingOptions(), params.dewarpingOptions(), params.distortionModel(),
           params.depthPerception(), params.despeckleLevel(), params.pictureShapeOptions(),
           m_settings->getOutputProcessingParams(pageInfo.id()), params.isBlackOnWhite());
+      if (warp) {
+        newOutputImageParams.setPageWarpKey(warp->key());
+      }
 
       if (!storedOutputParams->outputImageParams().matches(newOutputImageParams)) {
         needReprocess = true;
@@ -128,7 +133,7 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
 
     if (needReprocess) {
       thumbCol->processThumbnail(std::unique_ptr<QGraphicsItem>(new IncompleteThumbnail(
-          thumbCol->thumbnailCache(), thumbCol->maxLogicalThumbSize(), pageInfo.imageId(), newXform)));
+          thumbCol->thumbnailCache(), thumbCol->maxLogicalThumbSize(), pageInfo.imageId(), xform)));
     } else {
       const ImageTransformation outXform(newXform.resultingRect(), params.outputDpi());
 

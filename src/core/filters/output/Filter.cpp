@@ -114,7 +114,9 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
 
     const QDomElement paramsEl(el.namedItem("params").toElement());
     if (!paramsEl.isNull()) {
-      const Params params(paramsEl);
+      Params params(paramsEl);
+      params.setDewarpingOptions(DewarpingOptions());
+      params.setDistortionModel(dewarping::DistortionModel());
       m_settings->setParams(pageId, params);
     }
 

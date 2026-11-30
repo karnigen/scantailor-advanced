@@ -59,7 +59,8 @@ OutputImageParams::OutputImageParams(const QDomElement& el)
       m_dewarpingOptions(el.namedItem("dewarping-options").toElement()),
       m_despeckleLevel(el.attribute("despeckleLevel").toDouble()),
       m_outputProcessingParams(el.namedItem("processing-params").toElement()),
-      m_blackOnWhite(el.attribute("blackOnWhite") == "1") {}
+      m_blackOnWhite(el.attribute("blackOnWhite") == "1"),
+      m_pageWarpKey(el.attribute("page-warp-key").toLatin1()) {}
 
 QDomElement OutputImageParams::toXml(QDomDocument& doc, const QString& name) const {
   XmlMarshaller marshaller(doc);
@@ -79,11 +80,14 @@ QDomElement OutputImageParams::toXml(QDomDocument& doc, const QString& name) con
   el.setAttribute("despeckleLevel", Utils::doubleToString(m_despeckleLevel));
   el.appendChild(m_outputProcessingParams.toXml(doc, "processing-params"));
   el.setAttribute("blackOnWhite", m_blackOnWhite ? "1" : "0");
+  if (!m_pageWarpKey.isEmpty()) {
+    el.setAttribute("page-warp-key", QString::fromLatin1(m_pageWarpKey));
+  }
   return el;
 }
 
 bool OutputImageParams::matches(const OutputImageParams& other) const {
-  if (m_size != other.m_size) {
+  if (m_size != other.m_size || m_pageWarpKey != other.m_pageWarpKey) {
     return false;
   }
 

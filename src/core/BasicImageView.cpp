@@ -9,11 +9,15 @@
 #include "ImageTransformation.h"
 
 BasicImageView::BasicImageView(const QImage& image, const ImagePixmapUnion& downscaledImage, const Margins& margins)
-    : ImageViewBase(image, downscaledImage, ImagePresentation(QTransform(), QRectF(image.rect())), margins),
-      m_dragHandler(*this),
-      m_zoomHandler(*this) {
+    : BasicImageView(image, downscaledImage, ImagePresentation(QTransform(), QRectF(image.rect())), margins) {}
+
+BasicImageView::~BasicImageView() = default;
+
+BasicImageView::BasicImageView(const QImage& image,
+                               const ImagePixmapUnion& downscaledImage,
+                               const ImagePresentation& presentation,
+                               const Margins& margins)
+    : ImageViewBase(image, downscaledImage, presentation, margins), m_dragHandler(*this), m_zoomHandler(*this) {
   rootInteractionHandler().makeLastFollower(m_dragHandler);
   rootInteractionHandler().makeLastFollower(m_zoomHandler);
 }
-
-BasicImageView::~BasicImageView() = default;

@@ -14,6 +14,10 @@ class PageInfo;
 class AbstractFilterDataCollector;
 class ImageTransformation;
 
+namespace dewarp {
+class PageWarp;
+}
+
 namespace output {
 class Settings;
 
@@ -28,7 +32,8 @@ class CacheDrivenTask {
   void process(const PageInfo& pageInfo,
                AbstractFilterDataCollector* collector,
                const ImageTransformation& xform,
-               const QPolygonF& contentRectPhys);
+               const QPolygonF& contentRectPhys,
+               const dewarp::PageWarp* warp = nullptr);
 
  private:
   std::shared_ptr<Settings> m_settings;

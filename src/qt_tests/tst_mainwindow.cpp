@@ -7,6 +7,7 @@
 #include "core/PathUtils.h"
 
 #include <ApplicationSettings.h>
+#include <BasicImageView.h>
 #include <CollapsibleGroupBox.h>
 #include <FilterOptionsWidget.h>
 #include <ImageInfo.h>
@@ -22,6 +23,7 @@
 #include <UnitsProvider.h>
 #include <WorkerThreadPool.h>
 #include <core/SettingsStore.h>
+#include <filters/output/DewarpingView.h>
 #include <filters/page_layout/Alignment.h>
 #include <filters/page_layout/ImageView.h>
 #include <filters/page_layout/Params.h>
@@ -64,6 +66,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPalette>
 #include <QPushButton>
 #include <QRadioButton>
@@ -71,6 +74,7 @@
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QStackedLayout>
+#include <QTabWidget>
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QTextBrowser>
@@ -1081,14 +1085,109 @@ void TestMainWindowAsync::keyboardShortcutsShowConciseStageNames() {
 
 void TestMainWindowAsync::filterShortcutsUseCtrlNumberRow() {
   MainWindow window;
-  for (int i = 1; i <= 7; ++i) {
+  for (int i = 1; i <= 8; ++i) {
     const QString actionName = QStringLiteral("actionSwitchFilter%1").arg(i);
     QAction* action = window.findChild<QAction*>(actionName);
     QVERIFY(action);
     QCOMPARE(action->shortcut(), QKeySequence(QStringLiteral("Ctrl+%1").arg(i)));
   }
   QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter6"))->toolTip().contains("page number"));
-  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter7"))->toolTip().contains("output"));
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter7"))->toolTip().contains("dewarp"));
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter8"))->toolTip().contains("output"));
+}
+
+void TestMainWindowAsync::dewarpPersistsAndInvalidatesOutput() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage image(480, 560, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const auto rise = [](int x) {
+    const double t = (440.0 - x) / 400.0;
+    return 32.0 * t * t * t;
+  };
+  {
+    QPainter painter(&image);
+    for (int y = 60; y <= 490; y += 28) {
+      for (int x = 40; x <= 440; x += 8) {
+        painter.fillRect(QRectF(x, y + rise(x), 5, 9 + x % 4), Qt::black);
+      }
+    }
+  }
+  const QString imagePath = directory.filePath("curled.png");
+  QVERIFY(image.save(imagePath));
+  const QString projectPath = directory.filePath("dewarp.ScanTailor");
+  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(imagePath)),
+                                                ImageMetadata(image.size(), Dpi(300, 300)), 1, false, false)};
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  const int dewarp = window.m_stages->dewarpFilterIdx();
+  const int output = window.m_stages->outputFilterIdx();
+  const auto mode = [&] { return window.findChild<QComboBox*>("dewarpMode"); };
+  const auto preview = [&] { return window.findChild<QTabWidget*>("dewarpViews"); };
+  window.filterList->selectRow(dewarp);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && preview(), 10000);
+  QCOMPARE(mode()->currentIndex(), 0);
+  mode()->activated(2);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && preview() && preview()->findChild<output::DewarpingView*>(),
+                           10000);
+  std::vector<QPointF> top;
+  std::vector<QPointF> bottom;
+  for (int x = 40; x <= 440; x += 10) {
+    top.emplace_back(x, 65.0 + rise(x));
+    bottom.emplace_back(x, 485.0 + rise(x));
+  }
+  dewarping::DistortionModel model;
+  model.setTopCurve(dewarping::Curve(top));
+  model.setBottomCurve(dewarping::Curve(bottom));
+  preview()->findChild<output::DewarpingView*>()->distortionModelChanged(model);
+  auto* depth = window.findChild<QDoubleSpinBox*>("dewarpDepth");
+  QTRY_VERIFY_WITH_TIMEOUT(depth && depth->isEnabled(), 10000);
+  QVERIFY(preview() && qobject_cast<BasicImageView*>(preview()->widget(1)));
+  depth->setValue(2.4);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled(), 10000);
+
+  window.filterList->selectRow(output);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, output, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  const auto readProject = [&] {
+    QDomDocument doc;
+    QFile file(projectPath);
+    if (file.open(QIODevice::ReadOnly)) {
+      const auto parsed = doc.setContent(&file);
+      if (!parsed) {
+        qWarning() << "Could not read test project:" << parsed.errorMessage;
+      }
+    }
+    return doc;
+  };
+  const auto warpKey = [&] {
+    const QDomElement params = readProject().elementsByTagName("output-params").at(0).toElement();
+    return params.firstChildElement("image").attribute("page-warp-key");
+  };
+  const QDomElement stored = readProject().elementsByTagName("dewarp").at(0).toElement().firstChildElement("page");
+  QCOMPARE(stored.attribute("mode"), QString("manual"));
+  QCOMPARE(stored.attribute("depth").toDouble(), 2.4);
+  QVERIFY(!stored.firstChildElement("curves").isNull());
+  QVERIFY(!warpKey().isEmpty());
+
+  window.openProject(projectPath);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  window.filterList->selectRow(dewarp);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && preview(), 10000);
+  QCOMPARE(mode()->currentIndex(), 2);
+  mode()->activated(0);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && mode()->currentIndex() == 0, 10000);
+  window.filterList->selectRow(output);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, output, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  QVERIFY(!readProject().elementsByTagName("output-params").isEmpty());
+  QVERIFY(warpKey().isEmpty());
 }
 
 void TestMainWindowAsync::saveProjectPromptUsesActionButtons() {

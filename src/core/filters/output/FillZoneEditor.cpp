@@ -16,6 +16,9 @@
 #include "Zone.h"
 #include "ZoneContextMenuInteraction.h"
 #include "ZoneSet.h"
+#include "filters/dewarp/PageWarp.h"
+
+#include <QMessageBox>
 
 namespace output {
 class FillZoneEditor::MenuCustomizer {
@@ -37,7 +40,8 @@ FillZoneEditor::FillZoneEditor(const QImage& image,
                                const std::function<QPointF(const QPointF&)>& origToImage,
                                const std::function<QPointF(const QPointF&)>& imageToOrig,
                                const PageId& pageId,
-                               std::shared_ptr<Settings> settings)
+                               std::shared_ptr<Settings> settings,
+                               bool nonlinearMapping)
     : ZoneEditorBase(image, downscaledVersion, ImagePresentation(QTransform(), QRectF(image.rect())), OutputMargins()),
       m_dragHandler(*this),
       m_zoomHandler(*this),
@@ -45,6 +49,7 @@ FillZoneEditor::FillZoneEditor(const QImage& image,
       m_colorPickupInteraction(zones(), context()),
       m_origToImage(origToImage),
       m_imageToOrig(imageToOrig),
+      m_nonlinearMapping(nonlinearMapping),
       m_pageId(pageId),
       m_settings(std::move(settings)) {
   zones().setDefaultProperties(m_settings->defaultFillZoneProperties());
@@ -67,7 +72,9 @@ FillZoneEditor::FillZoneEditor(const QImage& image,
   rootInteractionHandler().makeLastFollower(m_zoomHandler);
 
   for (const Zone& zone : m_settings->fillZonesForPage(pageId)) {
-    auto spline = std::make_shared<EditableSpline>(zone.spline().transformed(m_origToImage));
+    auto spline
+        = std::make_shared<EditableSpline>(m_nonlinearMapping ? dewarp::PageWarp::mapZone(zone.spline(), m_origToImage)
+                                                              : zone.spline().transformed(m_origToImage));
     zones().addZone(spline, zone.properties());
   }
 }
@@ -109,9 +116,17 @@ InteractionHandler* FillZoneEditor::createColorPickupInteraction(const EditableZ
 void FillZoneEditor::commitZones() {
   ZoneSet zones;
 
-  for (const EditableZoneSet::Zone& zone : this->zones()) {
-    const SerializableSpline spline = SerializableSpline(*zone.spline()).transformed(m_imageToOrig);
-    zones.add(Zone(spline, *zone.properties()));
+  try {
+    for (const EditableZoneSet::Zone& zone : this->zones()) {
+      const SerializableSpline spline(*zone.spline());
+      zones.add(Zone(
+          m_nonlinearMapping ? dewarp::PageWarp::mapZone(spline, m_imageToOrig) : spline.transformed(m_imageToOrig),
+          *zone.properties()));
+    }
+  } catch (const std::invalid_argument&) {
+    QMessageBox::warning(this, tr("Fill Zones"),
+                         tr("The zone extends beyond the valid dewarp area. Move it inside the page."));
+    return;
   }
 
   m_settings->setFillZones(m_pageId, zones);

@@ -4,7 +4,6 @@
 
 #include "Task.h"
 
-#include <DewarpingPointMapper.h>
 #include <PolygonUtils.h>
 #include <UnitsProvider.h>
 #include <core/TiffWriter.h>
@@ -17,7 +16,6 @@
 #include "DespeckleState.h"
 #include "DespeckleView.h"
 #include "DespeckleVisualization.h"
-#include "DewarpingView.h"
 #include "Dpm.h"
 #include "ErrorWidget.h"
 #include "FillZoneComparator.h"
@@ -41,6 +39,7 @@
 #include "ThumbnailPixmapCache.h"
 #include "Utils.h"
 #include "core/PathUtils.h"
+#include "filters/dewarp/PageWarp.h"
 
 using namespace imageproc;
 using namespace dewarping;
@@ -52,15 +51,15 @@ class Task::UiUpdater : public FilterResult {
   UiUpdater(std::shared_ptr<Filter> filter,
             std::shared_ptr<Settings> settings,
             std::unique_ptr<DebugImages> dbgImg,
-            const Params& params,
             const ImageTransformation& xform,
-            const QRect& virtContentRect,
+            std::shared_ptr<const dewarp::PageWarp> warp,
             const PageId& pageId,
             const QImage& origImage,
             const QImage& outputImage,
             const BinaryImage& pictureMask,
             const DespeckleState& despeckleState,
             const DespeckleVisualization& despeckleVisualization,
+            bool grayscale,
             bool batch,
             bool debug);
 
@@ -72,9 +71,8 @@ class Task::UiUpdater : public FilterResult {
   std::shared_ptr<Filter> m_filter;
   std::shared_ptr<Settings> m_settings;
   std::unique_ptr<DebugImages> m_dbg;
-  Params m_params;
   ImageTransformation m_xform;
-  QRect m_virtContentRect;
+  std::shared_ptr<const dewarp::PageWarp> m_warp;
   PageId m_pageId;
   QImage m_origImage;
   QImage m_downscaledOrigImage;
@@ -83,6 +81,7 @@ class Task::UiUpdater : public FilterResult {
   BinaryImage m_pictureMask;
   DespeckleState m_despeckleState;
   DespeckleVisualization m_despeckleVisualization;
+  bool m_grayscale;
   bool m_batchProcessing;
   bool m_debug;
 };
@@ -147,12 +146,14 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   const bool needPictureEditor = renderParams.mixedOutput() && !m_batchProcessing;
   const bool needSpecklesImage
       = ((params.despeckleLevel() != .0) && renderParams.needBinarization() && !m_batchProcessing);
+  const auto& warp = data.pageWarp();
+  const QByteArray warpKey = warp ? warp->key() : QByteArray();
 
   {
     std::unique_ptr<OutputParams> storedOutputParams(m_settings->getOutputParams(m_pageId));
     if (storedOutputParams != nullptr) {
-      if (storedOutputParams->outputImageParams().getPictureShapeOptions() != params.pictureShapeOptions()) {
-        // if picture shape options changed, reset auto picture zones
+      if (storedOutputParams->outputImageParams().getPictureShapeOptions() != params.pictureShapeOptions()
+          || storedOutputParams->outputImageParams().pageWarpKey() != warpKey) {
         OutputProcessingParams outputProcessingParams = m_settings->getOutputProcessingParams(m_pageId);
         outputProcessingParams.setAutoZonesFound(false);
         m_settings->setOutputProcessingParams(m_pageId, outputProcessingParams);
@@ -167,6 +168,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
                                          params.dewarpingOptions(), params.distortionModel(), params.depthPerception(),
                                          params.despeckleLevel(), params.pictureShapeOptions(),
                                          m_settings->getOutputProcessingParams(m_pageId), params.isBlackOnWhite());
+  newOutputImageParams.setPageWarpKey(warpKey);
 
   ZoneSet newPictureZones(m_settings->pictureZonesForPage(m_pageId));
   const ZoneSet newFillZones(m_settings->fillZonesForPage(m_pageId));
@@ -443,9 +445,9 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     // Otherwise it will get constructed on demand.
     despeckleVisualization = despeckleState.visualize();
   }
-  return std::make_shared<UiUpdater>(m_filter, m_settings, std::move(m_dbg), params, newXform,
-                                     generator.outputContentRect(), m_pageId, data.origImage(), outImg, automaskImg,
-                                     despeckleState, despeckleVisualization, m_batchProcessing, m_debug);
+  return std::make_shared<UiUpdater>(m_filter, m_settings, std::move(m_dbg), newXform, warp, m_pageId, data.origImage(),
+                                     outImg, automaskImg, despeckleState, despeckleVisualization,
+                                     params.colorParams().colorMode() == COLOR_GRAYSCALE, m_batchProcessing, m_debug);
 }  // Task::process
 
 /**
@@ -469,23 +471,22 @@ void Task::deleteMutuallyExclusiveOutputFiles() {
 Task::UiUpdater::UiUpdater(std::shared_ptr<Filter> filter,
                            std::shared_ptr<Settings> settings,
                            std::unique_ptr<DebugImages> dbgImg,
-                           const Params& params,
                            const ImageTransformation& xform,
-                           const QRect& virtContentRect,
+                           std::shared_ptr<const dewarp::PageWarp> warp,
                            const PageId& pageId,
                            const QImage& origImage,
                            const QImage& outputImage,
                            const BinaryImage& pictureMask,
                            const DespeckleState& despeckleState,
                            const DespeckleVisualization& despeckleVisualization,
+                           bool grayscale,
                            const bool batch,
                            const bool debug)
     : m_filter(std::move(filter)),
       m_settings(std::move(settings)),
       m_dbg(std::move(dbgImg)),
-      m_params(params),
       m_xform(xform),
-      m_virtContentRect(virtContentRect),
+      m_warp(std::move(warp)),
       m_pageId(pageId),
       m_origImage(origImage),
       m_downscaledOrigImage(batch ? QImage() : ImageView::createDownscaledImage(origImage)),
@@ -494,6 +495,7 @@ Task::UiUpdater::UiUpdater(std::shared_ptr<Filter> filter,
       m_pictureMask(pictureMask),
       m_despeckleState(despeckleState),
       m_despeckleVisualization(despeckleVisualization),
+      m_grayscale(grayscale),
       m_batchProcessing(batch),
       m_debug(debug) {}
 
@@ -514,61 +516,36 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
   auto imageView = std::make_unique<ImageView>(m_outputImage, m_downscaledOutputImage);
   const QPixmap downscaledOutputPixmap(imageView->downscaledPixmap());
   tabImageRectMap->insert(std::pair<ImageViewTab, QRectF>(TAB_OUTPUT, m_xform.resultingRect()));
-  auto dewarpingView = std::make_unique<DewarpingView>(
-      m_origImage, m_downscaledOrigImage, m_xform.transform(),
-      PolygonUtils::convexHull(
-          std::vector<QPointF>(m_xform.resultingPreCropArea().begin(), m_xform.resultingPreCropArea().end())),
-      m_virtContentRect, m_pageId, m_params.dewarpingOptions(), m_params.distortionModel(),
-      optWidget->depthPerception());
-  const QPixmap downscaledOrigPixmap(dewarpingView->downscaledPixmap());
-  QObject::connect(optWidget, SIGNAL(depthPerceptionChanged(double)), dewarpingView.get(),
-                   SLOT(depthPerceptionChanged(double)));
-  QObject::connect(dewarpingView.get(), SIGNAL(distortionModelChanged(const dewarping::DistortionModel&)), optWidget,
-                   SLOT(distortionModelChanged(const dewarping::DistortionModel&)));
-  tabImageRectMap->insert(
-      std::pair<ImageViewTab, QRectF>(TAB_DEWARPING, m_xform.resultingPreCropArea().boundingRect()));
 
   std::unique_ptr<QWidget> pictureZoneEditor;
   if (m_pictureMask.isNull()) {
     pictureZoneEditor = std::make_unique<ErrorWidget>(tr("Picture zones are only available in Mixed mode."));
   } else {
-    pictureZoneEditor = std::make_unique<output::PictureZoneEditor>(m_origImage, downscaledOrigPixmap, m_pictureMask,
+    pictureZoneEditor = std::make_unique<output::PictureZoneEditor>(m_origImage, m_downscaledOrigImage, m_pictureMask,
                                                                     m_xform.transform(), m_xform.resultingPreCropArea(),
-                                                                    m_pageId, m_settings);
+                                                                    m_pageId, m_settings, m_warp);
     QObject::connect(pictureZoneEditor.get(), SIGNAL(invalidateThumbnail(const PageId&)), optWidget,
                      SIGNAL(invalidateThumbnail(const PageId&)));
     tabImageRectMap->insert(
         std::pair<ImageViewTab, QRectF>(TAB_PICTURE_ZONES, m_xform.resultingPreCropArea().boundingRect()));
   }
 
-  // We make sure we never need to update the original <-> output
-  // mapping at run time, that is without reloading.
-  // In OptionsWidget::dewarpingChanged() we make sure to reload
-  // if we are on the "Fill Zones" tab, and if not, it will be reloaded
-  // anyway when another tab is selected.
-  std::function<QPointF(const QPointF&)> origToOutput;
-  std::function<QPointF(const QPointF&)> outputToOrig;
-  if ((m_params.dewarpingOptions().dewarpingMode() != OFF) && m_params.distortionModel().isValid()) {
-    const QTransform rotateXform
-        = Utils::rotate(m_params.dewarpingOptions().getPostDeskewAngle(), m_xform.resultingRect().toRect());
-    auto mapper = std::make_shared<DewarpingPointMapper>(m_params.distortionModel(), m_params.depthPerception().value(),
-                                                         m_xform.transform(), m_virtContentRect, rotateXform);
-    origToOutput = std::bind(&DewarpingPointMapper::mapToDewarpedSpace, mapper, std::placeholders::_1);
-    outputToOrig = std::bind(&DewarpingPointMapper::mapToWarpedSpace, mapper, std::placeholders::_1);
-  } else {
-    using MapPointFunc = QPointF (QTransform::*)(const QPointF&) const;
-    origToOutput = std::bind((MapPointFunc) &QTransform::map, m_xform.transform(), std::placeholders::_1);
-    outputToOrig = std::bind((MapPointFunc) &QTransform::map, m_xform.transformBack(), std::placeholders::_1);
-  }
+  const auto origToOutput = [warp = m_warp, affine = m_xform.transform()](const QPointF& point) {
+    return affine.map(warp ? warp->toPage(point) : point);
+  };
+  const auto outputToOrig = [warp = m_warp, affine = m_xform.transformBack()](const QPointF& point) {
+    const QPointF pagePoint = affine.map(point);
+    return warp ? warp->toSource(pagePoint) : pagePoint;
+  };
 
   auto fillZoneEditor = std::make_unique<FillZoneEditor>(m_outputImage, downscaledOutputPixmap, origToOutput,
-                                                         outputToOrig, m_pageId, m_settings);
+                                                         outputToOrig, m_pageId, m_settings, bool(m_warp));
   QObject::connect(fillZoneEditor.get(), SIGNAL(invalidateThumbnail(const PageId&)), optWidget,
                    SIGNAL(invalidateThumbnail(const PageId&)));
   tabImageRectMap->insert(std::pair<ImageViewTab, QRectF>(TAB_FILL_ZONES, m_xform.resultingRect()));
 
   std::unique_ptr<QWidget> despeckleView;
-  if (m_params.colorParams().colorMode() == COLOR_GRAYSCALE) {
+  if (m_grayscale) {
     despeckleView = std::make_unique<ErrorWidget>(tr("Despeckling can't be done in Color / Grayscale mode."));
   } else {
     despeckleView = std::make_unique<output::DespeckleView>(m_despeckleState, m_despeckleVisualization, m_debug);
@@ -583,7 +560,6 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
   tabWidget->addTab(imageView.release(), tr("Output"), TAB_OUTPUT);
   tabWidget->addTab(pictureZoneEditor.release(), tr("Picture Zones"), TAB_PICTURE_ZONES);
   tabWidget->addTab(fillZoneEditor.release(), tr("Fill Zones"), TAB_FILL_ZONES);
-  tabWidget->addTab(dewarpingView.release(), tr("Dewarping"), TAB_DEWARPING);
   tabWidget->addTab(despeckleView.release(), tr("Despeckling"), TAB_DESPECKLING);
   tabWidget->setCurrentTab(optWidget->lastTab());
   tabWidget->setImageRectMap(std::move(tabImageRectMap));

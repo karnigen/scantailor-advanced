@@ -8,9 +8,14 @@
 #include <GrayImage.h>
 
 #include <QImage>
+#include <memory>
 
 #include "ImageSettings.h"
 #include "ImageTransformation.h"
+
+namespace dewarp {
+class PageWarp;
+}
 
 class FilterData {
   // Member-wise copying is OK.
@@ -19,13 +24,18 @@ class FilterData {
 
   FilterData(const FilterData& other, const ImageTransformation& xform);
 
+  FilterData(const FilterData& other, const QImage& image, std::shared_ptr<const dewarp::PageWarp> warp);
+
   FilterData(const FilterData& other);
 
   imageproc::BinaryThreshold bwThreshold() const;
 
   const ImageTransformation& xform() const;
 
+  // After Dewarp, this is the corrected raster; pageWarp() maps it back to the scan.
   const QImage& origImage() const;
+
+  const std::shared_ptr<const dewarp::PageWarp>& pageWarp() const { return m_warp; }
 
   const imageproc::GrayImage& grayImage() const;
 
@@ -42,6 +52,7 @@ class FilterData {
   imageproc::GrayImage m_grayImage;
   ImageTransformation m_xform;
   ImageSettings::PageParams m_imageParams;
+  std::shared_ptr<const dewarp::PageWarp> m_warp;
 };
 
 

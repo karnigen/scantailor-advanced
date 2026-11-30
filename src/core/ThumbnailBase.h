@@ -41,6 +41,8 @@ class ThumbnailBase : public QGraphicsItem {
   void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
 
  protected:
+  virtual QPixmap preparePixmap(const QPixmap& pixmap) const { return pixmap; }
+
   /**
    * \brief A hook to allow subclasses to draw over the thumbnail.
    *

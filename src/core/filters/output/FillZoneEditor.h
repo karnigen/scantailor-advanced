@@ -36,7 +36,8 @@ class FillZoneEditor : public ZoneEditorBase {
                  const std::function<QPointF(const QPointF&)>& origToImage,
                  const std::function<QPointF(const QPointF&)>& imageToOrig,
                  const PageId& pageId,
-                 std::shared_ptr<Settings> settings);
+                 std::shared_ptr<Settings> settings,
+                 bool nonlinearMapping = false);
 
   ~FillZoneEditor() override;
 
@@ -78,6 +79,7 @@ class FillZoneEditor : public ZoneEditorBase {
 
   std::function<QPointF(const QPointF&)> m_origToImage;
   std::function<QPointF(const QPointF&)> m_imageToOrig;
+  bool m_nonlinearMapping;
   PageId m_pageId;
   std::shared_ptr<Settings> m_settings;
 };

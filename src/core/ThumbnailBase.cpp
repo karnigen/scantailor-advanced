@@ -70,6 +70,10 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
     }
   }
 
+  if (!pixmap.isNull()) {
+    pixmap = preparePixmap(pixmap);
+  }
+
   const QTransform thumbToDisplay = painter->worldTransform();
   const QTransform imageToDisplay = m_postScaleXform * thumbToDisplay;
 

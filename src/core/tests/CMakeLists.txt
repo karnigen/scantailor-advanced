@@ -19,6 +19,7 @@ set(sources
     TestPageNumberSettings.cpp
     TestPageRange.cpp
     TestPageSequence.cpp
+    TestPageWarp.cpp
     TestProcessedPagesExporter.cpp
     TestProjectMigration.cpp
     TestSettingsStore.cpp

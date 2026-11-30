@@ -28,6 +28,10 @@ class InteractionState;
 class QPainter;
 class QMenu;
 
+namespace dewarp {
+class PageWarp;
+}
+
 namespace output {
 class Settings;
 
@@ -41,7 +45,8 @@ class PictureZoneEditor : public ZoneEditorBase {
                     const QTransform& imageToVirt,
                     const QPolygonF& virtDisplayArea,
                     const PageId& pageId,
-                    std::shared_ptr<Settings> settings);
+                    std::shared_ptr<Settings> settings,
+                    std::shared_ptr<const dewarp::PageWarp> warp = nullptr);
 
   ~PictureZoneEditor() override;
 
@@ -93,5 +98,6 @@ class PictureZoneEditor : public ZoneEditorBase {
 
   PageId m_pageId;
   std::shared_ptr<Settings> m_settings;
+  std::shared_ptr<const dewarp::PageWarp> m_warp;
 };
 }  // namespace output

@@ -33,6 +33,8 @@ DefaultParamsDialog::DefaultParamsDialog(QWidget* parent)
       m_currentUnits(MILLIMETRES),
       m_connectionManager(std::bind(&DefaultParamsDialog::setupUiConnections, this)) {
   setupUi(this);
+  dewarpingPanel->hide();
+  depthPerceptionPanel->hide();
   setupIcons();
 
   layoutModeCB->addItem(tr("Auto"), MODE_AUTO);

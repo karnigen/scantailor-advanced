@@ -21,9 +21,9 @@ class ImageTransformation;
 class QString;
 class QRectF;
 
-namespace output {
+namespace dewarp {
 class CacheDrivenTask;
-}  // namespace output
+}  // namespace dewarp
 
 namespace page_number {
 class Settings;
@@ -85,7 +85,7 @@ class Filter : public AbstractFilter {
                                    bool batch,
                                    bool debug);
 
-  std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
+  std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(std::shared_ptr<dewarp::CacheDrivenTask> nextTask,
                                                          bool highlightMarginDeviation = true,
                                                          std::shared_ptr<page_number::Settings> pageNumberSettings
                                                          = nullptr,

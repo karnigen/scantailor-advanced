@@ -383,6 +383,7 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
   addAction(actionSwitchFilter5);
   addAction(actionSwitchFilter6);
   addAction(actionSwitchFilter7);
+  addAction(actionSwitchFilter8);
   // Should be enough to save a project.
   OutOfMemoryHandler::instance().allocateEmergencyMemory(3 * 1024 * 1024);
 
@@ -440,6 +441,7 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
   connect(actionSwitchFilter5, SIGNAL(triggered(bool)), SLOT(switchFilter5()));
   connect(actionSwitchFilter6, SIGNAL(triggered(bool)), SLOT(switchFilter6()));
   connect(actionSwitchFilter7, SIGNAL(triggered(bool)), SLOT(switchFilter7()));
+  connect(actionSwitchFilter8, &QAction::triggered, this, [this] { filterList->selectRow(7); });
 
   connect(filterList->selectionModel(), SIGNAL(selectionChanged(const QItemSelection&, const QItemSelection&)), this,
           SLOT(filterSelectionChanged(const QItemSelection&)));
@@ -2464,6 +2466,7 @@ void MainWindow::showKeyboardShortcuts() {
       QCoreApplication::translate("select_content::Filter", "Select Content"),
       QCoreApplication::translate("page_layout::Filter", "Margins"),
       QCoreApplication::translate("page_number::Filter", "Page Number Check"),
+      QCoreApplication::translate("dewarp::Filter", "Dewarp"),
       QCoreApplication::translate("output::Filter", "Output"),
   };
 
@@ -4099,6 +4102,7 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
   std::shared_ptr<select_content::Task> selectContentTask;
   std::shared_ptr<page_layout::Task> pageLayoutTask;
   std::shared_ptr<page_number::Task> pageNumberTask;
+  std::shared_ptr<dewarp::Task> dewarpTask;
   std::shared_ptr<output::Task> outputTask;
 
   if (batch) {
@@ -4109,9 +4113,13 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     outputTask = m_stages->outputFilter()->createTask(page.id(), m_thumbnailCache, m_outFileNameGen, batch, debug);
     debug = false;
   }
+  if (lastFilterIdx >= m_stages->dewarpFilterIdx()) {
+    dewarpTask = m_stages->dewarpFilter()->createTask(page.id(), outputTask, batch);
+    debug = false;
+  }
   if (lastFilterIdx >= m_stages->pageNumberFilterIdx()) {
     pageNumberTask = m_stages->pageNumberFilter()->createTask(
-        page.id(), outputTask, batch, std::move(pageNumberRegionOutputPath), forcePageNumberRecognition);
+        page.id(), dewarpTask, batch, std::move(pageNumberRegionOutputPath), forcePageNumberRecognition);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->pageLayoutFilterIdx()) {
@@ -4145,10 +4153,14 @@ std::shared_ptr<CompositeCacheDrivenTask> MainWindow::createCompositeCacheDriven
   std::shared_ptr<deskew::CacheDrivenTask> deskewTask;
   std::shared_ptr<select_content::CacheDrivenTask> selectContentTask;
   std::shared_ptr<page_layout::CacheDrivenTask> pageLayoutTask;
+  std::shared_ptr<dewarp::CacheDrivenTask> dewarpTask;
   std::shared_ptr<output::CacheDrivenTask> outputTask;
 
   if (lastFilterIdx >= m_stages->outputFilterIdx()) {
     outputTask = m_stages->outputFilter()->createCacheDrivenTask(m_outFileNameGen);
+  }
+  if (lastFilterIdx >= m_stages->dewarpFilterIdx()) {
+    dewarpTask = m_stages->dewarpFilter()->createCacheDrivenTask(outputTask);
   }
   if (lastFilterIdx >= m_stages->pageLayoutFilterIdx()) {
     const bool pageNumberCheckStage = lastFilterIdx == m_stages->pageNumberFilterIdx();
@@ -4162,7 +4174,7 @@ std::shared_ptr<CompositeCacheDrivenTask> MainWindow::createCompositeCacheDriven
         orderedPageIds.push_back(pageInfo.id());
       }
     }
-    pageLayoutTask = m_stages->pageLayoutFilter()->createCacheDrivenTask(outputTask, !pageNumberCheckStage,
+    pageLayoutTask = m_stages->pageLayoutFilter()->createCacheDrivenTask(dewarpTask, !pageNumberCheckStage,
                                                                          pageNumberSettings, std::move(orderedPageIds));
   }
   if (lastFilterIdx >= m_stages->selectContentFilterIdx()) {

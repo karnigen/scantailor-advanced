@@ -16,11 +16,11 @@
 #include "Utils.h"
 #include "core/AbstractFilterDataCollector.h"
 #include "core/ThumbnailCollector.h"
-#include "filters/output/CacheDrivenTask.h"
+#include "filters/dewarp/Filter.h"
 #include "filters/page_number/Settings.h"
 
 namespace page_layout {
-CacheDrivenTask::CacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask,
+CacheDrivenTask::CacheDrivenTask(std::shared_ptr<dewarp::CacheDrivenTask> nextTask,
                                  std::shared_ptr<Settings> settings,
                                  const bool highlightMarginDeviation,
                                  std::shared_ptr<page_number::Settings> pageNumberSettings,

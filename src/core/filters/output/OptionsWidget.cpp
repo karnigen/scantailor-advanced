@@ -27,6 +27,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
       m_lastTab(TAB_OUTPUT),
       m_connectionManager(std::bind(&OptionsWidget::setupUiConnections, this)) {
   setupUi(this);
+  dewarpingPanel->hide();
 
   m_delayedReloadRequest.setSingleShot(true);
 

@@ -52,5 +52,6 @@ class TestMainWindowAsync : public QObject {
   void saveRegionSignalDoesNotDuplicateAfterOptionsWidgetReinstall();
   void pageNumberOcrIndicatorIgnoresPageProcessing();
   void pageNumberStatisticsNavigateMainWindow();
+  void dewarpPersistsAndInvalidatesOutput();
   void stageSwitchBenchmark();
 };

@@ -22,6 +22,8 @@ Page Number Check can use Tesseract or Ollama to recognize page labels; it does 
 
 Settings → Document OCR stores a local-model preference for a future document OCR feature. Document OCR is not implemented, so this setting does not currently filter or check models and does not affect Page Number Check.
 
+Use **Dewarp** (`Ctrl+7`) before **Output** (`Ctrl+8`) to straighten lines bent near a book spine. It is off by default. Choose **Auto** to estimate curvature from text lines, or **Manual** and drag the upper and lower guides over representative lines in **Before / guides**. Editing the automatic guides switches the page to Manual. Compare the result in **After** and adjust **Depth** if the horizontal stretch needs correction. If Auto cannot find reliable lines, the stage reports that and leaves the page unchanged. Dewarp settings are saved per page; legacy Output dewarp settings are not carried over. The corrected image is generated independently of Output DPI.
+
 ## Building
 
 For build requirements, package workflows, and local instructions, see [Building and packaging](docs/building.md). For test instructions, see [TESTING.md](TESTING.md).

@@ -18,7 +18,7 @@
 #include "ProjectWriter.h"
 #include "Settings.h"
 #include "Task.h"
-#include "filters/output/Task.h"
+#include "filters/dewarp/Filter.h"
 
 namespace page_number {
 namespace {
@@ -341,7 +341,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
 void Filter::loadDefaultSettings(const PageInfo&) {}
 
 std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
-                                         std::shared_ptr<output::Task> nextTask,
+                                         std::shared_ptr<dewarp::Task> nextTask,
                                          const bool batch,
                                          QString regionImageOutputPath,
                                          const bool forceRecognition) {

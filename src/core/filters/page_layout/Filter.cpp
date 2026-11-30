@@ -5,8 +5,7 @@
 #include "Filter.h"
 
 #include <OrderByDeviationProvider.h>
-#include <filters/output/CacheDrivenTask.h>
-#include <filters/output/Task.h>
+#include <filters/dewarp/Filter.h>
 
 #include <utility>
 
@@ -189,7 +188,7 @@ std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
 }
 
 std::shared_ptr<CacheDrivenTask> Filter::createCacheDrivenTask(
-    std::shared_ptr<output::CacheDrivenTask> nextTask,
+    std::shared_ptr<dewarp::CacheDrivenTask> nextTask,
     const bool highlightMarginDeviation,
     std::shared_ptr<page_number::Settings> pageNumberSettings,
     std::vector<PageId> orderedPageIds) {

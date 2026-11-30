@@ -62,7 +62,7 @@ Params Utils::buildDefaultParams() {
   const DefaultParams::OutputParams& outputParams = defaultParams.getOutputParams();
 
   return Params(outputParams.getDpi(), outputParams.getColorParams(), outputParams.getSplittingOptions(),
-                outputParams.getPictureShapeOptions(), dewarping::DistortionModel(), outputParams.getDepthPerception(),
-                outputParams.getDewarpingOptions(), outputParams.getDespeckleLevel());
+                outputParams.getPictureShapeOptions(), dewarping::DistortionModel(), DepthPerception(),
+                DewarpingOptions(), outputParams.getDespeckleLevel());
 }
 }  // namespace output
