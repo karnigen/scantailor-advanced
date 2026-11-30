@@ -5,6 +5,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCursor>
 #include <QDoubleSpinBox>
 #include <QFileInfo>
 #include <QFont>
@@ -736,7 +737,7 @@ void OptionsWidget::showStatisticsPages(const QString& category) {
       emit goToPage(page.id);
     });
   }
-  menu->popup(m_statisticsMessage->mapToGlobal(QPoint(0, m_statisticsMessage->height())));
+  menu->popup(QCursor::pos());
 }
 
 void OptionsWidget::recognizeCurrentPage() {
