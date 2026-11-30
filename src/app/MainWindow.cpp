@@ -384,6 +384,7 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
   addAction(actionSwitchFilter6);
   addAction(actionSwitchFilter7);
   addAction(actionSwitchFilter8);
+  addAction(actionSwitchFilter9);
   // Should be enough to save a project.
   OutOfMemoryHandler::instance().allocateEmergencyMemory(3 * 1024 * 1024);
 
@@ -442,6 +443,7 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
   connect(actionSwitchFilter6, SIGNAL(triggered(bool)), SLOT(switchFilter6()));
   connect(actionSwitchFilter7, SIGNAL(triggered(bool)), SLOT(switchFilter7()));
   connect(actionSwitchFilter8, &QAction::triggered, this, [this] { filterList->selectRow(7); });
+  connect(actionSwitchFilter9, &QAction::triggered, this, [this] { filterList->selectRow(8); });
 
   connect(filterList->selectionModel(), SIGNAL(selectionChanged(const QItemSelection&, const QItemSelection&)), this,
           SLOT(filterSelectionChanged(const QItemSelection&)));
@@ -1810,7 +1812,8 @@ void MainWindow::cancelPageNumberRecognitionQueue() {
 }
 
 void MainWindow::startBatchProcessing() {
-  if (m_waitingForCancelledTasks || isBatchProcessingInProgress() || !isProjectLoaded()) {
+  if (m_waitingForCancelledTasks || isBatchProcessingInProgress() || !isProjectLoaded()
+      || m_curFilter == m_stages->documentOcrFilterIdx()) {
     return;
   }
 
@@ -2467,6 +2470,7 @@ void MainWindow::showKeyboardShortcuts() {
       QCoreApplication::translate("page_layout::Filter", "Margins"),
       QCoreApplication::translate("dewarp::Filter", "Dewarp"),
       QCoreApplication::translate("page_number::Filter", "Page Number Check"),
+      QCoreApplication::translate("document_ocr::Filter", "Document OCR"),
       QCoreApplication::translate("output::Filter", "Output"),
   };
 
@@ -3604,7 +3608,7 @@ void MainWindow::updateMainArea() {
       removeFilterOptionsWidget();
     } else {
       // Note that loadPageInteractive may reset it to false.
-      filterList->setBatchProcessingPossible(true);
+      filterList->setBatchProcessingPossible(m_curFilter != m_stages->documentOcrFilterIdx());
       PageSequence pageSequence = m_thumbSequence->toPageSequence();
       if (pageSequence.numPages() > 0) {
         m_statusBarPanel->updatePage(pageSequence.pageNo(page.id()) + 1, pageSequence.numPages(), page.id());
@@ -4102,6 +4106,7 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
   std::shared_ptr<select_content::Task> selectContentTask;
   std::shared_ptr<page_layout::Task> pageLayoutTask;
   std::shared_ptr<page_number::Task> pageNumberTask;
+  std::shared_ptr<document_ocr::Task> documentOcrTask;
   std::shared_ptr<dewarp::Task> dewarpTask;
   std::shared_ptr<output::Task> outputTask;
 
@@ -4113,9 +4118,13 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     outputTask = m_stages->outputFilter()->createTask(page.id(), m_thumbnailCache, m_outFileNameGen, batch, debug);
     debug = false;
   }
+  if (lastFilterIdx >= m_stages->documentOcrFilterIdx()) {
+    documentOcrTask = m_stages->documentOcrFilter()->createTask(page.id(), outputTask, batch);
+    debug = false;
+  }
   if (lastFilterIdx >= m_stages->pageNumberFilterIdx()) {
     pageNumberTask = m_stages->pageNumberFilter()->createTask(
-        page.id(), outputTask, batch, std::move(pageNumberRegionOutputPath), forcePageNumberRecognition);
+        page.id(), documentOcrTask, batch, std::move(pageNumberRegionOutputPath), forcePageNumberRecognition);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->dewarpFilterIdx()) {

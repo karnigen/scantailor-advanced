@@ -16,7 +16,7 @@
 class ProjectPages;
 class PageSelectionAccessor;
 
-namespace output {
+namespace document_ocr {
 class Task;
 }
 
@@ -44,7 +44,7 @@ class Filter : public AbstractFilter {
   void loadDefaultSettings(const PageInfo& pageInfo) override;
 
   std::shared_ptr<Task> createTask(const PageId& pageId,
-                                   std::shared_ptr<output::Task> nextTask,
+                                   std::shared_ptr<document_ocr::Task> nextTask,
                                    bool batch,
                                    QString regionImageOutputPath = {},
                                    bool forceRecognition = false);

@@ -869,7 +869,7 @@ Higher limits can exhaust memory.</string>
        <item>
         <widget class="QLabel" name="documentOcrPlannedLabel">
          <property name="text">
-          <string>Document OCR is not yet available. This preference is reserved for a future implementation and does not affect Page Number Check.</string>
+          <string>Document OCR uses local Tesseract. Choose the project and paragraph languages in the Document OCR stage. Page Number Check has separate settings.</string>
          </property>
          <property name="wordWrap">
           <bool>true</bool>
@@ -882,7 +882,7 @@ Higher limits can exhaust memory.</string>
           <string>Use only local models</string>
          </property>
          <property name="toolTip">
-          <string>Saved for future document OCR. It does not currently filter or check any models.</string>
+          <string>Reserved for additional OCR providers. Tesseract always runs locally.</string>
          </property>
         </widget>
        </item>

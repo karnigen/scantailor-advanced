@@ -346,7 +346,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
 void Filter::loadDefaultSettings(const PageInfo&) {}
 
 std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
-                                         std::shared_ptr<output::Task> nextTask,
+                                         std::shared_ptr<document_ocr::Task> nextTask,
                                          const bool batch,
                                          QString regionImageOutputPath,
                                          const bool forceRecognition) {

@@ -15,6 +15,7 @@ StageSequence::StageSequence(const std::shared_ptr<ProjectPages>& pages,
       m_pageLayoutFilter(std::make_shared<page_layout::Filter>(pages, pageSelectionAccessor)),
       m_pageNumberFilter(std::make_shared<page_number::Filter>(pages, pageSelectionAccessor)),
       m_dewarpFilter(std::make_shared<dewarp::Filter>(pageSelectionAccessor, m_pageNumberFilter->settings())),
+      m_documentOcrFilter(std::make_shared<document_ocr::Filter>()),
       m_outputFilter(std::make_shared<output::Filter>(pageSelectionAccessor)) {
   m_fixOrientationFilterIdx = static_cast<int>(m_filters.size());
   m_filters.emplace_back(m_fixOrientationFilter);
@@ -36,6 +37,9 @@ StageSequence::StageSequence(const std::shared_ptr<ProjectPages>& pages,
 
   m_pageNumberFilterIdx = static_cast<int>(m_filters.size());
   m_filters.emplace_back(m_pageNumberFilter);
+
+  m_documentOcrFilterIdx = static_cast<int>(m_filters.size());
+  m_filters.emplace_back(m_documentOcrFilter);
 
   m_outputFilterIdx = static_cast<int>(m_filters.size());
   m_filters.emplace_back(m_outputFilter);

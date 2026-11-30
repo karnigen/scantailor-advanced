@@ -2,6 +2,9 @@ set(sources
     TestContentSpanFinder.cpp
     TestDefaultParamsProfileManager.cpp
     TestDeskewParams.cpp
+    TestDocumentOcrEngine.cpp
+    TestDocumentOcrModel.cpp
+    TestDocumentOcrPdf.cpp
     TestDeviationProvider.cpp
     TestEditableZoneSet.cpp
     TestFileNameDisambiguator.cpp

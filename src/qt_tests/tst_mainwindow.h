@@ -53,5 +53,6 @@ class TestMainWindowAsync : public QObject {
   void pageNumberOcrIndicatorIgnoresPageProcessing();
   void pageNumberStatisticsNavigateMainWindow();
   void dewarpPersistsAndInvalidatesOutput();
+  void documentOcrRetainsOtherParagraphs();
   void stageSwitchBenchmark();
 };

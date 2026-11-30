@@ -23,6 +23,8 @@
 #include <UnitsProvider.h>
 #include <WorkerThreadPool.h>
 #include <core/SettingsStore.h>
+#include <filters/document_ocr/Editor.h>
+#include <filters/document_ocr/Engine.h>
 #include <filters/output/DewarpingView.h>
 #include <filters/page_layout/Alignment.h>
 #include <filters/page_layout/ImageView.h>
@@ -1085,7 +1087,7 @@ void TestMainWindowAsync::keyboardShortcutsShowConciseStageNames() {
 
 void TestMainWindowAsync::filterShortcutsUseCtrlNumberRow() {
   MainWindow window;
-  for (int i = 1; i <= 8; ++i) {
+  for (int i = 1; i <= 9; ++i) {
     const QString actionName = QStringLiteral("actionSwitchFilter%1").arg(i);
     QAction* action = window.findChild<QAction*>(actionName);
     QVERIFY(action);
@@ -1093,7 +1095,8 @@ void TestMainWindowAsync::filterShortcutsUseCtrlNumberRow() {
   }
   QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter6"))->toolTip().contains("dewarp"));
   QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter7"))->toolTip().contains("page number"));
-  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter8"))->toolTip().contains("output"));
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter8"))->toolTip().contains("document OCR"));
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter9"))->toolTip().contains("output"));
 }
 
 void TestMainWindowAsync::dewarpPersistsAndInvalidatesOutput() {
@@ -1265,6 +1268,108 @@ void TestMainWindowAsync::dewarpPersistsAndInvalidatesOutput() {
   QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
   QVERIFY(!readProject().elementsByTagName("output-params").isEmpty());
   QVERIFY(warpKey().isEmpty());
+}
+
+void TestMainWindowAsync::documentOcrRetainsOtherParagraphs() {
+  using document_ocr::Editor;
+  QString error;
+  const QStringList languages = document_ocr::installedLanguages(error);
+  if (!languages.contains("ces") || !languages.contains("deu")) {
+    QSKIP("Local ces and deu Tesseract models are needed for this integration test.");
+  }
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage scan(1400, 1000, QImage::Format_RGB32);
+  scan.fill(Qt::white);
+  QPainter painter(&scan);
+  QFont font("DejaVu Sans");
+  font.setPixelSize(40);
+  painter.setFont(font);
+  const QString czech = QStringLiteral("Česká kniha má několik stran.");
+  const QString german = QStringLiteral("Die Bücher stehen im Regal.");
+  painter.drawText(100, 150, czech);
+  painter.drawText(100, 215, czech);
+  painter.drawText(100, 650, german);
+  painter.drawText(100, 715, german);
+  painter.end();
+  const auto imagePath = core::toFileSystemPath(directory.filePath("book.png"));
+  QVERIFY(scan.save(core::toQString(imagePath)));
+  const QString projectPath = directory.filePath("book.ScanTailor");
+  const std::vector<ImageInfo> images{
+      ImageInfo(ImageId(imagePath), ImageMetadata(scan.size(), Dpi(300, 300)), 1, false, false)};
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  const auto editor = [&] { return window.findChild<Editor*>(); };
+  QTRY_VERIFY_WITH_TIMEOUT(editor(), 15000);
+  const auto stored = [&] {
+    QDomDocument doc;
+    if (window.saveProjectWithFeedback(core::toFileSystemPath(projectPath))) {
+      QFile file(projectPath);
+      if (file.open(QIODevice::ReadOnly)) {
+        const auto parsed = doc.setContent(&file);
+        if (!parsed) {
+          qWarning() << parsed.errorMessage;
+        }
+      }
+    }
+    return doc.elementsByTagName("document-ocr").at(0).toElement();
+  };
+  const auto initial = stored();
+  QVERIFY(!initial.isNull());
+  QVERIFY(initial.firstChildElement("page").isNull());
+  editor()->projectLanguagesChanged("ces+deu");
+  QPointer<Editor> old(editor());
+  editor()->recognizePage("ces+deu");
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  auto page = document_ocr::fromXml(stored().firstChildElement("page"));
+  QVERIFY(page);
+  QVERIFY(!page->paragraphs.isEmpty());
+  // Some Tesseract versions put both text groups in one paragraph.
+  if (page->paragraphs.size() == 1) {
+    auto other = page->paragraphs.first();
+    const int split = other.lines.size() / 2;
+    QVERIFY(split > 0);
+    auto& first = page->paragraphs.first();
+    other.lines = other.lines.mid(split);
+    first.lines = first.lines.mid(0, split);
+    first.box = first.lines.first().box.united(first.lines.last().box);
+    other.box = other.lines.first().box.united(other.lines.last().box);
+    page->paragraphs.append(other);
+  }
+  auto& correction = page->paragraphs.first().lines.first().words.first().text;
+  correction = QStringLiteral("Opravené");
+  page->paragraphs.last().languageOverride = "deu";
+  page->paragraphs.last().textLanguage = "de";
+  editor()->edited(*page);
+  old = editor();
+  editor()->recognizeParagraph(page->paragraphs.size() - 1, "deu");
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  const auto result = stored();
+  QCOMPARE(result.attribute("languages"), QString("ces+deu"));
+  const auto after = document_ocr::fromXml(result.firstChildElement("page"));
+  QVERIFY(after);
+  QCOMPARE(after->geometryKey, page->geometryKey);
+  QCOMPARE(after->paragraphs.size(), page->paragraphs.size());
+  QCOMPARE(after->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(after->paragraphs.last().recognizedWith, QString("deu"));
+  QCOMPARE(after->paragraphs.last().textLanguage, QString("de"));
+  QCOMPARE(after->paragraphs.last().languageOverride, QString("deu"));
+
+  old = editor();
+  window.openProject(projectPath);
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && window.m_workerThreadPool->isIdle(), 10000);
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  QTRY_VERIFY_WITH_TIMEOUT(editor(), 10000);
+  const auto reopened = stored();
+  QCOMPARE(reopened.attribute("languages"), QString("ces+deu"));
+  const auto restored = document_ocr::fromXml(reopened.firstChildElement("page"));
+  QVERIFY(restored);
+  QCOMPARE(restored->geometryKey, after->geometryKey);
+  QCOMPARE(restored->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(restored->paragraphs.last().languageOverride, QString("deu"));
 }
 
 void TestMainWindowAsync::saveProjectPromptUsesActionButtons() {

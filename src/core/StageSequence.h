@@ -11,6 +11,7 @@
 #include "NonCopyable.h"
 #include "filters/deskew/Filter.h"
 #include "filters/dewarp/Filter.h"
+#include "filters/document_ocr/Filter.h"
 #include "filters/fix_orientation/Filter.h"
 #include "filters/output/Filter.h"
 #include "filters/page_layout/Filter.h"
@@ -56,6 +57,8 @@ class StageSequence {
   const std::shared_ptr<page_number::Filter>& pageNumberFilter() const { return m_pageNumberFilter; }
 
   const std::shared_ptr<dewarp::Filter>& dewarpFilter() const { return m_dewarpFilter; }
+  const std::shared_ptr<document_ocr::Filter>& documentOcrFilter() const { return m_documentOcrFilter; }
+  int documentOcrFilterIdx() const { return m_documentOcrFilterIdx; }
 
   const std::shared_ptr<output::Filter>& outputFilter() const { return m_outputFilter; }
 
@@ -83,6 +86,7 @@ class StageSequence {
   std::shared_ptr<page_layout::Filter> m_pageLayoutFilter;
   std::shared_ptr<page_number::Filter> m_pageNumberFilter;
   std::shared_ptr<dewarp::Filter> m_dewarpFilter;
+  std::shared_ptr<document_ocr::Filter> m_documentOcrFilter;
   std::shared_ptr<output::Filter> m_outputFilter;
   std::vector<FilterPtr> m_filters;
   int m_fixOrientationFilterIdx;
@@ -92,5 +96,6 @@ class StageSequence {
   int m_pageLayoutFilterIdx;
   int m_pageNumberFilterIdx;
   int m_dewarpFilterIdx;
+  int m_documentOcrFilterIdx;
   int m_outputFilterIdx;
 };

@@ -22,7 +22,7 @@
 #include "Settings.h"
 #include "TaskStatus.h"
 #include "filters/dewarp/PageWarp.h"
-#include "filters/output/Task.h"
+#include "filters/document_ocr/Filter.h"
 
 namespace page_number {
 namespace {
@@ -132,7 +132,7 @@ class Task::UiUpdater : public FilterResult {
 };
 
 Task::Task(std::shared_ptr<Filter> filter,
-           std::shared_ptr<output::Task> nextTask,
+           std::shared_ptr<document_ocr::Task> nextTask,
            std::shared_ptr<Settings> settings,
            const PageId& pageId,
            const bool batch,
