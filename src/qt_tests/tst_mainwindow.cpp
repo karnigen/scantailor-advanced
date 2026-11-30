@@ -7,6 +7,7 @@
 #include "core/PathUtils.h"
 
 #include <ApplicationSettings.h>
+#include <CollapsibleGroupBox.h>
 #include <FilterOptionsWidget.h>
 #include <ImageInfo.h>
 #include <ImageTransformation.h>
@@ -2216,6 +2217,53 @@ void TestMainWindowAsync::pageNumberOcrIndicatorIgnoresPageProcessing() {
   QTRY_VERIFY(window.m_workerThreadPool->isIdle());
   QVERIFY(inactiveWhileBusy);
   QVERIFY(inactiveAfterReinstall);
+}
+
+void TestMainWindowAsync::pageNumberStatisticsNavigateMainWindow() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage image(100, 120, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  std::vector<ImageInfo> images;
+  for (int index = 0; index < 2; ++index) {
+    const QString path = directory.filePath(QStringLiteral("page%1.png").arg(index));
+    QVERIFY(image.save(path));
+    images.emplace_back(ImageId(core::toFileSystemPath(path)), ImageMetadata(image.size(), Dpi(300, 300)), 1, false,
+                        false);
+  }
+  auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(pages, core::toFileSystemPath(directory.path()));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  const int filterIndex = window.m_stages->pageNumberFilterIdx();
+  window.filterList->selectRow(filterIndex);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, filterIndex, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  const PageSequence pageSequence = pages->toPageSequence(PAGE_VIEW);
+  const PageId target = pageSequence.pageAt(1).id();
+  QVERIFY(window.m_thumbSequence->selectionLeader().id() != target);
+
+  const auto& filter = window.m_stages->pageNumberFilter();
+  const auto settings = filter->settings();
+  settings->setOcrResult(target, QString(), -1.0, QRectF(), QStringLiteral("OCR failed"),
+                         settings->configurationRevision(), settings->regionRevision(target));
+  auto* options = filter->optionsWidget();
+  options->postUpdateUI();
+  auto* statisticsGroup = options->findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberStatisticsGroup"));
+  auto* statistics = options->findChild<QLabel*>(QStringLiteral("pageNumberStatistics"));
+  QVERIFY(statisticsGroup);
+  QVERIFY(statistics);
+  statisticsGroup->setCollapsed(false);
+  QMetaObject::invokeMethod(statistics, "linkActivated", Qt::DirectConnection,
+                            Q_ARG(QString, QStringLiteral("errors")));
+  auto* menu = options->findChild<QMenu*>(QStringLiteral("pageNumberStatisticsPages"));
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 1);
+  QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(menu->actions().front()).center());
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_thumbSequence->selectionLeader().id() == target, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
 }
 
 void TestMainWindowAsync::stageSwitchBenchmark() {

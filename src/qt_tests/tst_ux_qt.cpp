@@ -1334,8 +1334,12 @@ void TestUxQt::testPageNumberStatisticsSummarizeProjectResults() {
 
   auto settings = std::make_shared<page_number::Settings>();
   const std::uint64_t configurationRevision = settings->configurationRevision();
-  settings->setOcrResult(pageIds[0], QStringLiteral("1"), 90.0, QRectF(), QString(), configurationRevision);
-  settings->setOcrResult(pageIds[1], QStringLiteral("4"), 90.0, QRectF(), QString(), configurationRevision);
+  settings->setOcrResult(pageIds[0], QStringLiteral("1"), 90.0, QRectF(0.1, 0.1, 0.1, 0.1), QString(),
+                         configurationRevision);
+  settings->setOcrResult(pageIds[1], QStringLiteral("4"), 90.0, QRectF(0.1, 0.7, 0.1, 0.1), QString(),
+                         configurationRevision);
+  settings->setOcrResult(pageIds[2], QStringLiteral("5"), 90.0, QRectF(0.1, 0.1, 0.1, 0.1), QString(),
+                         configurationRevision);
   QVERIFY(settings->setManualNumber(pageIds[2], QStringLiteral("5")));
   settings->setOcrResult(pageIds[4], QString(), -1.0, QRectF(), QStringLiteral("OCR failed"), configurationRevision);
   settings->setConfirmedNoNumber(pageIds[5], true);
@@ -1356,4 +1360,108 @@ void TestUxQt::testPageNumberStatisticsSummarizeProjectResults() {
   QVERIFY(text.contains(QStringLiteral("Warnings: 3")));
   QVERIFY(text.contains(QStringLiteral("Missing: 2")));
   QVERIFY(statistics->toolTip().contains(QStringLiteral("OCR recognized: 2")));
+
+  std::vector<PageId> navigatedPages;
+  connect(&widget, &FilterOptionsWidget::goToPage, &widget,
+          [&navigatedPages](const PageId& page) { navigatedPages.push_back(page); });
+  const auto openCategory = [&](const char* category) {
+    QMetaObject::invokeMethod(statistics, "linkActivated", Qt::DirectConnection,
+                              Q_ARG(QString, QString::fromLatin1(category)));
+    return widget.findChild<QMenu*>(QStringLiteral("pageNumberStatisticsPages"));
+  };
+  widget.show();
+  statisticsGroup->setCollapsed(false);
+
+  QMenu* menu = openCategory("recognized");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 2);
+  QVERIFY(menu->actions().at(0)->text().contains(QStringLiteral("page-number-statistics-0.tif")));
+  QVERIFY(menu->actions().at(1)->text().contains(QStringLiteral("page-number-statistics-1.tif")));
+  delete menu;
+
+  menu = openCategory("manual");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 1);
+  QVERIFY(menu->actions().front()->text().contains(QStringLiteral("page-number-statistics-2.tif")));
+  delete menu;
+
+  menu = openCategory("errors");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 1);
+  QVERIFY(menu->actions().front()->text().contains(QStringLiteral("page-number-statistics-4.tif")));
+  menu->actions().front()->trigger();
+  QCOMPARE(navigatedPages.size(), std::size_t(1));
+  QVERIFY(navigatedPages.back() == pageIds[4]);
+  delete menu;
+
+  menu = openCategory("warnings");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 3);
+  QVERIFY(menu->actions().at(0)->text().contains(QStringLiteral("page-number-statistics-1.tif")));
+  QVERIFY(menu->actions().at(1)->text().contains(QStringLiteral("page-number-statistics-3.tif")));
+  QVERIFY(menu->actions().at(2)->text().contains(QStringLiteral("page-number-statistics-4.tif")));
+  delete menu;
+
+  widget.preUpdateUI(pageIds[1]);
+  auto* warningMessage = widget.findChild<QLabel*>(QStringLiteral("pageNumberWarningMessage"));
+  QVERIFY(warningMessage);
+  QVERIFY(warningMessage->text().contains(QStringLiteral("Sequence gap")));
+  QVERIFY(warningMessage->text().contains(QStringLiteral("Baseline differs")));
+
+  menu = openCategory("missing");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 1);
+  QVERIFY(menu->actions().front()->text().contains(QStringLiteral("page-number-statistics-1.tif")));
+  QVERIFY(menu->actions().front()->text().contains(QStringLiteral("2 missing before")));
+  menu->actions().front()->trigger();
+  QCOMPARE(navigatedPages.size(), std::size_t(2));
+  QVERIFY(navigatedPages.back() == pageIds[1]);
+  delete menu;
+
+  QVERIFY(settings->setRegionForPage(pageIds[4], QRectF(0.1, 0.1, 0.5, 0.5)));
+  widget.postUpdateUI();
+  QVERIFY(statistics->text().contains(QStringLiteral("Errors: 0")));
+  QVERIFY(!statistics->text().contains(QStringLiteral("href=\"errors\"")));
+  QVERIFY(statistics->text().contains(QStringLiteral("Unknown: 2")));
+  menu = openCategory("unknown");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 2);
+  QVERIFY(menu->actions().at(1)->text().contains(QStringLiteral("page-number-statistics-4.tif")));
+  delete menu;
+}
+
+void TestUxQt::testPageNumberStatisticsDistinguishPages() {
+  const ImageMetadata metadata(QSize(100, 100), Dpi(300, 300));
+  const std::vector<ImageInfo> images{
+      ImageInfo(ImageId(std::filesystem::path("first/shared.tif"), 2), metadata, 2, false, false),
+      ImageInfo(ImageId(std::filesystem::path("second/shared.tif")), metadata, 1, false, false)};
+  auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  const PageSequence pageSequence = pages->toPageSequence(PAGE_VIEW);
+  QCOMPARE(pageSequence.numPages(), std::size_t(3));
+  auto settings = std::make_shared<page_number::Settings>();
+  const auto revision = settings->configurationRevision();
+  for (const PageInfo& page : pageSequence) {
+    settings->setOcrResult(page.id(), QString(), -1.0, QRectF(), QStringLiteral("OCR failed"), revision);
+  }
+
+  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
+  widget.preUpdateUI(pageSequence.pageAt(0).id());
+  auto* statistics = widget.findChild<QLabel*>(QStringLiteral("pageNumberStatistics"));
+  QVERIFY(statistics);
+  PageId navigatedPage;
+  connect(&widget, &FilterOptionsWidget::goToPage, &widget,
+          [&navigatedPage](const PageId& page) { navigatedPage = page; });
+  QMetaObject::invokeMethod(statistics, "linkActivated", Qt::DirectConnection,
+                            Q_ARG(QString, QStringLiteral("errors")));
+  auto* menu = widget.findChild<QMenu*>(QStringLiteral("pageNumberStatisticsPages"));
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 3);
+  QVERIFY(menu->actions().at(0)->text().contains(QStringLiteral("1. shared.tif (page 2) [left]")));
+  QVERIFY(menu->actions().at(1)->text().contains(QStringLiteral("2. shared.tif (page 2) [right]")));
+  QVERIFY(menu->actions().at(2)->text().contains(QStringLiteral("3. shared.tif")));
+  QVERIFY(menu->actions().at(0)->toolTip().contains(QStringLiteral("first/shared.tif")));
+  QVERIFY(menu->actions().at(2)->toolTip().contains(QStringLiteral("second/shared.tif")));
+  menu->actions().at(1)->trigger();
+  QVERIFY(navigatedPage == pageSequence.pageAt(1).id());
 }

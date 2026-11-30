@@ -6,12 +6,14 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFileInfo>
 #include <QFont>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -28,6 +30,7 @@
 #include "CollapsibleGroupBox.h"
 #include "OcrEngine.h"
 #include "PageSequence.h"
+#include "PathUtils.h"
 #include "ProjectPages.h"
 #include "RegionCoordinates.h"
 #include "SaveDialog.h"
@@ -221,12 +224,15 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   statisticsGroup->setToolTip(tr("Page-number recognition and verification statistics."));
   auto* statisticsLayout = new QVBoxLayout(statisticsGroup);
   m_statisticsMessage->setObjectName(QStringLiteral("pageNumberStatistics"));
+  m_statisticsMessage->setTextFormat(Qt::RichText);
+  m_statisticsMessage->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
   m_statisticsMessage->setWordWrap(true);
   statisticsLayout->addWidget(m_statisticsMessage);
   layout->addWidget(statisticsGroup);
 
   layout->addStretch(1);
 
+  connect(m_statisticsMessage, &QLabel::linkActivated, this, &OptionsWidget::showStatisticsPages);
   connect(m_languageCombo, &QComboBox::activated, this, [this](const int index) {
     const QString language = m_languageCombo->itemText(index);
     if (m_settings->setLanguage(language)) {
@@ -544,6 +550,7 @@ void OptionsWidget::updateSummary() {
   int undeterminedCount = 0;
   int errorCount = 0;
   bool currentPageHasOcrError = false;
+  std::array<std::vector<StatisticsPage>, StatisticsCategoryCount> statisticsPages;
   observations.reserve(static_cast<std::size_t>(std::distance(pageSequence.begin(), pageSequence.end())));
   for (const PageInfo& page : pageSequence) {
     if (page.id() == m_pageId) {
@@ -557,14 +564,19 @@ void OptionsWidget::updateSummary() {
       currentPageHasOcrError = currentResult && !result.errorMessage.isEmpty();
     }
     if (!result.confirmedNoNumber) {
+      const StatisticsPage statisticsPage{page.id(), observations.size() + 1};
       if (!result.manualNumber.isEmpty()) {
         ++manualCount;
+        statisticsPages[Manual].push_back(statisticsPage);
       } else if (currentResult && !result.errorMessage.isEmpty()) {
         ++errorCount;
+        statisticsPages[Errors].push_back(statisticsPage);
       } else if ((currentResult || result.confirmedNumber) && !result.recognizedNumber.isEmpty()) {
         ++recognizedCount;
+        statisticsPages[Recognized].push_back(statisticsPage);
       } else {
         ++undeterminedCount;
+        statisticsPages[Unknown].push_back(statisticsPage);
       }
     }
     observations.push_back({currentResult || result.confirmedNumber ? result.recognizedNumber : QString(),
@@ -581,6 +593,10 @@ void OptionsWidget::updateSummary() {
   for (const PageWarning& warning : warnings) {
     if (warning.pageIndex < warningPages.size()) {
       warningPages[warning.pageIndex] = true;
+      if (warning.kind == WarningKind::Gap && warning.missingNumberCount > 0) {
+        statisticsPages[Missing].push_back(
+            {pageSequence.pageAt(warning.pageIndex).id(), warning.pageIndex + 1, warning.missingNumberCount});
+      }
     }
     missingNumberCount += warning.missingNumberCount;
     if (!currentPageFound || warning.pageIndex != currentPageIndex) {
@@ -624,23 +640,81 @@ void OptionsWidget::updateSummary() {
   }
   m_warningMessage->setText(messages.join(QLatin1Char('\n')));
   m_warningMessage->setToolTip(warningDetails.join(QLatin1Char('\n')));
+  for (std::size_t index = 0; index < warningPages.size(); ++index) {
+    if (warningPages[index]) {
+      statisticsPages[Warnings].push_back({pageSequence.pageAt(index).id(), index + 1});
+    }
+  }
+  m_statisticsPages = std::move(statisticsPages);
   const int warningPageCount = static_cast<int>(std::count(warningPages.begin(), warningPages.end(), true));
-  m_statisticsMessage->setText(tr("Recognized: %1\nManual: %2\nUnknown: %3\nErrors: %4\nWarnings: %5\nMissing: %6")
-                                   .arg(recognizedCount)
-                                   .arg(manualCount)
-                                   .arg(undeterminedCount)
-                                   .arg(errorCount)
-                                   .arg(warningPageCount)
-                                   .arg(static_cast<qulonglong>(missingNumberCount)));
+  const auto statisticsLine = [](const QString& text, const QString& category, bool hasPages) {
+    const QString escaped = text.toHtmlEscaped();
+    return hasPages ? QStringLiteral("<a href=\"%1\">%2</a>").arg(category, escaped) : escaped;
+  };
+  const QStringList lines{
+      statisticsLine(tr("Recognized: %1").arg(recognizedCount), QStringLiteral("recognized"), recognizedCount > 0),
+      statisticsLine(tr("Manual: %1").arg(manualCount), QStringLiteral("manual"), manualCount > 0),
+      statisticsLine(tr("Unknown: %1").arg(undeterminedCount), QStringLiteral("unknown"), undeterminedCount > 0),
+      statisticsLine(tr("Errors: %1").arg(errorCount), QStringLiteral("errors"), errorCount > 0),
+      statisticsLine(tr("Warnings: %1").arg(warningPageCount), QStringLiteral("warnings"), warningPageCount > 0),
+      statisticsLine(tr("Missing: %1").arg(static_cast<qulonglong>(missingNumberCount)), QStringLiteral("missing"),
+                     !m_statisticsPages[Missing].empty())};
+  m_statisticsMessage->setText(lines.join(QStringLiteral("<br>")));
   m_statisticsMessage->setToolTip(
       tr("OCR recognized: %1\nManually set: %2\nUndetermined: %3\nOCR errors: %4\nPages with warnings: %5\n"
-         "Missing page numbers: %6")
+         "Missing page numbers: %6\nClick a category to choose a page.")
           .arg(recognizedCount)
           .arg(manualCount)
           .arg(undeterminedCount)
           .arg(errorCount)
           .arg(warningPageCount)
           .arg(static_cast<qulonglong>(missingNumberCount)));
+}
+
+void OptionsWidget::showStatisticsPages(const QString& category) {
+  const std::array<QString, StatisticsCategoryCount> categoryNames{
+      QStringLiteral("recognized"), QStringLiteral("manual"),   QStringLiteral("unknown"),
+      QStringLiteral("errors"),     QStringLiteral("warnings"), QStringLiteral("missing")};
+  const auto it = std::find(categoryNames.begin(), categoryNames.end(), category);
+  if (it == categoryNames.end()) {
+    qWarning("Unknown page-number statistics category");
+    return;
+  }
+  const auto index = static_cast<std::size_t>(std::distance(categoryNames.begin(), it));
+  if (m_statisticsPages[index].empty()) {
+    return;
+  }
+
+  auto* menu = new QMenu(this);
+  menu->setObjectName(QStringLiteral("pageNumberStatisticsPages"));
+  menu->setToolTipsVisible(true);
+  connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+  for (const StatisticsPage& page : m_statisticsPages[index]) {
+    const QString path = core::toQString(page.id.imageId().filePath());
+    QString name = QFileInfo(path).fileName().replace(QLatin1Char('&'), QStringLiteral("&&"));
+    if (page.id.imageId().isMultiPageFile()) {
+      name += tr(" (page %1)").arg(page.id.imageId().page());
+    }
+    if (page.id.subPage() == PageId::LEFT_PAGE) {
+      name += tr(" [left]");
+    } else if (page.id.subPage() == PageId::RIGHT_PAGE) {
+      name += tr(" [right]");
+    }
+    QString label = tr("%1. %2").arg(static_cast<qulonglong>(page.pageNumber)).arg(name);
+    if (page.missingNumberCount > 0) {
+      label += tr(" (%1 missing before)").arg(static_cast<qulonglong>(page.missingNumberCount));
+    }
+    QAction* action = menu->addAction(label);
+    action->setToolTip(path);
+    connect(action, &QAction::triggered, this, [this, page] {
+      if (m_pages->toPageSequence(PAGE_VIEW).pageNo(page.id) < 0) {
+        QMessageBox::warning(this, tr("Page number statistics"), tr("This page is no longer in the project."));
+        return;
+      }
+      emit goToPage(page.id);
+    });
+  }
+  menu->popup(m_statisticsMessage->mapToGlobal(QPoint(0, m_statisticsMessage->height())));
 }
 
 void OptionsWidget::recognizeCurrentPage() {

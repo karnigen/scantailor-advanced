@@ -9,8 +9,10 @@
 #include <QTransform>
 #include <QWidget>
 
+#include <array>
 #include <memory>
 #include <set>
+#include <vector>
 
 #include "FilterOptionsWidget.h"
 #include "PageId.h"
@@ -57,6 +59,14 @@ class OptionsWidget : public FilterOptionsWidget {
   void pageNumberRecognitionCanceled();
 
  private:
+  enum StatisticsCategory { Recognized, Manual, Unknown, Errors, Warnings, Missing, StatisticsCategoryCount };
+
+  struct StatisticsPage {
+    PageId id;
+    std::size_t pageNumber;
+    std::size_t missingNumberCount = 0;
+  };
+
   void updateOcrIndicator();
   void updateRegionControls();
   void updateOcrControls();
@@ -65,6 +75,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void updateResultMessage();
   void showTemporaryResultMessage(const QString& message, const QString& toolTip);
   void updateSummary();
+  void showStatisticsPages(const QString& category);
   void showRecognitionFeedback();
   void showApplyToDialog();
   void showRecognitionDialog();
@@ -98,6 +109,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QTimer* m_resultMessageTimer;
   QLabel* m_warningMessage;
   QLabel* m_statisticsMessage;
+  std::array<std::vector<StatisticsPage>, StatisticsCategoryCount> m_statisticsPages;
   QLineEdit* m_manualNumber;
   QCheckBox* m_validNumber;
   QCheckBox* m_sectionStart;
