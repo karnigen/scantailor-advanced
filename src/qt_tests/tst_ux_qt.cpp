@@ -1678,12 +1678,13 @@ void TestUxQt::testPageNumberStatisticsSummarizeProjectResults() {
   QVERIFY(statisticsGroup);
   QVERIFY(statistics);
   const QString text = statistics->text();
+  QVERIFY(text.startsWith(QStringLiteral("<a href=\"missing\"><b><big>Missing pages: 2</big></b></a><br>")));
   QVERIFY(text.contains(QStringLiteral("Recognized: 2")));
   QVERIFY(text.contains(QStringLiteral("Manual: 1")));
   QVERIFY(text.contains(QStringLiteral("Unknown: 1")));
   QVERIFY(text.contains(QStringLiteral("Errors: 1")));
   QVERIFY(text.contains(QStringLiteral("Warnings: 3")));
-  QVERIFY(text.contains(QStringLiteral("Missing: 2")));
+  QVERIFY(statistics->toolTip().contains(QStringLiteral("Missing pages (estimated from numbering gaps): 2")));
   QVERIFY(statistics->toolTip().contains(QStringLiteral("OCR recognized: 2")));
 
   std::vector<PageId> navigatedPages;

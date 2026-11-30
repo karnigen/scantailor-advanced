@@ -667,22 +667,24 @@ void OptionsWidget::updateSummary() {
   }
   m_statisticsPages = std::move(statisticsPages);
   const int warningPageCount = static_cast<int>(std::count(warningPages.begin(), warningPages.end(), true));
-  const auto statisticsLine = [](const QString& text, const QString& category, bool hasPages) {
+  const auto statisticsLine = [](const QString& text, const QString& category, bool hasPages, bool prominent = false) {
     const QString escaped = text.toHtmlEscaped();
-    return hasPages ? QStringLiteral("<a href=\"%1\">%2</a>").arg(category, escaped) : escaped;
+    const QString formatted = prominent ? QStringLiteral("<b><big>%1</big></b>").arg(escaped) : escaped;
+    return hasPages ? QStringLiteral("<a href=\"%1\">%2</a>").arg(category, formatted) : formatted;
   };
   const QStringList lines{
+      statisticsLine(tr("Missing pages: %1").arg(static_cast<qulonglong>(missingNumberCount)),
+                     QStringLiteral("missing"), !m_statisticsPages[Missing].empty(), true),
       statisticsLine(tr("Recognized: %1").arg(recognizedCount), QStringLiteral("recognized"), recognizedCount > 0),
       statisticsLine(tr("Manual: %1").arg(manualCount), QStringLiteral("manual"), manualCount > 0),
       statisticsLine(tr("Unknown: %1").arg(undeterminedCount), QStringLiteral("unknown"), undeterminedCount > 0),
       statisticsLine(tr("Errors: %1").arg(errorCount), QStringLiteral("errors"), errorCount > 0),
-      statisticsLine(tr("Warnings: %1").arg(warningPageCount), QStringLiteral("warnings"), warningPageCount > 0),
-      statisticsLine(tr("Missing: %1").arg(static_cast<qulonglong>(missingNumberCount)), QStringLiteral("missing"),
-                     !m_statisticsPages[Missing].empty())};
+      statisticsLine(tr("Warnings: %1").arg(warningPageCount), QStringLiteral("warnings"), warningPageCount > 0)};
   m_statisticsMessage->setText(lines.join(QStringLiteral("<br>")));
   m_statisticsMessage->setToolTip(
       tr("OCR recognized: %1\nManually set: %2\nUndetermined: %3\nOCR errors: %4\nPages with warnings: %5\n"
-         "Missing page numbers: %6\nClick a category to choose a page.")
+         "Missing pages (estimated from numbering gaps): %6\n"
+         "Click a category to choose a page. Missing-pages entries open the first page after each gap.")
           .arg(recognizedCount)
           .arg(manualCount)
           .arg(undeterminedCount)
