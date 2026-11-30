@@ -37,6 +37,7 @@
 #include <QCoreApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDomDocument>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
@@ -48,12 +49,14 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
+#include <QPalette>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QStandardPaths>
 #include <QTabWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -408,6 +411,199 @@ void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
   QCOMPARE(modelBox->findData(QStringLiteral("qwen3-vl:8b")) >= 0, true);
   QCOMPARE(settings.getOllamaModels(), QStringList{QStringLiteral("qwen3-vl:8b")});
   settings.setOllamaModels(originalModels);
+}
+
+void TestUxQt::testExternalToolSettingsAndChecks() {
+#if defined(Q_OS_WIN)
+  QSKIP("The fixture uses POSIX executable scripts.");
+#else
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString dataPath = directory.filePath(QStringLiteral("language data"));
+  QVERIFY(QDir().mkpath(dataPath));
+  QFile marker(QDir(dataPath).filePath(QStringLiteral("marker")));
+  QVERIFY(marker.open(QIODevice::WriteOnly));
+  marker.close();
+
+  const auto writeExecutable = [](const QString& path, const QByteArray& content) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size()) {
+      return false;
+    }
+    file.close();
+    return file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+  };
+  const QString tesseract = directory.filePath(QStringLiteral("fake tesseract"));
+  const QByteArray tesseractScript
+      = "#!/bin/sh\n"
+        "if [ ! -f \"$TESSDATA_PREFIX/marker\" ]; then echo 'wrong data directory' >&2; exit 1; fi\n"
+        "case \"$1\" in\n"
+        "  --version) echo 'tesseract 5.0';;\n"
+        "  --list-langs) printf 'List of available languages (1):\\nces\\n';;\n"
+        "  stdin) cat >/dev/null; printf "
+        "'level\\tpage_num\\tblock_num\\tpar_num\\tline_num\\tword_"
+        "num\\tleft\\ttop\\twidth\\theight\\tconf\\ttext\\n5\\t1\\t1\\t1\\t1\\t1\\t1\\t1\\t5\\t5\\t99\\t42\\n';;\n"
+        "  *) printf "
+        "'level\\tpage_num\\tblock_num\\tpar_num\\tline_num\\tword_num\\tleft\\ttop\\twidth\\theight\\tconf\\ttext\\n';"
+        ";\n"
+        "esac\n";
+  QVERIFY(writeExecutable(tesseract, tesseractScript));
+  const QString pdfImages = directory.filePath(QStringLiteral("fake pdfimages"));
+  QVERIFY(writeExecutable(pdfImages,
+                          "#!/bin/sh\nif [ \"$1\" = '-v' ]; then echo 'pdfimages 1'; exit 0; fi\n"
+                          "echo 'cannot extract' >&2; exit 7\n"));
+
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const ExternalToolSettings original = settings.getExternalToolSettings();
+  struct RestoreTools {
+    ApplicationSettings& settings;
+    ExternalToolSettings original;
+    ~RestoreTools() { settings.setExternalToolSettings(original); }
+  } restore{settings, original};
+
+  SettingsDialog dialog;
+  auto* tesseractEdit = dialog.findChild<QLineEdit*>(QStringLiteral("tesseractExecutableEdit"));
+  auto* dataEdit = dialog.findChild<QLineEdit*>(QStringLiteral("tessdataDirectoryEdit"));
+  auto* pdfEdit = dialog.findChild<QLineEdit*>(QStringLiteral("pdfImagesExecutableEdit"));
+  auto* checkTesseract = dialog.findChild<QPushButton*>(QStringLiteral("tesseractCheckButton"));
+  auto* checkPdf = dialog.findChild<QPushButton*>(QStringLiteral("pdfImagesCheckButton"));
+  auto* tesseractStatus = dialog.findChild<QLabel*>(QStringLiteral("tesseractStatusLabel"));
+  auto* pdfStatus = dialog.findChild<QLabel*>(QStringLiteral("pdfImagesStatusLabel"));
+  QVERIFY(tesseractEdit && dataEdit && pdfEdit && checkTesseract && checkPdf && tesseractStatus && pdfStatus);
+  tesseractEdit->setText(tesseract);
+  dataEdit->setText(dataPath);
+  pdfEdit->setText(pdfImages);
+  checkTesseract->click();
+  checkPdf->click();
+  QTRY_VERIFY(tesseractStatus->text().startsWith(QStringLiteral("OK:")));
+  QTRY_VERIFY(pdfStatus->text().startsWith(QStringLiteral("Failed:")));
+  QVERIFY(pdfStatus->text().contains(QStringLiteral("cannot extract")));
+  QSignalSpy changed(&dialog, &SettingsDialog::tesseractSettingsChanged);
+  dialog.accept();
+  QCOMPARE(changed.count(), 1);
+  QCOMPARE(settings.getExternalToolSettings().pdfEnvironment().value(QStringLiteral("PDFIMAGES")), pdfImages);
+
+  QString error;
+  QCOMPARE(page_number::OcrEngine::availableLanguages(&error), QStringList{QStringLiteral("ces")});
+  QVERIFY2(error.isEmpty(), qPrintable(error));
+  QImage image(32, 32, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  std::vector<page_number::OcrCandidate> candidates;
+  QVERIFY2(page_number::OcrEngine::recognize(image, QStringLiteral("ces"), &candidates, &error), qPrintable(error));
+  QCOMPARE(candidates.size(), std::size_t(1));
+  QCOMPARE(candidates.front().number, QStringLiteral("42"));
+
+  SettingsDialog reopened;
+  QCOMPARE(reopened.findChild<QLineEdit*>(QStringLiteral("tesseractExecutableEdit"))->text(), tesseract);
+  QCOMPARE(reopened.findChild<QLineEdit*>(QStringLiteral("tessdataDirectoryEdit"))->text(), dataPath);
+
+  const QString invalidTesseract = directory.filePath(QStringLiteral("invalid tesseract"));
+  QVERIFY(writeExecutable(invalidTesseract, "#!/bin/sh\ncat >/dev/null\nprintf 'plain text\\n'\n"));
+  ExternalToolSettings invalidTools = settings.getExternalToolSettings();
+  invalidTools.tesseract = invalidTesseract;
+  QVERIFY(settings.setExternalToolSettings(invalidTools));
+  QVERIFY(!page_number::OcrEngine::recognize(image, QStringLiteral("ces"), &candidates, &error));
+  QVERIFY(error.contains(QStringLiteral("TSV")));
+#endif
+}
+
+void TestUxQt::testExternalToolChecksWithPoppler() {
+  ExternalToolSettings tools;
+  tools.pdfImages = QStandardPaths::findExecutable(QStringLiteral("pdfimages"));
+  tools.pdfToCairo = QStandardPaths::findExecutable(QStringLiteral("pdftocairo"));
+  if (tools.pdfImages.isEmpty() || tools.pdfToCairo.isEmpty()) {
+    QSKIP("Poppler utilities are not available on PATH.");
+  }
+  for (const auto tool : {ExternalToolCheck::Tool::PdfImages, ExternalToolCheck::Tool::PdfToCairo}) {
+    bool done = false;
+    bool success = false;
+    QString detail;
+    QObject owner;
+    auto* check = new ExternalToolCheck(
+        tool, tools,
+        [&](bool result, const QString& message) {
+          success = result;
+          detail = message;
+          done = true;
+        },
+        &owner);
+    check->start();
+    QTRY_VERIFY_WITH_TIMEOUT(done, 15000);
+    QVERIFY2(success, qPrintable(detail));
+  }
+}
+
+void TestUxQt::testExternalToolCheckWithTesseract() {
+  const QString tessdata = qEnvironmentVariable("SCANTAILOR_TEST_TESSDATA");
+  if (tessdata.isEmpty()) {
+    QSKIP("Set SCANTAILOR_TEST_TESSDATA to a directory with Tesseract language data.");
+  }
+  ExternalToolSettings tools;
+  tools.tesseract = QStandardPaths::findExecutable(QStringLiteral("tesseract"));
+  tools.tessdata = tessdata;
+  QVERIFY2(!tools.tesseract.isEmpty(), "Tesseract was not found on PATH.");
+  bool done = false;
+  bool success = false;
+  QString detail;
+  QObject owner;
+  auto* check = new ExternalToolCheck(
+      ExternalToolCheck::Tool::Tesseract, tools,
+      [&](bool result, const QString& message) {
+        success = result;
+        detail = message;
+        done = true;
+      },
+      &owner);
+  check->start();
+  QTRY_VERIFY_WITH_TIMEOUT(done, 15000);
+  QVERIFY2(success, qPrintable(detail));
+
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const ExternalToolSettings original = settings.getExternalToolSettings();
+  struct RestoreTools {
+    ApplicationSettings& settings;
+    ExternalToolSettings original;
+    ~RestoreTools() { settings.setExternalToolSettings(original); }
+  } restore{settings, original};
+  QVERIFY(settings.setExternalToolSettings(tools));
+  QString error;
+  QStringList languages = page_number::OcrEngine::availableLanguages(&error);
+  languages.removeAll(QStringLiteral("osd"));
+  QVERIFY2(error.isEmpty() && !languages.isEmpty(), qPrintable(error));
+  const QString language = languages.contains(QStringLiteral("eng")) ? QStringLiteral("eng") : languages.first();
+  QImage image(480, 160, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  {
+    QPainter painter(&image);
+    QFont font = painter.font();
+    font.setPixelSize(100);
+    painter.setFont(font);
+    painter.setPen(Qt::black);
+    painter.drawText(image.rect(), Qt::AlignCenter, QStringLiteral("123"));
+  }
+  std::vector<page_number::OcrCandidate> candidates;
+  QVERIFY2(page_number::OcrEngine::recognize(image, language, &candidates, &error), qPrintable(error));
+  QVERIFY(!candidates.empty());
+}
+
+void TestUxQt::testExternalToolPlaceholderContrastInDarkTheme() {
+  const QPalette originalPalette = QApplication::palette();
+  QPalette darkPalette = originalPalette;
+  darkPalette.setColor(QPalette::Base, QColor(QStringLiteral("#454545")));
+  darkPalette.setColor(QPalette::Text, QColor(QStringLiteral("#DDDDDD")));
+  QApplication::setPalette(darkPalette);
+  struct RestorePalette {
+    QPalette palette;
+    ~RestorePalette() { QApplication::setPalette(palette); }
+  } restore{originalPalette};
+
+  SettingsDialog dialog;
+  for (const QString& name : {QStringLiteral("tesseractExecutableEdit"), QStringLiteral("tessdataDirectoryEdit"),
+                              QStringLiteral("pdfImagesExecutableEdit"), QStringLiteral("pdfToCairoExecutableEdit")}) {
+    const auto* edit = dialog.findChild<QLineEdit*>(name);
+    QVERIFY(edit);
+    QCOMPARE(edit->palette().color(QPalette::PlaceholderText), QColor(QStringLiteral("#B8B8B8")));
+  }
 }
 
 void TestUxQt::testPageNumberOcrUsesConfiguredTimeout() {

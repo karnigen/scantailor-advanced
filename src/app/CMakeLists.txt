@@ -9,6 +9,7 @@ list_items_prepend(resource_files "${SCANTAILOR_RESOURCES_DIR}/")
 
 set(gui_only_sources
     CompletionSound.cpp CompletionSound.h
+    ExternalToolCheck.cpp ExternalToolCheck.h
     RelinkablePathVisualization.cpp RelinkablePathVisualization.h
     RelinkingModel.cpp RelinkingModel.h
     RelinkingSortingModel.cpp RelinkingSortingModel.h

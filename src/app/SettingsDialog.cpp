@@ -9,17 +9,24 @@
 #include <core/SettingsStore.h>
 #include <tiff.h>
 
+#include <QFileDialog>
+#include <QGroupBox>
+#include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QLabel>
+#include <QLineEdit>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QStyle>
 #include <QTransform>
 #include <QUrl>
+#include <QVBoxLayout>
 #include <QtCore/QDir>
 #include <QtWidgets/QMessageBox>
 #include <cmath>
@@ -33,6 +40,7 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
   m_ollamaNetworkManager = new QNetworkAccessManager(this);
 
   ApplicationSettings& settings = ApplicationSettings::getInstance();
+  setupExternalTools();
 
   if (!OpenGLSupport::supported()) {
     ui.enableOpenglCb->setChecked(false);
@@ -160,6 +168,139 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
 
 SettingsDialog::~SettingsDialog() = default;
 
+void SettingsDialog::setupExternalTools() {
+  m_originalToolSettings = ApplicationSettings::getInstance().getExternalToolSettings();
+  const auto setPlaceholderPalette = [](QLineEdit* edit) {
+    QPalette palette = edit->palette();
+    const QColor base = palette.color(QPalette::Base);
+    palette.setColor(QPalette::PlaceholderText,
+                     base.lightness() < 128 ? QColor(QStringLiteral("#B8B8B8")) : QColor(QStringLiteral("#707070")));
+    edit->setPalette(palette);
+  };
+  m_externalToolsTab = new QWidget(ui.tabWidget);
+  m_externalToolsTab->setObjectName(QStringLiteral("externalToolsTab"));
+  auto* layout = new QVBoxLayout(m_externalToolsTab);
+  auto* explanation = new QLabel(tr("Leave paths empty to use the environment and PATH. Checks run a small test."),
+                                 m_externalToolsTab);
+  explanation->setWordWrap(true);
+  layout->addWidget(explanation);
+
+  const auto addTool = [this, layout, &setPlaceholderPalette](const QString& name, const QString& id,
+                                                              ExternalToolCheck::Tool tool, ToolWidgets& widgets) {
+    auto* group = new QGroupBox(name, m_externalToolsTab);
+    auto* groupLayout = new QVBoxLayout(group);
+    auto* pathLayout = new QHBoxLayout;
+    widgets.executable = new QLineEdit(group);
+    widgets.executable->setObjectName(id + QStringLiteral("ExecutableEdit"));
+    widgets.executable->setPlaceholderText(tr("Automatic (environment / PATH)"));
+    setPlaceholderPalette(widgets.executable);
+    auto* browse = new QPushButton(tr("Browse…"), group);
+    pathLayout->addWidget(widgets.executable, 1);
+    pathLayout->addWidget(browse);
+    groupLayout->addLayout(pathLayout);
+    connect(browse, &QPushButton::clicked, this, [this, edit = widgets.executable]() {
+      const QString path = QFileDialog::getOpenFileName(this, tr("Select executable"), edit->text());
+      if (!path.isEmpty()) {
+        edit->setText(path);
+      }
+    });
+
+    if (tool == ExternalToolCheck::Tool::Tesseract) {
+      auto* dataLayout = new QHBoxLayout;
+      auto* dataLabel = new QLabel(tr("Language data:"), group);
+      m_tessdataEdit = new QLineEdit(group);
+      m_tessdataEdit->setObjectName(QStringLiteral("tessdataDirectoryEdit"));
+      m_tessdataEdit->setPlaceholderText(tr("Automatic (TESSDATA_PREFIX / default)"));
+      setPlaceholderPalette(m_tessdataEdit);
+      m_tessdataEdit->setToolTip(tr("Select the directory containing the .traineddata files."));
+      dataLabel->setBuddy(m_tessdataEdit);
+      auto* dataBrowse = new QPushButton(tr("Browse…"), group);
+      dataLayout->addWidget(dataLabel);
+      dataLayout->addWidget(m_tessdataEdit, 1);
+      dataLayout->addWidget(dataBrowse);
+      groupLayout->addLayout(dataLayout);
+      connect(dataBrowse, &QPushButton::clicked, this, [this]() {
+        const QString path = QFileDialog::getExistingDirectory(this, tr("Select Tesseract language data directory"),
+                                                               m_tessdataEdit->text());
+        if (!path.isEmpty()) {
+          m_tessdataEdit->setText(path);
+        }
+      });
+    }
+
+    auto* statusLayout = new QHBoxLayout;
+    widgets.status = new QLabel(tr("Not checked."), group);
+    widgets.status->setObjectName(id + QStringLiteral("StatusLabel"));
+    widgets.status->setTextFormat(Qt::PlainText);
+    widgets.status->setWordWrap(true);
+    widgets.check = new QPushButton(tr("Check"), group);
+    widgets.check->setObjectName(id + QStringLiteral("CheckButton"));
+    statusLayout->addWidget(widgets.status, 1);
+    statusLayout->addWidget(widgets.check);
+    groupLayout->addLayout(statusLayout);
+    layout->addWidget(group);
+    connect(widgets.check, &QPushButton::clicked, this, [this, tool]() { checkExternalTool(tool); });
+    connect(widgets.executable, &QLineEdit::textChanged, this,
+            [status = widgets.status]() { status->setText(tr("Settings changed; check again.")); });
+  };
+
+  addTool(tr("Tesseract OCR"), QStringLiteral("tesseract"), ExternalToolCheck::Tool::Tesseract, m_tesseractWidgets);
+  addTool(tr("PDF image extraction (pdfimages)"), QStringLiteral("pdfImages"), ExternalToolCheck::Tool::PdfImages,
+          m_pdfImagesWidgets);
+  addTool(tr("PDF page rendering (pdftocairo)"), QStringLiteral("pdfToCairo"), ExternalToolCheck::Tool::PdfToCairo,
+          m_pdfToCairoWidgets);
+  layout->addStretch();
+  ui.tabWidget->addTab(m_externalToolsTab, tr("External tools"));
+
+  m_tesseractWidgets.executable->setText(m_originalToolSettings.tesseract);
+  m_tessdataEdit->setText(m_originalToolSettings.tessdata);
+  m_pdfImagesWidgets.executable->setText(m_originalToolSettings.pdfImages);
+  m_pdfToCairoWidgets.executable->setText(m_originalToolSettings.pdfToCairo);
+  connect(m_tessdataEdit, &QLineEdit::textChanged, this,
+          [this]() { m_tesseractWidgets.status->setText(tr("Settings changed; check again.")); });
+  connect(ui.tabWidget, &QTabWidget::currentChanged, this, [this](int index) {
+    if (ui.tabWidget->widget(index) == m_externalToolsTab && !m_externalToolsChecked) {
+      m_externalToolsChecked = true;
+      checkExternalTool(ExternalToolCheck::Tool::Tesseract);
+      checkExternalTool(ExternalToolCheck::Tool::PdfImages);
+      checkExternalTool(ExternalToolCheck::Tool::PdfToCairo);
+    }
+  });
+}
+
+ExternalToolSettings SettingsDialog::externalToolSettings() const {
+  return {m_tesseractWidgets.executable->text().trimmed(), m_tessdataEdit->text().trimmed(),
+          m_pdfImagesWidgets.executable->text().trimmed(), m_pdfToCairoWidgets.executable->text().trimmed()};
+}
+
+void SettingsDialog::checkExternalTool(ExternalToolCheck::Tool tool) {
+  ToolWidgets* widgets
+      = tool == ExternalToolCheck::Tool::Tesseract
+            ? &m_tesseractWidgets
+            : (tool == ExternalToolCheck::Tool::PdfImages ? &m_pdfImagesWidgets : &m_pdfToCairoWidgets);
+  if (!widgets->check->isEnabled()) {
+    return;
+  }
+  const ExternalToolSettings checked = externalToolSettings();
+  widgets->check->setEnabled(false);
+  widgets->status->setText(tr("Checking…"));
+  auto* check = new ExternalToolCheck(
+      tool, checked,
+      [this, widgets, checked, tool](bool success, const QString& detail) {
+        widgets->check->setEnabled(true);
+        const ExternalToolSettings current = externalToolSettings();
+        const bool changed
+            = tool == ExternalToolCheck::Tool::Tesseract
+                  ? current.tesseract != checked.tesseract || current.tessdata != checked.tessdata
+                  : (tool == ExternalToolCheck::Tool::PdfImages ? current.pdfImages != checked.pdfImages
+                                                                : current.pdfToCairo != checked.pdfToCairo);
+        widgets->status->setText(changed ? tr("Settings changed; check again.")
+                                         : (success ? tr("OK: %1").arg(detail) : tr("Failed: %1").arg(detail)));
+      },
+      this);
+  check->start();
+}
+
 void SettingsDialog::accept() {
   if (commitChanges()) {
     QDialog::accept();
@@ -169,6 +310,7 @@ void SettingsDialog::accept() {
 bool SettingsDialog::commitChanges() {
   ApplicationSettings& settings = ApplicationSettings::getInstance();
 
+  const ExternalToolSettings tools = externalToolSettings();
   if (!settings.setImageAllocationLimitMb(ui.imageAllocationLimitSB->value())) {
     QMessageBox::warning(this, tr("Settings"),
                          tr("The image size limit could not be saved. Check application settings and try again."));
@@ -238,6 +380,13 @@ bool SettingsDialog::commitChanges() {
     return false;
   }
 
+  if (!settings.setExternalToolSettings(tools)) {
+    QMessageBox::warning(this, tr("Settings"), tr("The external tool settings could not be saved."));
+    return false;
+  }
+  if (tools.tesseract != m_originalToolSettings.tesseract || tools.tessdata != m_originalToolSettings.tessdata) {
+    emit tesseractSettingsChanged();
+  }
   emit settingsChanged();
   return true;
 }

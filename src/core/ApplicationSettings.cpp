@@ -82,6 +82,54 @@ ApplicationSettings& ApplicationSettings::getInstance() {
   return instance;
 }
 
+QString ExternalToolSettings::tesseractExecutable() const {
+  return tesseract.isEmpty() ? QStringLiteral("tesseract") : tesseract;
+}
+
+QProcessEnvironment ExternalToolSettings::tesseractEnvironment() const {
+  QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+  if (!tessdata.isEmpty()) {
+    environment.insert(QStringLiteral("TESSDATA_PREFIX"), tessdata);
+  }
+  return environment;
+}
+
+QProcessEnvironment ExternalToolSettings::pdfEnvironment() const {
+  QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+  if (!pdfImages.isEmpty()) {
+    environment.insert(QStringLiteral("PDFIMAGES"), pdfImages);
+  }
+  if (!pdfToCairo.isEmpty()) {
+    environment.insert(QStringLiteral("PDFTOCAIRO"), pdfToCairo);
+  }
+  return environment;
+}
+
+ExternalToolSettings ApplicationSettings::getExternalToolSettings() const {
+  SettingsStore settings;
+  ExternalToolSettings tools{
+      settings.stringValue(getKey("tesseract_executable")), settings.stringValue(getKey("tesseract_data_directory")),
+      settings.stringValue(getKey("pdfimages_executable")), settings.stringValue(getKey("pdftocairo_executable"))};
+  if (settings.hasError()) {
+    qWarning() << "Unable to read external tool settings.";
+  }
+  return tools;
+}
+
+bool ApplicationSettings::setExternalToolSettings(const ExternalToolSettings& tools) {
+  SettingsStore settings;
+  settings.setValue(getKey("tesseract_executable"), tools.tesseract.trimmed());
+  settings.setValue(getKey("tesseract_data_directory"), tools.tessdata.trimmed());
+  settings.setValue(getKey("pdfimages_executable"), tools.pdfImages.trimmed());
+  settings.setValue(getKey("pdftocairo_executable"), tools.pdfToCairo.trimmed());
+  settings.sync();
+  if (settings.hasError()) {
+    qWarning() << "Unable to save external tool settings.";
+    return false;
+  }
+  return true;
+}
+
 bool ApplicationSettings::isOpenGlEnabled() const {
   return m_settings.boolValue(getKey(OPENGL_STATE_KEY), DEFAULT_OPENGL_STATE);
 }

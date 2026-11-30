@@ -87,6 +87,9 @@ unit-test suites.
 
 The Qt tests use the offscreen platform and can simulate interaction without opening windows.
 They compile application GUI sources for the tests but do not build Qt itself.
+The external-tool tests exercise real Poppler executables when available. To
+also run the real Tesseract check, set `SCANTAILOR_TEST_TESSDATA` to a directory
+containing `.traineddata` files before running `./build-vcpkg.sh --tests`.
 
 ## Batch performance benchmark
 

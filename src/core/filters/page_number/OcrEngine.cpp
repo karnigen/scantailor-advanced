@@ -114,10 +114,13 @@ QStringList OcrEngine::availableLanguages(QString* errorMessage) {
   }
 
   QProcess process;
-  process.start(QStringLiteral("tesseract"), {QStringLiteral("--list-langs")}, QIODevice::ReadOnly);
+  const ExternalToolSettings tools = ApplicationSettings::getInstance().getExternalToolSettings();
+  process.setProcessEnvironment(tools.tesseractEnvironment());
+  process.start(tools.tesseractExecutable(), {QStringLiteral("--list-langs")}, QIODevice::ReadOnly);
   if (!process.waitForStarted(5000)) {
     if (errorMessage) {
-      *errorMessage = QStringLiteral("Tesseract was not found. Install Tesseract OCR and make it available on PATH.");
+      *errorMessage = QStringLiteral("Could not start Tesseract (%1): %2")
+                          .arg(tools.tesseractExecutable(), process.errorString());
     }
     return {};
   }
@@ -179,12 +182,16 @@ bool OcrEngine::recognize(const QImage& image,
 
   QProcess process;
   ProcessCleanup cleanup(process);
-  process.start(QStringLiteral("tesseract"),
-                {QStringLiteral("stdin"), QStringLiteral("stdout"), QStringLiteral("-l"), language,
-                 QStringLiteral("--psm"), QStringLiteral("7"), QStringLiteral("tsv")},
-                QIODevice::ReadWrite);
+  const ExternalToolSettings tools = ApplicationSettings::getInstance().getExternalToolSettings();
+  process.setProcessEnvironment(tools.tesseractEnvironment());
+  process.start(
+      tools.tesseractExecutable(),
+      {QStringLiteral("stdin"), QStringLiteral("stdout"), QStringLiteral("-l"), language, QStringLiteral("--psm"),
+       QStringLiteral("7"), QStringLiteral("-c"), QStringLiteral("tessedit_create_tsv=1")},
+      QIODevice::ReadWrite);
   if (!process.waitForStarted(5000)) {
-    *errorMessage = QStringLiteral("Tesseract was not found. Install Tesseract OCR and make it available on PATH.");
+    *errorMessage
+        = QStringLiteral("Could not start Tesseract (%1): %2").arg(tools.tesseractExecutable(), process.errorString());
     return false;
   }
 
@@ -214,6 +221,10 @@ bool OcrEngine::recognize(const QImage& image,
     return false;
   }
 
+  if (!output.startsWith("level\tpage_num\t")) {
+    *errorMessage = QStringLiteral("Tesseract did not produce valid TSV output.");
+    return false;
+  }
   *candidates = parseTsv(output, filteredCharacters);
   return true;
 }

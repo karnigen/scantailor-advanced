@@ -2,6 +2,9 @@
 
 The application can launch these helpers from its PDF-to-images actions.
 They can also be run directly from a terminal or PowerShell.
+In the application, Settings → External tools can select Poppler executables
+and check that they work. Empty paths retain the environment-variable and PATH
+behavior described below. Application settings do not affect standalone runs.
 
 ## Extract embedded images
 

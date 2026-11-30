@@ -7,10 +7,15 @@
 #include <QDialog>
 #include <QStringList>
 
+#include "ExternalToolCheck.h"
 #include "ui_SettingsDialog.h"
 
+class QLabel;
+class QLineEdit;
 class QNetworkAccessManager;
 class QNetworkReply;
+class QPushButton;
+class QWidget;
 
 class SettingsDialog : public QDialog {
   Q_OBJECT
@@ -24,9 +29,19 @@ class SettingsDialog : public QDialog {
 
  signals:
   void settingsChanged();
+  void tesseractSettingsChanged();
 
  private:
+  struct ToolWidgets {
+    QLineEdit* executable = nullptr;
+    QLabel* status = nullptr;
+    QPushButton* check = nullptr;
+  };
+
   bool commitChanges();
+  void setupExternalTools();
+  void checkExternalTool(ExternalToolCheck::Tool tool);
+  ExternalToolSettings externalToolSettings() const;
   void refreshOllamaModels();
   void updateOllamaModels(const QStringList& models, const QString& status);
 
@@ -37,4 +52,11 @@ class SettingsDialog : public QDialog {
   Ui::SettingsDialog ui;
   QNetworkAccessManager* m_ollamaNetworkManager = nullptr;
   QNetworkReply* m_ollamaModelReply = nullptr;
+  QWidget* m_externalToolsTab = nullptr;
+  ToolWidgets m_tesseractWidgets;
+  ToolWidgets m_pdfImagesWidgets;
+  ToolWidgets m_pdfToCairoWidgets;
+  QLineEdit* m_tessdataEdit = nullptr;
+  ExternalToolSettings m_originalToolSettings;
+  bool m_externalToolsChecked = false;
 };

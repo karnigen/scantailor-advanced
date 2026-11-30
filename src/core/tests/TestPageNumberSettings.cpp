@@ -56,6 +56,16 @@ TEST_CASE("PageNumberSettingsTestSuite / run OCR only when enabled, requested, o
   CHECK(settings.shouldRunOcr(pageId, configurationRevision + 1, regionRevision, true));
 }
 
+TEST_CASE("PageNumberSettingsTestSuite / invalidate results when OCR configuration changes") {
+  page_number::Settings settings;
+  const PageId pageId(ImageId(std::filesystem::path("ocr-configuration.tif")));
+  const auto revision = settings.configurationRevision();
+  settings.setOcrResult(pageId, "12", 90.0, QRectF(), QString(), revision, settings.regionRevision(pageId));
+  CHECK_FALSE(settings.shouldRunOcr(pageId, revision, settings.regionRevision(pageId), true));
+  settings.invalidateOcrConfiguration();
+  CHECK(settings.shouldRunOcr(pageId, settings.configurationRevision(), settings.regionRevision(pageId), true));
+}
+
 TEST_CASE("PageNumberSettingsTestSuite / skip confirmed unnumbered pages and reject late OCR results") {
   page_number::Settings settings;
   const PageId pageId(ImageId(std::filesystem::path("unnumbered-page.tif")));

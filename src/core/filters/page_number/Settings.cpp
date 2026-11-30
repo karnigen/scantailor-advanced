@@ -246,6 +246,12 @@ bool Settings::setOcrBackend(const OcrBackend backend) {
   return true;
 }
 
+void Settings::invalidateOcrConfiguration() {
+  QMutexLocker locker(&m_mutex);
+  ++m_configurationRevision;
+  ++m_thumbnailRevision;
+}
+
 QString Settings::ollamaModel() const {
   QMutexLocker locker(&m_mutex);
   return m_ollamaModel;

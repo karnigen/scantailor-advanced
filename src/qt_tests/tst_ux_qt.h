@@ -19,6 +19,10 @@ class TestUxQt : public QObject {
   void testSettingsDialogRestoresTiffCompressionDefaults();
   void testSettingsDialogSelectsPageNumberOcrModel();
   void testSettingsDialogDiscoversOllamaModels();
+  void testExternalToolSettingsAndChecks();
+  void testExternalToolChecksWithPoppler();
+  void testExternalToolCheckWithTesseract();
+  void testExternalToolPlaceholderContrastInDarkTheme();
   void testPageNumberOcrUsesConfiguredTimeout();
   void testPageNumberOllamaUnavailableShowsError();
   void testPageNumberManualOverrideCanBeCleared();

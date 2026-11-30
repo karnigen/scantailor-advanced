@@ -7,12 +7,24 @@
 
 #include <foundation/NonCopyable.h>
 
+#include <QProcessEnvironment>
 #include <QSize>
 #include <QSizeF>
 #include <QString>
 #include <QStringList>
 
 #include "SettingsStore.h"
+
+struct ExternalToolSettings {
+  QString tesseract;
+  QString tessdata;
+  QString pdfImages;
+  QString pdfToCairo;
+
+  QString tesseractExecutable() const;
+  QProcessEnvironment tesseractEnvironment() const;
+  QProcessEnvironment pdfEnvironment() const;
+};
 
 class ApplicationSettings {
   DECLARE_NON_COPYABLE(ApplicationSettings)
@@ -116,6 +128,9 @@ class ApplicationSettings {
   QStringList getOllamaModels() const;
 
   void setOllamaModels(const QStringList& models);
+
+  ExternalToolSettings getExternalToolSettings() const;
+  bool setExternalToolSettings(const ExternalToolSettings& tools);
 
   QString getUnits() const;
 

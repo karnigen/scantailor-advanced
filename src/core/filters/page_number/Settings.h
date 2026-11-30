@@ -75,6 +75,7 @@ class Settings : public QObject {
   bool setLanguage(const QString& language);
   OcrBackend ocrBackend() const;
   bool setOcrBackend(OcrBackend backend);
+  void invalidateOcrConfiguration();
   QString ollamaModel() const;
   bool setOllamaModel(const QString& model);
   bool setOllamaEndpoint(const QString& host, int port);

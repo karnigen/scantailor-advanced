@@ -18,6 +18,8 @@ and assembling multi-page documents are out of scope of this project.
 
 Process scans interactively through page splitting, deskewing, content selection, page layout, and output. Automatic results can be reviewed and adjusted page by page, or processed in batches. Scanning, OCR, and assembling multi-page documents are outside the scope of this project.
 
+Page Number Check can use Tesseract or Ollama to recognize page labels; it does not create a searchable document. In Settings → External tools, select and test the Tesseract, `pdfimages`, and `pdftocairo` executables. An empty path uses the environment and PATH. For Tesseract, the optional language-data directory must contain the `.traineddata` files; an empty directory setting preserves `TESSDATA_PREFIX` or Tesseract's default.
+
 ## Building
 
 For build requirements, package workflows, and local instructions, see [Building and packaging](docs/building.md). For test instructions, see [TESTING.md](TESTING.md).

@@ -2380,6 +2380,15 @@ void MainWindow::openSettingsDialog() {
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->setWindowModality(Qt::WindowModal);
   connect(dialog, SIGNAL(settingsChanged()), this, SLOT(onSettingsChanged()));
+  connect(dialog, &SettingsDialog::tesseractSettingsChanged, this, [this]() {
+    if (m_stages) {
+      const auto filter = m_stages->pageNumberFilter();
+      if (filter->settings()->ocrBackend() == page_number::OcrBackend::Tesseract) {
+        filter->settings()->invalidateOcrConfiguration();
+      }
+      filter->optionsWidget()->refreshTesseractLanguages();
+    }
+  });
   dialog->show();
 }
 
@@ -3323,6 +3332,7 @@ void MainWindow::runPdfHelper(const bool renderPages) {
   };
 
   auto* process = new QProcess(this);
+  process->setProcessEnvironment(ApplicationSettings::getInstance().getExternalToolSettings().pdfEnvironment());
   m_pdfHelperProcess = process;
   auto* progressDialog = new QProgressDialog(
       renderPages ? tr("Rendering PDF pages...") : tr("Extracting embedded images..."), tr("Cancel"), 0, 0, this);

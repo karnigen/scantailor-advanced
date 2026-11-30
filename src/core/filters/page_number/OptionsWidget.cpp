@@ -360,6 +360,22 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
   postUpdateUI();
 }
 
+void OptionsWidget::refreshTesseractLanguages() {
+  QStringList languages = OcrEngine::availableLanguages(&m_languageDiscoveryError);
+  if (!languages.contains(QStringLiteral("eng"))) {
+    languages.prepend(QStringLiteral("eng"));
+  }
+  const QString currentLanguage = m_settings->language();
+  if (!languages.contains(currentLanguage)) {
+    languages.append(currentLanguage);
+  }
+  const QSignalBlocker blocker(m_languageCombo);
+  m_languageCombo->clear();
+  m_languageCombo->addItems(languages);
+  m_languageCombo->setCurrentText(currentLanguage);
+  updateResultMessage();
+}
+
 void OptionsWidget::postUpdateUI() {
   updateRegionControls();
   const PageResult result = m_settings->pageResult(m_pageId);
