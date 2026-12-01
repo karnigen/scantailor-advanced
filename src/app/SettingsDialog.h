@@ -34,13 +34,16 @@ class SettingsDialog : public QDialog {
  private:
   struct ToolWidgets {
     QLineEdit* executable = nullptr;
+    QLabel* statusIcon = nullptr;
     QLabel* status = nullptr;
     QPushButton* check = nullptr;
   };
+  enum class ToolStatus { Neutral, Checking, Success, Error };
 
   bool commitChanges();
   void setupExternalTools();
   void checkExternalTool(ExternalToolCheck::Tool tool);
+  void setExternalToolStatus(ToolWidgets& widgets, const QString& text, ToolStatus status);
   ExternalToolSettings externalToolSettings() const;
   void refreshOllamaModels();
   void updateOllamaModels(const QStringList& models, const QString& status);

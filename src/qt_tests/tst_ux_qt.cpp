@@ -504,7 +504,10 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   auto* checkPdf = dialog.findChild<QPushButton*>(QStringLiteral("pdfImagesCheckButton"));
   auto* tesseractStatus = dialog.findChild<QLabel*>(QStringLiteral("tesseractStatusLabel"));
   auto* pdfStatus = dialog.findChild<QLabel*>(QStringLiteral("pdfImagesStatusLabel"));
-  QVERIFY(tesseractEdit && dataEdit && pdfEdit && checkTesseract && checkPdf && tesseractStatus && pdfStatus);
+  auto* tesseractStatusIcon = dialog.findChild<QLabel*>(QStringLiteral("tesseractStatusIcon"));
+  auto* pdfStatusIcon = dialog.findChild<QLabel*>(QStringLiteral("pdfImagesStatusIcon"));
+  QVERIFY(tesseractEdit && dataEdit && pdfEdit && checkTesseract && checkPdf && tesseractStatus && pdfStatus
+          && tesseractStatusIcon && pdfStatusIcon);
   tesseractEdit->setText(tesseract);
   dataEdit->setText(dataPath);
   pdfEdit->setText(pdfImages);
@@ -513,6 +516,12 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   QTRY_VERIFY(tesseractStatus->text().startsWith(QStringLiteral("OK:")));
   QTRY_VERIFY(pdfStatus->text().startsWith(QStringLiteral("Failed:")));
   QVERIFY(pdfStatus->text().contains(QStringLiteral("cannot extract")));
+  QVERIFY(!tesseractStatusIcon->pixmap().isNull());
+  QVERIFY(!pdfStatusIcon->pixmap().isNull());
+  const QColor successColor = tesseractStatus->palette().color(QPalette::WindowText);
+  const QColor errorColor = pdfStatus->palette().color(QPalette::WindowText);
+  QVERIFY2(successColor.green() > successColor.red(), qPrintable(successColor.name()));
+  QVERIFY2(errorColor.red() > errorColor.green(), qPrintable(errorColor.name()));
   QSignalSpy changed(&dialog, &SettingsDialog::tesseractSettingsChanged);
   dialog.accept();
   QCOMPARE(changed.count(), 1);

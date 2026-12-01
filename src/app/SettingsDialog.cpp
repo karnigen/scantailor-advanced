@@ -234,6 +234,12 @@ void SettingsDialog::setupExternalTools() {
     widgets.status->setObjectName(id + QStringLiteral("StatusLabel"));
     widgets.status->setTextFormat(Qt::PlainText);
     widgets.status->setWordWrap(true);
+    widgets.statusIcon = new QLabel(group);
+    widgets.statusIcon->setObjectName(id + QStringLiteral("StatusIcon"));
+    widgets.statusIcon->setFixedSize(20, 20);
+    widgets.statusIcon->setAlignment(Qt::AlignCenter);
+    widgets.statusIcon->setAccessibleName(tr("Status"));
+    statusLayout->addWidget(widgets.statusIcon);
     widgets.check = new QPushButton(tr("Check"), group);
     widgets.check->setObjectName(id + QStringLiteral("CheckButton"));
     statusLayout->addWidget(widgets.status, 1);
@@ -241,8 +247,10 @@ void SettingsDialog::setupExternalTools() {
     groupLayout->addLayout(statusLayout);
     layout->addWidget(group);
     connect(widgets.check, &QPushButton::clicked, this, [this, tool]() { checkExternalTool(tool); });
-    connect(widgets.executable, &QLineEdit::textChanged, this,
-            [status = widgets.status]() { status->setText(tr("Settings changed; check again.")); });
+    ToolWidgets* const toolWidgets = &widgets;
+    connect(widgets.executable, &QLineEdit::textChanged, this, [this, toolWidgets]() {
+      setExternalToolStatus(*toolWidgets, tr("Settings changed; check again."), ToolStatus::Neutral);
+    });
   };
 
   addTool(tr("Tesseract OCR"), QStringLiteral("tesseract"), ExternalToolCheck::Tool::Tesseract, m_tesseractWidgets);
@@ -257,8 +265,9 @@ void SettingsDialog::setupExternalTools() {
   m_tessdataEdit->setText(m_originalToolSettings.tessdata);
   m_pdfImagesWidgets.executable->setText(m_originalToolSettings.pdfImages);
   m_pdfToCairoWidgets.executable->setText(m_originalToolSettings.pdfToCairo);
-  connect(m_tessdataEdit, &QLineEdit::textChanged, this,
-          [this]() { m_tesseractWidgets.status->setText(tr("Settings changed; check again.")); });
+  connect(m_tessdataEdit, &QLineEdit::textChanged, this, [this]() {
+    setExternalToolStatus(m_tesseractWidgets, tr("Settings changed; check again."), ToolStatus::Neutral);
+  });
   connect(ui.tabWidget, &QTabWidget::currentChanged, this, [this](int index) {
     if (ui.tabWidget->widget(index) == m_externalToolsTab && !m_externalToolsChecked) {
       m_externalToolsChecked = true;
@@ -274,6 +283,38 @@ ExternalToolSettings SettingsDialog::externalToolSettings() const {
           m_pdfImagesWidgets.executable->text().trimmed(), m_pdfToCairoWidgets.executable->text().trimmed()};
 }
 
+void SettingsDialog::setExternalToolStatus(ToolWidgets& widgets, const QString& text, ToolStatus status) {
+  QStyle::StandardPixmap icon = QStyle::SP_MessageBoxInformation;
+  QColor foreground;
+  switch (status) {
+    case ToolStatus::Neutral:
+      icon = QStyle::SP_MessageBoxInformation;
+      foreground = widgets.status->palette().color(QPalette::WindowText);
+      break;
+    case ToolStatus::Checking:
+      icon = QStyle::SP_BrowserReload;
+      foreground = widgets.status->palette().color(QPalette::WindowText);
+      break;
+    case ToolStatus::Success:
+      icon = QStyle::SP_DialogApplyButton;
+      foreground = widgets.status->palette().color(QPalette::Window).lightness() < 128
+                       ? QColor(QStringLiteral("#72d68a"))
+                       : QColor(QStringLiteral("#16803c"));
+      break;
+    case ToolStatus::Error:
+      icon = QStyle::SP_MessageBoxCritical;
+      foreground = widgets.status->palette().color(QPalette::Window).lightness() < 128
+                       ? QColor(QStringLiteral("#ffaaaa"))
+                       : QColor(QStringLiteral("#b42318"));
+      break;
+  }
+  widgets.statusIcon->setPixmap(style()->standardIcon(icon).pixmap(18, 18));
+  widgets.status->setText(text);
+  QPalette palette = widgets.status->palette();
+  palette.setColor(QPalette::WindowText, foreground);
+  widgets.status->setPalette(palette);
+}
+
 void SettingsDialog::checkExternalTool(ExternalToolCheck::Tool tool) {
   ToolWidgets* widgets
       = tool == ExternalToolCheck::Tool::Tesseract
@@ -284,7 +325,7 @@ void SettingsDialog::checkExternalTool(ExternalToolCheck::Tool tool) {
   }
   const ExternalToolSettings checked = externalToolSettings();
   widgets->check->setEnabled(false);
-  widgets->status->setText(tr("Checking…"));
+  setExternalToolStatus(*widgets, tr("Checking…"), ToolStatus::Checking);
   auto* check = new ExternalToolCheck(
       tool, checked,
       [this, widgets, checked, tool](bool success, const QString& detail) {
@@ -295,8 +336,12 @@ void SettingsDialog::checkExternalTool(ExternalToolCheck::Tool tool) {
                   ? current.tesseract != checked.tesseract || current.tessdata != checked.tessdata
                   : (tool == ExternalToolCheck::Tool::PdfImages ? current.pdfImages != checked.pdfImages
                                                                 : current.pdfToCairo != checked.pdfToCairo);
-        widgets->status->setText(changed ? tr("Settings changed; check again.")
-                                         : (success ? tr("OK: %1").arg(detail) : tr("Failed: %1").arg(detail)));
+        if (changed) {
+          setExternalToolStatus(*widgets, tr("Settings changed; check again."), ToolStatus::Neutral);
+        } else {
+          setExternalToolStatus(*widgets, success ? tr("OK: %1").arg(detail) : tr("Failed: %1").arg(detail),
+                                success ? ToolStatus::Success : ToolStatus::Error);
+        }
       },
       this);
   check->start();
