@@ -117,6 +117,10 @@ class ApplicationSettings {
 
   bool setPageNumberOcrTimeoutSeconds(int timeoutSeconds);
 
+  bool isPageNumberOcrLocalOnly() const;
+
+  bool setPageNumberOcrLocalOnly(bool enabled);
+
   bool isDocumentOcrLocalOnly() const;
 
   bool setDocumentOcrLocalOnly(bool enabled);
@@ -132,6 +136,10 @@ class ApplicationSettings {
   QStringList getOllamaModels() const;
 
   void setOllamaModels(const QStringList& models);
+
+  QStringList getOllamaLocalModels() const;
+
+  void setOllamaLocalModels(const QStringList& models);
 
   ExternalToolSettings getExternalToolSettings() const;
   bool setExternalToolSettings(const ExternalToolSettings& tools);
@@ -187,6 +195,7 @@ class ApplicationSettings {
   static const QString DEFAULT_LANGUAGE;
   static const QString DEFAULT_PAGE_NUMBER_OCR_MODEL;
   static const int DEFAULT_PAGE_NUMBER_OCR_TIMEOUT_SECONDS;
+  static const bool DEFAULT_PAGE_NUMBER_OCR_LOCAL_ONLY;
   static const QString DEFAULT_OLLAMA_HOST;
   static const QString DEFAULT_UNITS;
   static const QString DEFAULT_PROFILE;
@@ -213,10 +222,12 @@ class ApplicationSettings {
   static const QString LANGUAGE_KEY;
   static const QString PAGE_NUMBER_OCR_MODEL_KEY;
   static const QString PAGE_NUMBER_OCR_TIMEOUT_SECONDS_KEY;
+  static const QString PAGE_NUMBER_OCR_LOCAL_ONLY_KEY;
   static const QString DOCUMENT_OCR_LOCAL_ONLY_KEY;
   static const QString OLLAMA_HOST_KEY;
   static const QString OLLAMA_PORT_KEY;
   static const QString OLLAMA_MODELS_KEY;
+  static const QString OLLAMA_LOCAL_MODELS_KEY;
   static const QString UNITS_KEY;
   static const QString CURRENT_PROFILE_KEY;
   static const QString SHOW_CANCELING_SELECTION_QUESTION_KEY;

@@ -9,6 +9,7 @@
 #include <core/SettingsStore.h>
 #include <tiff.h>
 
+#include <QCheckBox>
 #include <QFileDialog>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -65,11 +66,18 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
   ui.ollamaHostEdit->setText(settings.getOllamaHost());
   ui.ollamaPortSB->setValue(settings.getOllamaPort());
   ui.pageNumberOcrTimeoutSB->setValue(settings.getPageNumberOcrTimeoutSeconds());
+  ui.pageNumberOcrLocalOnlyCheckBox->setChecked(settings.isPageNumberOcrLocalOnly());
   ui.documentOcrLocalOnlyCheckBox->setChecked(settings.isDocumentOcrLocalOnly());
   const QStringList cachedOllamaModels = settings.getOllamaModels();
-  updateOllamaModels(cachedOllamaModels, cachedOllamaModels.isEmpty()
-                                             ? tr("No cached model list. Open this tab to query Ollama.")
-                                             : tr("Showing the cached model list; refresh to update it."));
+  const QStringList cachedLocalOllamaModels = settings.getOllamaLocalModels();
+  updateOllamaModels(cachedOllamaModels, cachedLocalOllamaModels,
+                     cachedOllamaModels.isEmpty() ? tr("No cached model list. Open this tab to query Ollama.")
+                                                  : tr("Showing the cached model list; refresh to update it."));
+  connect(ui.pageNumberOcrLocalOnlyCheckBox, &QCheckBox::toggled, this, [this] {
+    const ApplicationSettings& currentSettings = ApplicationSettings::getInstance();
+    updateOllamaModels(currentSettings.getOllamaModels(), currentSettings.getOllamaLocalModels(),
+                       ui.ollamaModelsStatusLabel->text());
+  });
   connect(ui.refreshOllamaModelsButton, &QPushButton::clicked, this, &SettingsDialog::refreshOllamaModels);
   connect(ui.tabWidget, &QTabWidget::currentChanged, this, [this](const int index) {
     if (ui.tabWidget->widget(index) == ui.pageNumberOcrTab) {
@@ -376,8 +384,17 @@ bool SettingsDialog::commitChanges() {
     QMessageBox::warning(this, tr("Settings"), tr("The Ollama server port is invalid."));
     return false;
   }
+  if (ui.pageNumberOcrLocalOnlyCheckBox->isChecked() && ui.pageNumberOcrModelBox->currentIndex() < 0) {
+    QMessageBox::warning(this, tr("Settings"),
+                         tr("Select an installed local Ollama model or turn off the local-model filter."));
+    return false;
+  }
   if (!settings.setPageNumberOcrModel(ui.pageNumberOcrModelBox->currentData().toString())) {
     QMessageBox::warning(this, tr("Settings"), tr("The page number OCR model selection is invalid."));
+    return false;
+  }
+  if (!settings.setPageNumberOcrLocalOnly(ui.pageNumberOcrLocalOnlyCheckBox->isChecked())) {
+    QMessageBox::warning(this, tr("Settings"), tr("The page number OCR model filter could not be saved."));
     return false;
   }
   if (!settings.setPageNumberOcrTimeoutSeconds(ui.pageNumberOcrTimeoutSB->value())) {
@@ -454,7 +471,8 @@ void SettingsDialog::refreshOllamaModels() {
   endpoint.setPort(ui.ollamaPortSB->value());
   endpoint.setPath(QStringLiteral("/api/tags"));
   if (!endpoint.isValid() || endpoint.host().isEmpty()) {
-    updateOllamaModels(ApplicationSettings::getInstance().getOllamaModels(),
+    const ApplicationSettings& settings = ApplicationSettings::getInstance();
+    updateOllamaModels(settings.getOllamaModels(), settings.getOllamaLocalModels(),
                        tr("Invalid Ollama server address or port."));
     return;
   }
@@ -475,7 +493,7 @@ void SettingsDialog::refreshOllamaModels() {
 
     ApplicationSettings& settings = ApplicationSettings::getInstance();
     if (reply->error() != QNetworkReply::NoError) {
-      updateOllamaModels(settings.getOllamaModels(),
+      updateOllamaModels(settings.getOllamaModels(), settings.getOllamaLocalModels(),
                          tr("Could not load models from Ollama: %1").arg(reply->errorString()));
       reply->deleteLater();
       return;
@@ -485,12 +503,14 @@ void SettingsDialog::refreshOllamaModels() {
     const QJsonDocument document = QJsonDocument::fromJson(reply->readAll(), &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()
         || !document.object().value(QStringLiteral("models")).isArray()) {
-      updateOllamaModels(settings.getOllamaModels(), tr("Ollama returned an invalid model list."));
+      updateOllamaModels(settings.getOllamaModels(), settings.getOllamaLocalModels(),
+                         tr("Ollama returned an invalid model list."));
       reply->deleteLater();
       return;
     }
 
     QStringList models;
+    QStringList localModels;
     for (const QJsonValue& value : document.object().value(QStringLiteral("models")).toArray()) {
       if (!value.isObject()) {
         continue;
@@ -503,24 +523,42 @@ void SettingsDialog::refreshOllamaModels() {
       if (!name.isEmpty() && !models.contains(name)) {
         models.push_back(name);
       }
+      if (!name.isEmpty() && modelObject.value(QStringLiteral("remote_host")).toString().trimmed().isEmpty()
+          && !localModels.contains(name)) {
+        localModels.push_back(name);
+      }
     }
     models.sort(Qt::CaseInsensitive);
+    localModels.sort(Qt::CaseInsensitive);
     settings.setOllamaModels(models);
+    settings.setOllamaLocalModels(localModels);
     const QStringList validModels = settings.getOllamaModels();
-    updateOllamaModels(validModels, validModels.isEmpty() ? tr("Ollama is reachable, but no models are installed.")
-                                                          : tr("Found %1 installed model(s).").arg(validModels.size()));
+    const QStringList validLocalModels = settings.getOllamaLocalModels();
+    const bool localOnly = ui.pageNumberOcrLocalOnlyCheckBox->isChecked();
+    const int displayedModelCount = localOnly ? validLocalModels.size() : validModels.size();
+    const QString status = validModels.isEmpty()
+                               ? tr("Ollama is reachable, but no models are installed.")
+                               : localOnly ? tr("Found %1 local model(s).").arg(displayedModelCount)
+                                           : tr("Found %1 installed model(s).").arg(displayedModelCount);
+    updateOllamaModels(validModels, validLocalModels, status);
     reply->deleteLater();
   });
 }
 
-void SettingsDialog::updateOllamaModels(const QStringList& models, const QString& status) {
-  const QString selectedModel = ApplicationSettings::getInstance().getPageNumberOcrModel();
+void SettingsDialog::updateOllamaModels(const QStringList& models,
+                                        const QStringList& localModels,
+                                        const QString& status) {
+  QString selectedModel = ui.pageNumberOcrModelBox->currentData().toString();
+  if (selectedModel.isEmpty()) {
+    selectedModel = ApplicationSettings::getInstance().getPageNumberOcrModel();
+  }
   const QSignalBlocker blocker(ui.pageNumberOcrModelBox);
   ui.pageNumberOcrModelBox->clear();
-  for (const QString& model : models) {
+  const QStringList& displayedModels = ui.pageNumberOcrLocalOnlyCheckBox->isChecked() ? localModels : models;
+  for (const QString& model : displayedModels) {
     ui.pageNumberOcrModelBox->addItem(model, model);
   }
-  if (ui.pageNumberOcrModelBox->findData(selectedModel) < 0) {
+  if (!ui.pageNumberOcrLocalOnlyCheckBox->isChecked() && ui.pageNumberOcrModelBox->findData(selectedModel) < 0) {
     ui.pageNumberOcrModelBox->addItem(tr("%1 (not in Ollama list)").arg(selectedModel), selectedModel);
   }
   ui.pageNumberOcrModelBox->setCurrentIndex(ui.pageNumberOcrModelBox->findData(selectedModel));

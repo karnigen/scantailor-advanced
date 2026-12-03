@@ -46,7 +46,7 @@ class SettingsDialog : public QDialog {
   void setExternalToolStatus(ToolWidgets& widgets, const QString& text, ToolStatus status);
   ExternalToolSettings externalToolSettings() const;
   void refreshOllamaModels();
-  void updateOllamaModels(const QStringList& models, const QString& status);
+  void updateOllamaModels(const QStringList& models, const QStringList& localModels, const QString& status);
 
  private slots:
   void blackOnWhiteDetectionToggled(bool checked);

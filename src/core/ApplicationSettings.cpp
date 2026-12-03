@@ -31,6 +31,7 @@ const bool ApplicationSettings::DEFAULT_SINGLE_COLUMN_THUMBNAIL_DISPLAY = false;
 const QString ApplicationSettings::DEFAULT_LANGUAGE = QLocale::system().name();
 const QString ApplicationSettings::DEFAULT_PAGE_NUMBER_OCR_MODEL = "qwen3-vl:2b";
 const int ApplicationSettings::DEFAULT_PAGE_NUMBER_OCR_TIMEOUT_SECONDS = 20;
+const bool ApplicationSettings::DEFAULT_PAGE_NUMBER_OCR_LOCAL_ONLY = false;
 const QString ApplicationSettings::DEFAULT_OLLAMA_HOST = "127.0.0.1";
 const QString ApplicationSettings::DEFAULT_UNITS = "mm";
 const QString ApplicationSettings::DEFAULT_PROFILE = "Default";
@@ -57,10 +58,12 @@ const QString ApplicationSettings::SINGLE_COLUMN_THUMBNAIL_DISPLAY_KEY = "single
 const QString ApplicationSettings::LANGUAGE_KEY = "language";
 const QString ApplicationSettings::PAGE_NUMBER_OCR_MODEL_KEY = "page_number_ocr_model";
 const QString ApplicationSettings::PAGE_NUMBER_OCR_TIMEOUT_SECONDS_KEY = "page_number_ocr_timeout_seconds";
+const QString ApplicationSettings::PAGE_NUMBER_OCR_LOCAL_ONLY_KEY = "page_number_ocr_local_only";
 const QString ApplicationSettings::DOCUMENT_OCR_LOCAL_ONLY_KEY = "document_ocr_local_only";
 const QString ApplicationSettings::OLLAMA_HOST_KEY = "ollama_host";
 const QString ApplicationSettings::OLLAMA_PORT_KEY = "ollama_port";
 const QString ApplicationSettings::OLLAMA_MODELS_KEY = "ollama_models";
+const QString ApplicationSettings::OLLAMA_LOCAL_MODELS_KEY = "ollama_local_models";
 const QString ApplicationSettings::UNITS_KEY = "units";
 const QString ApplicationSettings::CURRENT_PROFILE_KEY = "current_profile";
 const QString ApplicationSettings::SHOW_CANCELING_SELECTION_QUESTION_KEY = "selection_canceling_question";
@@ -306,6 +309,20 @@ bool ApplicationSettings::setPageNumberOcrTimeoutSeconds(const int timeoutSecond
   return true;
 }
 
+bool ApplicationSettings::isPageNumberOcrLocalOnly() const {
+  return m_settings.boolValue(getKey(PAGE_NUMBER_OCR_LOCAL_ONLY_KEY), DEFAULT_PAGE_NUMBER_OCR_LOCAL_ONLY);
+}
+
+bool ApplicationSettings::setPageNumberOcrLocalOnly(const bool enabled) {
+  SettingsStore settings;
+  settings.setValue(getKey(PAGE_NUMBER_OCR_LOCAL_ONLY_KEY), enabled);
+  if (settings.hasError()) {
+    qWarning() << "Unable to save page number OCR model filter.";
+    return false;
+  }
+  return true;
+}
+
 bool ApplicationSettings::isDocumentOcrLocalOnly() const {
   return m_settings.boolValue(getKey(DOCUMENT_OCR_LOCAL_ONLY_KEY), false);
 }
@@ -369,6 +386,28 @@ void ApplicationSettings::setOllamaModels(const QStringList& models) {
     }
   }
   m_settings.setStringList(getKey(OLLAMA_MODELS_KEY), validModels);
+}
+
+QStringList ApplicationSettings::getOllamaLocalModels() const {
+  QStringList models;
+  static const QRegularExpression modelPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"));
+  for (const QString& model : m_settings.stringList(getKey(OLLAMA_LOCAL_MODELS_KEY))) {
+    if (modelPattern.match(model).hasMatch() && !models.contains(model)) {
+      models.push_back(model);
+    }
+  }
+  return models;
+}
+
+void ApplicationSettings::setOllamaLocalModels(const QStringList& models) {
+  QStringList validModels;
+  static const QRegularExpression modelPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"));
+  for (const QString& model : models) {
+    if (modelPattern.match(model).hasMatch() && !validModels.contains(model)) {
+      validModels.push_back(model);
+    }
+  }
+  m_settings.setStringList(getKey(OLLAMA_LOCAL_MODELS_KEY), validModels);
 }
 
 QString ApplicationSettings::getUnits() const {

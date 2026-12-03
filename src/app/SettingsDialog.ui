@@ -790,24 +790,34 @@ Higher limits can exhaust memory.</string>
           <item row="2" column="1">
            <widget class="QComboBox" name="pageNumberOcrModelBox"/>
           </item>
-          <item row="3" column="0">
+          <item row="3" column="0" colspan="2">
+           <widget class="QCheckBox" name="pageNumberOcrLocalOnlyCheckBox">
+            <property name="toolTip">
+             <string>Hide cloud-hosted models and show only models installed on this computer.</string>
+            </property>
+            <property name="text">
+             <string>Show only local models</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="0">
            <widget class="QPushButton" name="refreshOllamaModelsButton">
             <property name="text">
              <string>Refresh model list</string>
             </property>
            </widget>
           </item>
-          <item row="3" column="1">
+          <item row="4" column="1">
            <widget class="QLabel" name="pageNumberOcrHelpLabel">
             <property name="text">
-             <string>Installed models are read from Ollama and cached in the application config file. The selected model is used by Page Number Check in all projects.</string>
+             <string>Recommended models: OvisOCR3 (recommended), PaddleOCR-VL-1.6 (alternative), qwen3-vl:2b (slowest).</string>
             </property>
             <property name="wordWrap">
              <bool>true</bool>
             </property>
            </widget>
           </item>
-          <item row="4" column="0">
+          <item row="5" column="0">
            <widget class="QLabel" name="pageNumberOcrTimeoutLabel">
             <property name="text">
              <string>Request timeout (seconds):</string>
@@ -817,7 +827,7 @@ Higher limits can exhaust memory.</string>
             </property>
            </widget>
           </item>
-          <item row="4" column="1">
+          <item row="5" column="1">
            <widget class="QSpinBox" name="pageNumberOcrTimeoutSB">
             <property name="toolTip">
              <string>Stop waiting after this many seconds. If OCR times out, enter the page number manually.</string>
@@ -833,7 +843,7 @@ Higher limits can exhaust memory.</string>
             </property>
            </widget>
           </item>
-          <item row="5" column="0" colspan="2">
+          <item row="6" column="0" colspan="2">
            <widget class="QLabel" name="ollamaModelsStatusLabel">
             <property name="text">
              <string/>

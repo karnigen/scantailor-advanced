@@ -337,15 +337,22 @@ void TestUxQt::testSettingsDialogSelectsPageNumberOcrModel() {
   const QString originalHost = settings.getOllamaHost();
   const int originalPort = settings.getOllamaPort();
   const int originalTimeout = settings.getPageNumberOcrTimeoutSeconds();
+  const bool originalLocalOnly = settings.isPageNumberOcrLocalOnly();
   const QStringList originalModels = settings.getOllamaModels();
+  const QStringList originalLocalModels = settings.getOllamaLocalModels();
   settings.setOllamaModels({QStringLiteral("qwen3-vl:2b"), QStringLiteral("qwen3-vl:4b")});
+  settings.setOllamaLocalModels({QStringLiteral("qwen3-vl:2b"), QStringLiteral("qwen3-vl:4b")});
+  QVERIFY(settings.setPageNumberOcrLocalOnly(false));
 
   SettingsDialog dialog;
   auto* modelBox = dialog.findChild<QComboBox*>(QStringLiteral("pageNumberOcrModelBox"));
+  auto* localOnlyCheckBox = dialog.findChild<QCheckBox*>(QStringLiteral("pageNumberOcrLocalOnlyCheckBox"));
   auto* hostEdit = dialog.findChild<QLineEdit*>(QStringLiteral("ollamaHostEdit"));
   auto* portBox = dialog.findChild<QSpinBox*>(QStringLiteral("ollamaPortSB"));
   auto* timeoutBox = dialog.findChild<QSpinBox*>(QStringLiteral("pageNumberOcrTimeoutSB"));
   QVERIFY(modelBox);
+  QVERIFY(localOnlyCheckBox);
+  QVERIFY(!localOnlyCheckBox->isChecked());
   QVERIFY(hostEdit);
   QVERIFY(portBox);
   QVERIFY(timeoutBox);
@@ -360,23 +367,33 @@ void TestUxQt::testSettingsDialogSelectsPageNumberOcrModel() {
   hostEdit->setText(QStringLiteral("localhost"));
   portBox->setValue(11435);
   timeoutBox->setValue(25);
+  localOnlyCheckBox->setChecked(true);
   dialog.accept();
   QCOMPARE(settings.getPageNumberOcrModel(), QStringLiteral("qwen3-vl:4b"));
   QCOMPARE(settings.getOllamaHost(), QStringLiteral("localhost"));
   QCOMPARE(settings.getOllamaPort(), 11435);
   QCOMPARE(settings.getPageNumberOcrTimeoutSeconds(), 25);
+  QVERIFY(settings.isPageNumberOcrLocalOnly());
+
+  SettingsDialog reopened;
+  auto* reopenedLocalOnlyCheckBox = reopened.findChild<QCheckBox*>(QStringLiteral("pageNumberOcrLocalOnlyCheckBox"));
+  QVERIFY(reopenedLocalOnlyCheckBox);
+  QVERIFY(reopenedLocalOnlyCheckBox->isChecked());
 
   QVERIFY(settings.setPageNumberOcrModel(originalModel));
   QVERIFY(settings.setOllamaHost(originalHost));
   QVERIFY(settings.setOllamaPort(originalPort));
   QVERIFY(settings.setPageNumberOcrTimeoutSeconds(originalTimeout));
+  QVERIFY(settings.setPageNumberOcrLocalOnly(originalLocalOnly));
   settings.setOllamaModels(originalModels);
+  settings.setOllamaLocalModels(originalLocalModels);
 }
 
 void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
   QTcpServer server;
   QVERIFY(server.listen(QHostAddress::LocalHost, 0));
-  const QByteArray responseBody = R"({"models":[{"name":"qwen3-vl:8b"}]})";
+  const QByteArray responseBody
+      = R"({"models":[{"name":"qwen3-vl:8b","size":1000},{"name":"beam:cloud","size":300,"remote_host":"https://ollama.com","remote_model":"beam"}]})";
   connect(&server, &QTcpServer::newConnection, &server, [&server, responseBody] {
     QTcpSocket* const socket = server.nextPendingConnection();
     connect(socket, &QTcpSocket::readyRead, socket, [socket, responseBody] {
@@ -392,25 +409,51 @@ void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
 
   ApplicationSettings& settings = ApplicationSettings::getInstance();
   const QStringList originalModels = settings.getOllamaModels();
+  const QStringList originalLocalModels = settings.getOllamaLocalModels();
+  const bool originalLocalOnly = settings.isPageNumberOcrLocalOnly();
+  struct Restore {
+    ApplicationSettings& settings;
+    QStringList models;
+    QStringList localModels;
+    bool localOnly;
+    ~Restore() {
+      settings.setOllamaModels(models);
+      settings.setOllamaLocalModels(localModels);
+      settings.setPageNumberOcrLocalOnly(localOnly);
+    }
+  } restore{settings, originalModels, originalLocalModels, originalLocalOnly};
+  QVERIFY(settings.setPageNumberOcrLocalOnly(true));
   SettingsDialog dialog;
   auto* hostEdit = dialog.findChild<QLineEdit*>(QStringLiteral("ollamaHostEdit"));
   auto* portBox = dialog.findChild<QSpinBox*>(QStringLiteral("ollamaPortSB"));
   auto* tabWidget = dialog.findChild<QTabWidget*>(QStringLiteral("tabWidget"));
   auto* modelBox = dialog.findChild<QComboBox*>(QStringLiteral("pageNumberOcrModelBox"));
+  auto* localOnlyCheckBox = dialog.findChild<QCheckBox*>(QStringLiteral("pageNumberOcrLocalOnlyCheckBox"));
   auto* statusLabel = dialog.findChild<QLabel*>(QStringLiteral("ollamaModelsStatusLabel"));
+  auto* helpLabel = dialog.findChild<QLabel*>(QStringLiteral("pageNumberOcrHelpLabel"));
   QVERIFY(hostEdit);
   QVERIFY(portBox);
   QVERIFY(tabWidget);
   QVERIFY(modelBox);
+  QVERIFY(localOnlyCheckBox);
   QVERIFY(statusLabel);
+  QVERIFY(helpLabel);
+  QVERIFY(helpLabel->text().contains(QStringLiteral("PaddleOCR-VL-1.6")));
+  QVERIFY(helpLabel->text().contains(QStringLiteral("OvisOCR3")));
+  QVERIFY(helpLabel->text().contains(QStringLiteral("Review page-number gaps manually.")));
 
   hostEdit->setText(QStringLiteral("127.0.0.1"));
   portBox->setValue(server.serverPort());
   tabWidget->setCurrentWidget(dialog.findChild<QWidget*>(QStringLiteral("pageNumberOcrTab")));
-  QTRY_VERIFY(statusLabel->text().contains(QStringLiteral("Found 1 installed model")));
+  QTRY_VERIFY(statusLabel->text().contains(QStringLiteral("Found 1 local model")));
+  QVERIFY(localOnlyCheckBox->isChecked());
   QCOMPARE(modelBox->findData(QStringLiteral("qwen3-vl:8b")) >= 0, true);
-  QCOMPARE(settings.getOllamaModels(), QStringList{QStringLiteral("qwen3-vl:8b")});
-  settings.setOllamaModels(originalModels);
+  QCOMPARE(modelBox->findData(QStringLiteral("beam:cloud")), -1);
+  QCOMPARE(settings.getOllamaModels(),
+           (QStringList{QStringLiteral("beam:cloud"), QStringLiteral("qwen3-vl:8b")}));
+  QCOMPARE(settings.getOllamaLocalModels(), QStringList{QStringLiteral("qwen3-vl:8b")});
+  localOnlyCheckBox->setChecked(false);
+  QVERIFY(modelBox->findData(QStringLiteral("beam:cloud")) >= 0);
 }
 
 void TestUxQt::testDocumentOcrLocalOnlyPreference() {
@@ -418,13 +461,19 @@ void TestUxQt::testDocumentOcrLocalOnlyPreference() {
   struct Restore {
     ApplicationSettings& settings;
     bool localOnly;
+    bool pageNumberLocalOnly;
     QStringList models;
+    QStringList localModels;
     ~Restore() {
       settings.setDocumentOcrLocalOnly(localOnly);
+      settings.setPageNumberOcrLocalOnly(pageNumberLocalOnly);
       settings.setOllamaModels(models);
+      settings.setOllamaLocalModels(localModels);
     }
-  } restore{settings, settings.isDocumentOcrLocalOnly(), settings.getOllamaModels()};
+  } restore{settings, settings.isDocumentOcrLocalOnly(), settings.isPageNumberOcrLocalOnly(), settings.getOllamaModels(),
+            settings.getOllamaLocalModels()};
   QVERIFY(settings.setDocumentOcrLocalOnly(false));
+  QVERIFY(settings.setPageNumberOcrLocalOnly(false));
   settings.setOllamaModels({QStringLiteral("remote:cloud")});
 
   SettingsDialog dialog;
