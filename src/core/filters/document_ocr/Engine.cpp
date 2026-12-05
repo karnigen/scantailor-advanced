@@ -575,9 +575,34 @@ bool recognize(const QImage& page,
                bool singleParagraph,
                QList<Paragraph>& result,
                QString& error,
-               const TaskStatus& status) {
+               const TaskStatus& status,
+               RecognitionStatistics* statistics,
+               const RecognitionProgressCallback& progress) {
   result.clear();
   error.clear();
+  RecognitionStatistics collected;
+  QElapsedTimer totalTimer;
+  totalTimer.start();
+  struct StatisticsFinalizer {
+    RecognitionStatistics* target;
+    RecognitionStatistics& collected;
+    QElapsedTimer& timer;
+    ~StatisticsFinalizer() {
+      collected.totalMilliseconds = timer.elapsed();
+      if (target) {
+        *target = collected;
+      }
+    }
+  } statisticsFinalizer{statistics, collected, totalTimer};
+  if (statistics) {
+    *statistics = {};
+  }
+  const auto reportProgress = [&progress, &collected](RecognitionStage stage, int completed, int total) {
+    if (progress) {
+      progress(stage, completed, total, collected);
+    }
+  };
+
   status.throwIfCancelled();
   if (page.isNull() || !region.isValid() || !page.rect().contains(region)) {
     error = QStringLiteral("The OCR region must be inside the page image.");
@@ -601,47 +626,94 @@ bool recognize(const QImage& page,
     error = QStringLiteral("Could not encode the OCR region as PNG.");
     return false;
   }
+
   QList<Paragraph> otsu;
+  collected.otsuAttempted = true;
+  QElapsedTimer otsuTimer;
+  otsuTimer.start();
+  reportProgress(RecognitionStage::Otsu, 0, 1);
   if (!runTesseractHocr(imageData, region, languages, singleParagraph, 0, otsu, error, status)) {
+    collected.otsuMilliseconds = otsuTimer.elapsed();
     return false;
   }
+  collected.otsuMilliseconds = otsuTimer.elapsed();
+  collected.otsuCompleted = true;
+  collected.otsuBoxes = wordCount(otsu);
+  reportProgress(RecognitionStage::Otsu, 1, 1);
+
   QList<Paragraph> adaptiveOtsu;
+  collected.adaptiveOtsuAttempted = true;
+  QElapsedTimer adaptiveTimer;
+  adaptiveTimer.start();
+  reportProgress(RecognitionStage::AdaptiveOtsu, 0, 1);
   if (!runTesseractHocr(imageData, region, languages, singleParagraph, 1, adaptiveOtsu, error, status)) {
+    collected.adaptiveOtsuMilliseconds = adaptiveTimer.elapsed();
     return false;
   }
+  collected.adaptiveOtsuMilliseconds = adaptiveTimer.elapsed();
+  collected.adaptiveOtsuCompleted = true;
+  collected.adaptiveOtsuBoxes = wordCount(adaptiveOtsu);
+  reportProgress(RecognitionStage::AdaptiveOtsu, 1, 1);
+
   const bool adaptiveIsPrimary = wordCount(adaptiveOtsu) >= wordCount(otsu);
   const QList<Paragraph>& primary = adaptiveIsPrimary ? adaptiveOtsu : otsu;
   const QList<Paragraph>& secondary = adaptiveIsPrimary ? otsu : adaptiveOtsu;
   int primaryCount = 0;
   QVector<WordCandidate> candidates = mergeCandidates(primary, secondary, primaryCount);
+  collected.candidateBoxes = candidates.size();
   QNetworkAccessManager networkManager;
-  for (WordCandidate& candidate : candidates) {
-    status.throwIfCancelled();
-    const bool hasComparableText = std::any_of(candidate.sourceTexts.cbegin(), candidate.sourceTexts.cend(),
-                                               [](const QString& text) { return !normalizeOcrText(text).isEmpty(); });
-    if (!hasComparableText) {
-      continue;
-    }
+  if (!candidates.isEmpty()) {
+    collected.ovisAttempted = true;
+    QElapsedTimer ovisTimer;
+    ovisTimer.start();
+    reportProgress(RecognitionStage::Ovis, 0, candidates.size());
+    for (int i = 0; i < candidates.size(); ++i) {
+      status.throwIfCancelled();
+      WordCandidate& candidate = candidates[i];
+      const bool hasComparableText = std::any_of(candidate.sourceTexts.cbegin(), candidate.sourceTexts.cend(),
+                                                 [](const QString& text) { return !normalizeOcrText(text).isEmpty(); });
+      if (!hasComparableText) {
+        ++collected.rejectedWords;
+        collected.ovisMilliseconds = ovisTimer.elapsed();
+        reportProgress(RecognitionStage::Ovis, i + 1, candidates.size());
+        continue;
+      }
 
-    const int padding = qMax(2, candidate.word.box.height() / 8);
-    const QRect cropRect = candidate.word.box.adjusted(-padding, -padding, padding, padding).intersected(page.rect());
-    if (!cropRect.isValid() || cropRect.isEmpty()) {
-      error = QStringLiteral("Tesseract returned a word box outside the OCR page.");
-      return false;
+      const int padding = qMax(2, candidate.word.box.height() / 8);
+      const QRect cropRect = candidate.word.box.adjusted(-padding, -padding, padding, padding).intersected(page.rect());
+      if (!cropRect.isValid() || cropRect.isEmpty()) {
+        error = QStringLiteral("Tesseract returned a word box outside the OCR page.");
+        collected.ovisMilliseconds = ovisTimer.elapsed();
+        return false;
+      }
+      QString ovisText;
+      ++collected.ovisRequests;
+      if (!recognizeWithOvis(networkManager, page.copy(cropRect), languages, ovisText, error, status)) {
+        collected.ovisMilliseconds = ovisTimer.elapsed();
+        return false;
+      }
+      if (!ovisText.isEmpty()) {
+        candidate.confirmed
+            = std::any_of(candidate.sourceTexts.cbegin(), candidate.sourceTexts.cend(),
+                          [&ovisText](const QString& text) { return hasMinimumOcrAgreement(text, ovisText); });
+      }
+      if (candidate.confirmed) {
+        candidate.recognizedText = ovisText;
+        ++collected.confirmedWords;
+        const QString normalizedOvis = normalizeOcrText(ovisText);
+        const bool exactSourceText
+            = std::any_of(candidate.sourceTexts.cbegin(), candidate.sourceTexts.cend(),
+                          [&normalizedOvis](const QString& text) { return normalizeOcrText(text) == normalizedOvis; });
+        if (!exactSourceText) {
+          ++collected.correctedWords;
+        }
+      } else {
+        ++collected.rejectedWords;
+      }
+      collected.ovisMilliseconds = ovisTimer.elapsed();
+      reportProgress(RecognitionStage::Ovis, i + 1, candidates.size());
     }
-    QString ovisText;
-    if (!recognizeWithOvis(networkManager, page.copy(cropRect), languages, ovisText, error, status)) {
-      return false;
-    }
-    if (ovisText.isEmpty()) {
-      continue;
-    }
-    candidate.confirmed
-        = std::any_of(candidate.sourceTexts.cbegin(), candidate.sourceTexts.cend(),
-                      [&ovisText](const QString& text) { return hasMinimumOcrAgreement(text, ovisText); });
-    if (candidate.confirmed) {
-      candidate.recognizedText = ovisText;
-    }
+    collected.ovisCompleted = true;
   }
   status.throwIfCancelled();
   result = buildConfirmedParagraphs(primary, secondary, candidates, primaryCount);

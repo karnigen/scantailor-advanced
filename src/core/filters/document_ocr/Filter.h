@@ -5,16 +5,21 @@
 
 #include <QCoreApplication>
 #include <QPolygonF>
+#include <atomic>
+#include <functional>
 #include <map>
+#include <memory>
 
 #include "AbstractFilter.h"
+#include "Engine.h"
 #include "FilterResult.h"
-#include "Model.h"
 #include "PageId.h"
 #include "SafeDeletingQObjectPtr.h"
 
 class FilterData;
 class FilterOptionsWidget;
+class QLabel;
+class QProgressBar;
 class TaskStatus;
 namespace output {
 class Task;
@@ -43,11 +48,15 @@ class Filter final : public AbstractFilter {
     int paragraph;
     QString languages;
     QByteArray geometry;
+    RecognitionProgressCallback progress;
+    std::shared_ptr<std::atomic_bool> progressActive;
   };
   std::map<PageId, Page> m_pages;
   QString m_languages{"ces"};
   std::optional<Request> m_request;
   SafeDeletingQObjectPtr<FilterOptionsWidget> m_options;
+  QLabel* m_progressLabel = nullptr;
+  QProgressBar* m_progressBar = nullptr;
 };
 
 class Task {

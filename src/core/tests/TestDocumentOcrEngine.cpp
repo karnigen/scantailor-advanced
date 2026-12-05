@@ -16,7 +16,9 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <memory>
+#include <vector>
 
 namespace {
 
@@ -152,6 +154,12 @@ TEST_CASE("Document OCR pipes a cropped image to available local models and reje
   painter.end();
   QList<document_ocr::Paragraph> result;
   NullTaskStatus status;
+  document_ocr::RecognitionStatistics statistics;
+  std::vector<document_ocr::RecognitionStage> progressStages;
+  const document_ocr::RecognitionProgressCallback progress
+      = [&progressStages](document_ocr::RecognitionStage stage, int, int, const document_ocr::RecognitionStatistics&) {
+          progressStages.push_back(stage);
+        };
   REQUIRE_FALSE(document_ocr::recognize(page, crop, models + "+no-such-model", true, result, error, status));
   CHECK(error.contains("no-such-model"));
 
@@ -177,7 +185,7 @@ TEST_CASE("Document OCR pipes a cropped image to available local models and reje
   } restoreSettings{settings, previousHost, previousPort};
 
   if (qEnvironmentVariableIsSet("SCANTAILOR_DOCUMENT_OCR_REAL_OLLAMA")) {
-    const bool ok = document_ocr::recognize(page, crop, models, true, result, error, status);
+    const bool ok = document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress);
     INFO(error.toStdString());
     REQUIRE(ok);
     REQUIRE(result.size() == 1);
@@ -190,27 +198,43 @@ TEST_CASE("Document OCR pipes a cropped image to available local models and reje
 
   REQUIRE(mockOllama.listen(QHostAddress::LocalHost, 0));
   int requestCount = 0;
-  QByteArray ollamaResponse = QByteArrayLiteral("HALLO");
+  QByteArray ollamaResponse = QByteArrayLiteral("HALL0");
   startMockOllama(mockOllama, ollamaResponse, requestCount);
   REQUIRE(settings.setOllamaHost(QStringLiteral("127.0.0.1")));
   REQUIRE(settings.setOllamaPort(mockOllama.serverPort()));
 
-  const bool ok = document_ocr::recognize(page, crop, models, true, result, error, status);
+  const bool ok = document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress);
   INFO(error.toStdString());
   REQUIRE(ok);
   CHECK(requestCount > 0);
+  CHECK(statistics.otsuCompleted);
+  CHECK(statistics.adaptiveOtsuCompleted);
+  CHECK(statistics.candidateBoxes > 0);
+  CHECK(statistics.confirmedWords == 1);
+  CHECK(statistics.correctedWords == 1);
+  CHECK(statistics.otsuMilliseconds >= 0);
+  CHECK(statistics.adaptiveOtsuMilliseconds >= 0);
+  CHECK(statistics.ovisMilliseconds >= 0);
+  CHECK(std::find(progressStages.begin(), progressStages.end(), document_ocr::RecognitionStage::Otsu)
+        != progressStages.end());
+  CHECK(std::find(progressStages.begin(), progressStages.end(), document_ocr::RecognitionStage::AdaptiveOtsu)
+        != progressStages.end());
+  CHECK(std::find(progressStages.begin(), progressStages.end(), document_ocr::RecognitionStage::Ovis)
+        != progressStages.end());
   REQUIRE(result.size() == 1);
   CHECK(result.first().recognizedWith == models);
   REQUIRE_FALSE(result.first().lines.isEmpty());
   REQUIRE_FALSE(result.first().lines.first().words.isEmpty());
   const auto& word = result.first().lines.first().words.first();
-  CHECK(word.text == QStringLiteral("HALLO"));
+  CHECK(word.text == QStringLiteral("HALL0"));
   CHECK(crop.contains(word.box));
 
   const int confirmedRequestCount = requestCount;
   ollamaResponse = QByteArrayLiteral("UNRELATED");
   result.clear();
-  REQUIRE(document_ocr::recognize(page, crop, models, true, result, error, status));
+  REQUIRE(document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress));
   CHECK(result.isEmpty());
   CHECK(requestCount > confirmedRequestCount);
+  CHECK(statistics.confirmedWords == 0);
+  CHECK(statistics.rejectedWords == statistics.candidateBoxes);
 }

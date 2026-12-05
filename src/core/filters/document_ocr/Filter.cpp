@@ -7,8 +7,11 @@
 #include <QFileDialog>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMetaObject>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
+#include <QProgressBar>
 #include <QVBoxLayout>
 #include <stdexcept>
 #include <utility>
@@ -82,6 +85,65 @@ QByteArray rasterKey(const QImage& image, const TaskStatus& status) {
   }
   return hash.result().toHex();
 }
+
+QString formatDuration(const qint64 milliseconds) {
+  if (milliseconds < 1000) {
+    return Filter::tr("%1 ms").arg(milliseconds);
+  }
+  return Filter::tr("%1 s").arg(double(milliseconds) / 1000.0, 0, 'f', 1);
+}
+
+QString statisticsSummary(const RecognitionStatistics& statistics) {
+  QStringList lines;
+  if (statistics.otsuAttempted) {
+    lines.append(Filter::tr("Tesseract Otsu: %1 word boxes (%2)")
+                     .arg(statistics.otsuBoxes)
+                     .arg(formatDuration(statistics.otsuMilliseconds)));
+  }
+  if (statistics.adaptiveOtsuAttempted) {
+    lines.append(Filter::tr("Tesseract Adaptive Otsu: %1 word boxes (%2)")
+                     .arg(statistics.adaptiveOtsuBoxes)
+                     .arg(formatDuration(statistics.adaptiveOtsuMilliseconds)));
+  }
+  if (statistics.otsuCompleted || statistics.adaptiveOtsuCompleted) {
+    lines.append(Filter::tr("Distinct word boxes: %1").arg(statistics.candidateBoxes));
+  }
+  if (statistics.ovisAttempted) {
+    lines.append(Filter::tr("OvisOCR3: %1 confirmed, %2 rejected, %3 corrected; %4 requests (%5)")
+                     .arg(statistics.confirmedWords)
+                     .arg(statistics.rejectedWords)
+                     .arg(statistics.correctedWords)
+                     .arg(statistics.ovisRequests)
+                     .arg(formatDuration(statistics.ovisMilliseconds)));
+  }
+  if (statistics.otsuAttempted || statistics.adaptiveOtsuAttempted) {
+    lines.append(Filter::tr("Total OCR time: %1").arg(formatDuration(statistics.totalMilliseconds)));
+  }
+  return lines.join(QLatin1Char('\n'));
+}
+
+QString progressMessage(const RecognitionStage stage,
+                        const int completed,
+                        const int total,
+                        const RecognitionStatistics& statistics) {
+  switch (stage) {
+    case RecognitionStage::Otsu:
+      return completed == 0 ? Filter::tr("Tesseract Otsu is detecting word boxes…")
+                            : Filter::tr("Tesseract Otsu found %1 word boxes (%2).")
+                                  .arg(statistics.otsuBoxes)
+                                  .arg(formatDuration(statistics.otsuMilliseconds));
+    case RecognitionStage::AdaptiveOtsu:
+      return completed == 0 ? Filter::tr("Tesseract Adaptive Otsu is detecting word boxes…")
+                            : Filter::tr("Tesseract Adaptive Otsu found %1 word boxes (%2).")
+                                  .arg(statistics.adaptiveOtsuBoxes)
+                                  .arg(formatDuration(statistics.adaptiveOtsuMilliseconds));
+    case RecognitionStage::Ovis:
+      return Filter::tr("OvisOCR3 is confirming word box %1 of %2…").arg(qMin(completed + 1, total)).arg(total);
+    case RecognitionStage::Complete:
+      return statisticsSummary(statistics);
+  }
+  return {};
+}
 }  // namespace
 
 Filter::Filter() : m_options(new FilterOptionsWidget) {
@@ -91,6 +153,17 @@ Filter::Filter() : m_options(new FilterOptionsWidget) {
          "Recognize the page in its original resolution. Select a paragraph to change its OCR language."));
   hint->setWordWrap(true);
   layout->addWidget(hint);
+  m_progressLabel = new QLabel(m_options.get());
+  m_progressLabel->setAccessibleName(tr("OCR progress"));
+  m_progressLabel->setWordWrap(true);
+  m_progressLabel->setTextFormat(Qt::PlainText);
+  m_progressLabel->hide();
+  layout->addWidget(m_progressLabel);
+  m_progressBar = new QProgressBar(m_options.get());
+  m_progressBar->setAccessibleName(tr("OCR progress"));
+  m_progressBar->setTextVisible(false);
+  m_progressBar->hide();
+  layout->addWidget(m_progressBar);
   layout->addStretch();
 }
 Filter::~Filter() = default;
@@ -172,6 +245,9 @@ class Task::Result final : public FilterResult {
     if (image.isNull()) {
       return;
     }
+    owner->m_progressLabel->clear();
+    owner->m_progressLabel->hide();
+    owner->m_progressBar->hide();
     if (changed) {
       owner->m_pages[id] = page;
       emit owner->m_options->projectSettingsChanged();
@@ -180,7 +256,34 @@ class Task::Result final : public FilterResult {
     editor->display(image, page, owner->m_languages, languages, message);
     const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs) {
       editor->setEnabled(false);
-      filter->m_request = Filter::Request{id, index, langs, key};
+      filter->m_progressLabel->setText(Filter::tr("Starting Document OCR…"));
+      filter->m_progressLabel->show();
+      filter->m_progressBar->setRange(0, 0);
+      filter->m_progressBar->show();
+
+      const auto progressActive = std::make_shared<std::atomic_bool>(true);
+      const QPointer<QLabel> progressLabel(filter->m_progressLabel);
+      const QPointer<QProgressBar> progressBar(filter->m_progressBar);
+      RecognitionProgressCallback progress
+          = [progressActive, progressLabel, progressBar](const RecognitionStage stage, const int completed,
+                                                         const int total, const RecognitionStatistics& statistics) {
+              QMetaObject::invokeMethod(
+                  QCoreApplication::instance(),
+                  [progressActive, progressLabel, progressBar, stage, completed, total, statistics] {
+                    if (!progressActive->load(std::memory_order_relaxed) || !progressLabel || !progressBar) {
+                      return;
+                    }
+                    progressLabel->setText(progressMessage(stage, completed, total, statistics));
+                    if (stage == RecognitionStage::Ovis && total > 0) {
+                      progressBar->setRange(0, total);
+                      progressBar->setValue(completed);
+                    } else {
+                      progressBar->setRange(0, 0);
+                    }
+                  },
+                  Qt::QueuedConnection);
+            };
+      filter->m_request = Filter::Request{id, index, langs, key, std::move(progress), progressActive};
       emit filter->m_options->reloadRequested();
     };
     QObject::connect(editor, &Editor::recognizePage, editor, [request](const QString& langs) { request(-1, langs); });
@@ -225,6 +328,15 @@ class Task::Result final : public FilterResult {
 };
 
 FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, const QPolygonF& content) {
+  struct ProgressDeactivation {
+    std::shared_ptr<std::atomic_bool> active;
+    ~ProgressDeactivation() {
+      if (active) {
+        active->store(false, std::memory_order_relaxed);
+      }
+    }
+  } progressDeactivation{m_request ? m_request->progressActive : nullptr};
+
   status.throwIfCancelled();
   if (m_next) {
     return m_next->process(status, data, content);
@@ -249,8 +361,12 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
     } else {
       QList<Paragraph> recognized;
+      RecognitionStatistics statistics;
+      QString recognitionError;
       const auto region = index < 0 ? result->image.rect() : page.paragraphs.at(index).box;
-      if (recognize(result->image, region, m_request->languages, index >= 0, recognized, result->message, status)) {
+      if (recognize(result->image, region, m_request->languages, index >= 0, recognized, recognitionError, status,
+                    &statistics, m_request->progress)) {
+        result->message.clear();
         if (recognized.isEmpty()) {
           result->message = Filter::tr("No text was found. Existing text was kept.");
         } else {
@@ -269,6 +385,15 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           page.stale = false;
           result->changed = true;
         }
+      } else {
+        result->message = recognitionError;
+      }
+      const QString summary = statisticsSummary(statistics);
+      if (!summary.isEmpty()) {
+        if (!result->message.isEmpty()) {
+          result->message.append(QStringLiteral("\n\n"));
+        }
+        result->message.append(summary);
       }
     }
   }
