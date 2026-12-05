@@ -86,8 +86,9 @@ QByteArray rasterKey(const QImage& image, const TaskStatus& status) {
 
 Filter::Filter() : m_options(new FilterOptionsWidget) {
   auto* layout = new QVBoxLayout(m_options.get());
-  auto* hint
-      = new QLabel(tr("Recognize the page in its original resolution. Select a paragraph to change its OCR language."));
+  auto* hint = new QLabel(
+      tr("Tesseract finds word boxes using Otsu and Adaptive Otsu; OvisOCR3 via Ollama confirms their text. "
+         "Recognize the page in its original resolution. Select a paragraph to change its OCR language."));
   hint->setWordWrap(true);
   layout->addWidget(hint);
   layout->addStretch();

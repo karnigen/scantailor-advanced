@@ -1,14 +1,66 @@
 // SPDX-FileCopyrightText: 2026 project contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "../ApplicationSettings.h"
 #include "../NullTaskStatus.h"
 #include "../filters/document_ocr/Engine.h"
 
+#include <QCoreApplication>
 #include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
+#include <QTcpServer>
+#include <QTcpSocket>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+
+#include <memory>
+
+namespace {
+
+void startMockOllama(QTcpServer& server, const QByteArray& responseText, int& requestCount) {
+  QObject::connect(&server, &QTcpServer::newConnection, &server, [&server, &responseText, &requestCount] {
+    while (QTcpSocket* socket = server.nextPendingConnection()) {
+      auto requestData = std::make_shared<QByteArray>();
+      auto responseSent = std::make_shared<bool>(false);
+      QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                       [socket, requestData, responseSent, &responseText, &requestCount] {
+                         if (*responseSent) {
+                           return;
+                         }
+                         *requestData += socket->readAll();
+                         const qsizetype headerEnd = requestData->indexOf("\r\n\r\n");
+                         if (headerEnd < 0) {
+                           return;
+                         }
+                         int contentLength = 0;
+                         for (QByteArray header : requestData->left(headerEnd).split('\n')) {
+                           header = header.trimmed();
+                           if (header.toLower().startsWith("content-length:")) {
+                             contentLength = header.mid(header.indexOf(':') + 1).trimmed().toInt();
+                           }
+                         }
+                         if (requestData->size() < headerEnd + 4 + contentLength) {
+                           return;
+                         }
+                         *responseSent = true;
+                         ++requestCount;
+                         const QByteArray body
+                             = QJsonDocument(QJsonObject{{QStringLiteral("response"), QString::fromUtf8(responseText)},
+                                                         {QStringLiteral("done"), true}})
+                                   .toJson(QJsonDocument::Compact);
+                         socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                                       + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
+                         socket->disconnectFromHost();
+                       });
+      QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    }
+  });
+}
+
+}  // namespace
 
 TEST_CASE("Document OCR preserves reading order, block identity and crop geometry") {
   const QByteArray hocr = R"(<html lang="en"><body><div class="ocr_page">
@@ -52,6 +104,13 @@ TEST_CASE("Document OCR preserves reading order, block identity and crop geometr
   CHECK(result[2].lines.first().words.first().text == "&");
 }
 
+TEST_CASE("Document OCR requires readable text and tolerates case, accents and punctuation differences") {
+  CHECK(document_ocr::hasMinimumOcrAgreement(QStringLiteral("Příliš,"), QStringLiteral("PRILIS")));
+  CHECK(document_ocr::hasMinimumOcrAgreement(QStringLiteral("Praha-123"), QStringLiteral("PRAHA 123")));
+  CHECK_FALSE(document_ocr::hasMinimumOcrAgreement(QStringLiteral("..."), QStringLiteral("...")));
+  CHECK_FALSE(document_ocr::hasMinimumOcrAgreement(QStringLiteral("Příliš"), QStringLiteral("Köln")));
+}
+
 TEST_CASE("Document OCR does not label mixed text as monolingual or accept out-of-crop geometry") {
   const QByteArray hocr = R"(<div class="ocr_page"><div class="ocr_carea">
     <p class="ocr_par" lang="ces" title="bbox 0 0 100 20"><span class="ocr_line" title="bbox 0 0 100 20">
@@ -73,11 +132,7 @@ TEST_CASE("Document OCR pipes a cropped image to available local models and reje
   if (available.isEmpty()) {
     SKIP(error.toStdString());
   }
-  const QString models
-      = available.contains("ces") && available.contains("deu") ? QStringLiteral("ces+deu") : QStringLiteral("eng");
-  if (models == "eng" && !available.contains(models)) {
-    SKIP("Test requires local Czech and German models, or English.");
-  }
+  const QString models = available.contains("eng") ? QStringLiteral("eng") : available.first();
   // Raster letters keep this test independent of fonts, displays and QGuiApplication.
   constexpr const char* rows[]
       = {"X...X...XXX...X......X.......XXX.", "X...X..X...X..X......X......X...X", "X...X..X...X..X......X......X...X",
@@ -99,14 +154,63 @@ TEST_CASE("Document OCR pipes a cropped image to available local models and reje
   NullTaskStatus status;
   REQUIRE_FALSE(document_ocr::recognize(page, crop, models + "+no-such-model", true, result, error, status));
   CHECK(error.contains("no-such-model"));
+
+  std::unique_ptr<QCoreApplication> application;
+  if (!QCoreApplication::instance()) {
+    static int argc = 1;
+    static char appName[] = "core_tests";
+    static char* argv[] = {appName, nullptr};
+    application = std::make_unique<QCoreApplication>(argc, argv);
+  }
+  QTcpServer mockOllama;
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const QString previousHost = settings.getOllamaHost();
+  const int previousPort = settings.getOllamaPort();
+  struct RestoreOllamaSettings {
+    ApplicationSettings& settings;
+    QString host;
+    int port;
+    ~RestoreOllamaSettings() {
+      settings.setOllamaHost(host);
+      settings.setOllamaPort(port);
+    }
+  } restoreSettings{settings, previousHost, previousPort};
+
+  if (qEnvironmentVariableIsSet("SCANTAILOR_DOCUMENT_OCR_REAL_OLLAMA")) {
+    const bool ok = document_ocr::recognize(page, crop, models, true, result, error, status);
+    INFO(error.toStdString());
+    REQUIRE(ok);
+    REQUIRE(result.size() == 1);
+    REQUIRE_FALSE(result.first().lines.isEmpty());
+    REQUIRE_FALSE(result.first().lines.first().words.isEmpty());
+    CHECK(
+        document_ocr::hasMinimumOcrAgreement(QStringLiteral("HALLO"), result.first().lines.first().words.first().text));
+    return;
+  }
+
+  REQUIRE(mockOllama.listen(QHostAddress::LocalHost, 0));
+  int requestCount = 0;
+  QByteArray ollamaResponse = QByteArrayLiteral("HALLO");
+  startMockOllama(mockOllama, ollamaResponse, requestCount);
+  REQUIRE(settings.setOllamaHost(QStringLiteral("127.0.0.1")));
+  REQUIRE(settings.setOllamaPort(mockOllama.serverPort()));
+
   const bool ok = document_ocr::recognize(page, crop, models, true, result, error, status);
   INFO(error.toStdString());
   REQUIRE(ok);
+  CHECK(requestCount > 0);
   REQUIRE(result.size() == 1);
   CHECK(result.first().recognizedWith == models);
   REQUIRE_FALSE(result.first().lines.isEmpty());
   REQUIRE_FALSE(result.first().lines.first().words.isEmpty());
   const auto& word = result.first().lines.first().words.first();
-  CHECK_FALSE(word.text.isEmpty());
+  CHECK(word.text == QStringLiteral("HALLO"));
   CHECK(crop.contains(word.box));
+
+  const int confirmedRequestCount = requestCount;
+  ollamaResponse = QByteArrayLiteral("UNRELATED");
+  result.clear();
+  REQUIRE(document_ocr::recognize(page, crop, models, true, result, error, status));
+  CHECK(result.isEmpty());
+  CHECK(requestCount > confirmedRequestCount);
 }

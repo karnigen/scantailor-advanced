@@ -13,6 +13,8 @@ class TaskStatus;
 namespace document_ocr {
 QStringList installedLanguages(QString& error);
 
+bool hasMinimumOcrAgreement(const QString& tesseractText, const QString& ovisText);
+
 bool recognize(const QImage& page,
                const QRect& region,
                const QString& languages,
