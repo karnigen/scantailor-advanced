@@ -650,6 +650,12 @@ void TestUxQt::testDocumentOcrApplyDialogScopes() {
   buttons->button(QDialogButtonBox::Ok)->click();
   QCOMPARE(recognition.selectedPages(), (std::set<PageId>{first, second, third}));
 
+  document_ocr::ApplyDialog unconfirmed(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::Confirmation,
+                                        false);
+  auto* unconfirmedCheckbox = unconfirmed.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmationValue"));
+  QVERIFY(unconfirmedCheckbox);
+  QVERIFY(!unconfirmedCheckbox->isChecked());
+
   document_ocr::ApplyDialog confirmation(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::Confirmation,
                                          true);
   auto* confirmed = confirmation.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmationValue"));
