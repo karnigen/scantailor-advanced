@@ -1372,6 +1372,44 @@ void TestMainWindowAsync::documentOcrRetainsOtherParagraphs() {
   QCOMPARE(restored->paragraphs.last().languageOverride, QString("deu"));
 }
 
+void TestMainWindowAsync::documentOcrRasterExportUsesCancelableModalDialog() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage scan(320, 240, QImage::Format_RGB32);
+  scan.fill(Qt::white);
+  const QString imagePath = directory.filePath(QStringLiteral("page.png"));
+  QVERIFY(scan.save(imagePath));
+  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(imagePath)),
+                                                ImageMetadata(scan.size(), Dpi(300, 300)), 1, false, false)};
+
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  QVERIFY(window.isProjectLoaded());
+  QVERIFY(!window.isBatchProcessingInProgress());
+  QVERIFY(window.m_documentOcrRecognitionPages.empty());
+  const PageSequence pages(window.newPageSelectionAccessor().allPages());
+  QVERIFY(pages.numPages() > 0);
+  const PageInfo page = *pages.begin();
+
+  window.requestDocumentOcrRasterExport({page.id()});
+  QVERIFY(window.m_documentOcrRasterExportInProgress);
+  QPointer<QDialog> dialog = window.m_documentOcrRasterExportDialog;
+  QVERIFY(dialog);
+  QCOMPARE(dialog->objectName(), QStringLiteral("documentOcrRasterExportProgressDialog"));
+  QVERIFY(dialog->isVisible());
+  QCOMPARE(dialog->windowModality(), Qt::WindowModal);
+  QPushButton* cancelButton = window.m_documentOcrRasterExportCancelButton;
+  QVERIFY(cancelButton);
+  cancelButton->click();
+  QVERIFY(!cancelButton->isEnabled());
+  QCOMPARE(cancelButton->text(), QStringLiteral("Cancelling…"));
+
+  QTRY_VERIFY_WITH_TIMEOUT(!window.m_documentOcrRasterExportInProgress, 10000);
+  QVERIFY(dialog.isNull() || !dialog->isVisible());
+}
+
 void TestMainWindowAsync::saveProjectPromptUsesActionButtons() {
   MainWindow window;
   bool promptShown = false;

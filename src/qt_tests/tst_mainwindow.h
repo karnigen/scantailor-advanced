@@ -54,5 +54,6 @@ class TestMainWindowAsync : public QObject {
   void pageNumberStatisticsNavigateMainWindow();
   void dewarpPersistsAndInvalidatesOutput();
   void documentOcrRetainsOtherParagraphs();
+  void documentOcrRasterExportUsesCancelableModalDialog();
   void stageSwitchBenchmark();
 };

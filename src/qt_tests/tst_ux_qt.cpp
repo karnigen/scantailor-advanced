@@ -475,26 +475,6 @@ void TestUxQt::testDocumentOcrRasterExportControl() {
   QCOMPARE(exportRequested.size(), 1);
 }
 
-void TestUxQt::testDocumentOcrRasterExportCancellationControl() {
-  document_ocr::OptionsWidget options;
-  auto* cancelButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrCancelRasterExport"));
-  QVERIFY(cancelButton);
-  QVERIFY(cancelButton->isHidden());
-
-  QSignalSpy cancelRequested(&options, &document_ocr::OptionsWidget::rasterExportCancelRequested);
-  options.setRasterExportActive(true);
-  QVERIFY(!cancelButton->isHidden());
-  QVERIFY(cancelButton->isEnabled());
-  QTest::mouseClick(cancelButton, Qt::LeftButton);
-  QCOMPARE(cancelRequested.size(), 1);
-
-  options.setRasterExportActive(true, true);
-  QVERIFY(!cancelButton->isEnabled());
-  QCOMPARE(cancelButton->text(), QStringLiteral("Cancelling…"));
-  options.setRasterExportActive(false);
-  QVERIFY(cancelButton->isHidden());
-}
-
 void TestUxQt::testDocumentOcrRasterExportWritesPngAtProjectDpi() {
   QTemporaryDir directory;
   QVERIFY(directory.isValid());

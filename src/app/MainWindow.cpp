@@ -44,6 +44,7 @@
 #include <QPainter>
 #include <QPalette>
 #include <QProcess>
+#include <QProgressBar>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QResource>
@@ -585,6 +586,7 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
                                     const std::filesystem::path& outDir,
                                     const std::filesystem::path& projectFilePath,
                                     const ProjectReader* projectReader) {
+  closeDocumentOcrRasterExportDialog();
   stopBatchProcessing(CLEAR_MAIN_AREA);
   cancelPageNumberRecognitionQueue();
   m_documentOcrRecognitionQueue->cancelAndClear();
@@ -1019,7 +1021,6 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   }
   if (auto* documentOcrOptions = qobject_cast<document_ocr::OptionsWidget*>(widget)) {
     documentOcrOptions->setRecognitionActive(!m_documentOcrRecognitionPages.empty());
-    documentOcrOptions->setRasterExportActive(m_documentOcrRasterExportInProgress, m_documentOcrRasterExportCancelled);
     updateDocumentOcrConfirmationStats();
     connect(documentOcrOptions, &document_ocr::OptionsWidget::recognitionDialogRequested, this,
             &MainWindow::showDocumentOcrRecognitionDialog);
@@ -1027,8 +1028,6 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
             &MainWindow::showDocumentOcrConfirmationDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::rasterExportRequested, this,
             &MainWindow::showDocumentOcrRasterExportDialog);
-    connect(documentOcrOptions, &document_ocr::OptionsWidget::rasterExportCancelRequested, this,
-            &MainWindow::cancelDocumentOcrRasterExport);
   }
 }  // MainWindow::setOptionsWidget
 
@@ -1965,6 +1964,37 @@ void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requeste
 
   m_documentOcrRecognitionTotal = static_cast<int>(m_documentOcrRecognitionPages.size());
   m_documentOcrRecognitionCompleted = 0;
+  auto* dialog = new QDialog(this);
+  dialog->setObjectName(QStringLiteral("documentOcrRasterExportProgressDialog"));
+  dialog->setWindowTitle(tr("Export OCR Input PNGs"));
+  dialog->setWindowModality(Qt::WindowModal);
+  dialog->setWindowFlag(Qt::WindowCloseButtonHint, false);
+  auto* layout = new QVBoxLayout(dialog);
+  m_documentOcrRasterExportProgressLabel = new QLabel(dialog);
+  m_documentOcrRasterExportProgressLabel->setObjectName(QStringLiteral("documentOcrRasterExportProgressLabel"));
+  m_documentOcrRasterExportProgressLabel->setWordWrap(true);
+  layout->addWidget(m_documentOcrRasterExportProgressLabel);
+  m_documentOcrRasterExportProgressBar = new QProgressBar(dialog);
+  m_documentOcrRasterExportProgressBar->setObjectName(QStringLiteral("documentOcrRasterExportProgressBar"));
+  m_documentOcrRasterExportProgressBar->setRange(0, m_documentOcrRecognitionTotal);
+  layout->addWidget(m_documentOcrRasterExportProgressBar);
+  auto* buttonLayout = new QHBoxLayout;
+  buttonLayout->addStretch();
+  m_documentOcrRasterExportCancelButton = new QPushButton(tr("Cancel"), dialog);
+  m_documentOcrRasterExportCancelButton->setObjectName(QStringLiteral("documentOcrRasterExportCancel"));
+  buttonLayout->addWidget(m_documentOcrRasterExportCancelButton);
+  layout->addLayout(buttonLayout);
+  dialog->setMinimumWidth(420);
+  m_documentOcrRasterExportDialog = dialog;
+  connect(m_documentOcrRasterExportCancelButton, &QPushButton::clicked, this,
+          &MainWindow::cancelDocumentOcrRasterExport);
+  connect(dialog, &QDialog::rejected, this, [this] {
+    if (m_documentOcrRasterExportInProgress && m_documentOcrRasterExportDialog) {
+      cancelDocumentOcrRasterExport();
+      m_documentOcrRasterExportDialog->show();
+    }
+  });
+  dialog->show();
   updateDocumentOcrRecognitionControls();
   feedDocumentOcrRecognitionQueue();
 }
@@ -1982,12 +2012,45 @@ void MainWindow::cancelDocumentOcrRasterExport() {
   if (m_activeDocumentOcrRecognitionTask) {
     m_activeDocumentOcrRecognitionTask->cancel();
   }
-  if (m_stages) {
-    const auto options = m_stages->documentOcrFilter()->optionsWidget();
-    options->setRasterExportActive(true, true);
-    options->setProgress(tr("Cancelling OCR input export…"), m_documentOcrRecognitionCompleted,
-                         m_documentOcrRecognitionTotal);
+  if (m_documentOcrRasterExportProgressLabel) {
+    m_documentOcrRasterExportProgressLabel->setText(tr("Cancelling OCR input export…"));
   }
+  if (m_documentOcrRasterExportCancelButton) {
+    m_documentOcrRasterExportCancelButton->setText(tr("Cancelling…"));
+    m_documentOcrRasterExportCancelButton->setEnabled(false);
+  }
+}
+
+void MainWindow::closeDocumentOcrRasterExportDialog() {
+  if (!m_documentOcrRasterExportDialog) {
+    return;
+  }
+  QDialog* dialog = m_documentOcrRasterExportDialog;
+  m_documentOcrRasterExportDialog = nullptr;
+  m_documentOcrRasterExportProgressLabel = nullptr;
+  m_documentOcrRasterExportProgressBar = nullptr;
+  m_documentOcrRasterExportCancelButton = nullptr;
+  dialog->accept();
+  dialog->deleteLater();
+}
+
+void MainWindow::updateDocumentOcrRasterExportProgress() {
+  if (!m_documentOcrRasterExportDialog || !m_documentOcrRasterExportProgressLabel
+      || !m_documentOcrRasterExportProgressBar) {
+    return;
+  }
+  const int total = m_documentOcrRecognitionTotal;
+  const int completed = m_documentOcrRecognitionCompleted;
+  if (m_documentOcrRasterExportCancelled) {
+    m_documentOcrRasterExportProgressLabel->setText(tr("Cancelling OCR input export…"));
+    return;
+  }
+  const QString pageProgress = completed < total
+                                   ? tr("Exporting OCR input image %1 of %2…").arg(completed + 1).arg(total)
+                                   : tr("Finishing OCR input export…");
+  m_documentOcrRasterExportProgressLabel->setText(pageProgress);
+  m_documentOcrRasterExportProgressBar->setRange(0, total);
+  m_documentOcrRasterExportProgressBar->setValue(completed);
 }
 
 void MainWindow::feedDocumentOcrRecognitionQueue() {
@@ -2034,7 +2097,7 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
   auto* options = m_stages->documentOcrFilter()->optionsWidget();
   const bool active = !m_documentOcrRecognitionPages.empty();
   options->setRecognitionActive(active);
-  options->setRasterExportActive(m_documentOcrRasterExportInProgress, m_documentOcrRasterExportCancelled);
+  updateDocumentOcrRasterExportProgress();
   if (m_curFilter == m_stages->documentOcrFilterIdx()) {
     if (auto* editor = qobject_cast<document_ocr::Editor*>(m_imageFrameLayout->currentWidget())) {
       editor->setEnabled(!active);
@@ -2246,25 +2309,27 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
       if (rasterExport && m_documentOcrRecognitionPages.empty()) {
         const QString exportedCount
             = QString::number(m_documentOcrRecognitionTotal - m_documentOcrRasterExportFailures.size());
-        if (m_documentOcrRasterExportFailures.empty()) {
-          QMessageBox::information(
-              this, tr("OCR Input Export Complete"),
-              tr("Exported %1 OCR input image(s) to %2.").arg(exportedCount, m_documentOcrRasterExportDirectory));
-        } else {
-          QMessageBox messageBox(QMessageBox::Warning, tr("OCR Input Export Incomplete"),
-                                 tr("Exported %1 of %2 OCR input image(s) to %3.")
-                                     .arg(exportedCount)
-                                     .arg(m_documentOcrRecognitionTotal)
-                                     .arg(m_documentOcrRasterExportDirectory),
-                                 QMessageBox::Ok, this);
-          messageBox.setDetailedText(m_documentOcrRasterExportFailures.join(QLatin1Char('\n')));
-          messageBox.exec();
-        }
+        const bool succeeded = m_documentOcrRasterExportFailures.empty();
+        const QString details = m_documentOcrRasterExportFailures.join(QLatin1Char('\n'));
+        const QString directory = m_documentOcrRasterExportDirectory;
+        const int total = m_documentOcrRecognitionTotal;
         m_documentOcrRasterExportFailures.clear();
         m_documentOcrRasterExportInProgress = false;
         m_documentOcrRasterExportCancelled = false;
         m_documentOcrRecognitionTotal = 0;
         m_documentOcrRecognitionCompleted = 0;
+        closeDocumentOcrRasterExportDialog();
+        if (succeeded) {
+          QMessageBox::information(this, tr("OCR Input Export Complete"),
+                                   tr("Exported %1 OCR input image(s) to %2.").arg(exportedCount, directory));
+        } else {
+          QMessageBox messageBox(
+              QMessageBox::Warning, tr("OCR Input Export Incomplete"),
+              tr("Exported %1 of %2 OCR input image(s) to %3.").arg(exportedCount).arg(total).arg(directory),
+              QMessageBox::Ok, this);
+          messageBox.setDetailedText(details);
+          messageBox.exec();
+        }
       }
       updateDocumentOcrRecognitionControls();
     } else if (rasterExport && m_documentOcrRasterExportCancelled) {
@@ -2275,6 +2340,7 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
       m_documentOcrRasterExportFailures.clear();
       m_documentOcrRecognitionTotal = 0;
       m_documentOcrRecognitionCompleted = 0;
+      closeDocumentOcrRasterExportDialog();
       updateDocumentOcrRecognitionControls();
       QMainWindow::statusBar()->showMessage(message, 8000);
     }

@@ -28,7 +28,6 @@ OptionsWidget::OptionsWidget()
       m_textLanguage(new QPushButton(tr("Set text language…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
       m_exportRasters(new QPushButton(tr("Export OCR input PNGs…"), this)),
-      m_cancelRasterExport(new QPushButton(tr("Cancel export"), this)),
       m_confirmationStats(new QLabel(this)),
       m_confirm(new QCheckBox(tr("Confirmed page"), this)),
       m_status(new QLabel(this)),
@@ -102,9 +101,6 @@ OptionsWidget::OptionsWidget()
   m_progressBar->setTextVisible(false);
   m_progressBar->hide();
   layout->addWidget(m_progressBar);
-  m_cancelRasterExport->setObjectName(QStringLiteral("documentOcrCancelRasterExport"));
-  m_cancelRasterExport->hide();
-  layout->addWidget(m_cancelRasterExport);
   layout->addStretch();
 
   connect(m_recognize, &QPushButton::clicked, this, &OptionsWidget::recognitionDialogRequested);
@@ -116,7 +112,6 @@ OptionsWidget::OptionsWidget()
   connect(m_recognizeParagraph, &QPushButton::clicked, this, &OptionsWidget::paragraphRecognitionRequested);
   connect(m_confirm, &QCheckBox::toggled, this, &OptionsWidget::confirmationChanged);
   connect(m_exportRasters, &QPushButton::clicked, this, &OptionsWidget::rasterExportRequested);
-  connect(m_cancelRasterExport, &QPushButton::clicked, this, &OptionsWidget::rasterExportCancelRequested);
   refreshPageControls();
 }
 
@@ -126,12 +121,6 @@ void OptionsWidget::setRecognitionActive(const bool active) {
   m_applyConfirmation->setEnabled(!active);
   m_exportRasters->setEnabled(!active);
   refreshPageControls();
-}
-
-void OptionsWidget::setRasterExportActive(const bool active, const bool cancelling) {
-  m_cancelRasterExport->setVisible(active);
-  m_cancelRasterExport->setEnabled(active && !cancelling);
-  m_cancelRasterExport->setText(cancelling ? tr("Cancelling…") : tr("Cancel export"));
 }
 
 void OptionsWidget::setProgress(const QString& text, const int completed, const int total) {

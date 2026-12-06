@@ -54,6 +54,10 @@ class QThread;
 class WorkerThreadPool;
 class ProjectReader;
 class DebugImages;
+class QDialog;
+class QLabel;
+class QProgressBar;
+class QPushButton;
 class ContentBoxPropagator;
 class PageOrientationPropagator;
 class ProjectCreationContext;
@@ -178,6 +182,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   void requestDocumentOcrRasterExport(const std::set<PageId>& pages);
 
   void cancelDocumentOcrRasterExport();
+  void closeDocumentOcrRasterExportDialog();
+  void updateDocumentOcrRasterExportProgress();
 
   void feedDocumentOcrRecognitionQueue();
 
@@ -440,6 +446,10 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   QStringList m_documentOcrRasterExportFailures;
   bool m_documentOcrRasterExportInProgress = false;
   bool m_documentOcrRasterExportCancelled = false;
+  QPointer<QDialog> m_documentOcrRasterExportDialog;
+  QPointer<QLabel> m_documentOcrRasterExportProgressLabel;
+  QPointer<QProgressBar> m_documentOcrRasterExportProgressBar;
+  QPointer<QPushButton> m_documentOcrRasterExportCancelButton;
   std::weak_ptr<BackgroundTask> m_interactiveTask;
   QStackedLayout* m_imageFrameLayout;
   QStackedLayout* m_optionsFrameLayout;
