@@ -365,6 +365,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   bool checkReadyForOutput(const PageId* ignore = nullptr) const;
 
+  int countOutputPagesNeedingProcessing(const PageSequence& pages);
+
   void loadPageInteractive(const PageInfo& page);
 
   void feedPageNumberRecognitionQueue();

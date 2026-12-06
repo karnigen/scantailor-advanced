@@ -19,6 +19,7 @@
 #include <ProcessingTaskQueue.h>
 #include <ProjectPages.h>
 #include <StageSequence.h>
+#include <TiffWriter.h>
 #include <Units.h>
 #include <UnitsProvider.h>
 #include <WorkerThreadPool.h>
@@ -1659,6 +1660,46 @@ void TestMainWindowAsync::pdfToImagesMenuRequiresNoLoadedProject() {
 
   QVERIFY(window.isProjectLoaded());
   QVERIFY(!window.menuPdfToImages->isEnabled());
+}
+
+void TestMainWindowAsync::imageAndPdfExportsRequireCurrentOutputPages() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+
+  const QString imagePath = directory.filePath(QStringLiteral("page.png"));
+  QImage image(100, 120, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  QVERIFY(image.save(imagePath));
+  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(imagePath)),
+                                                ImageMetadata(image.size(), Dpi(300, 300)), 1, false, false)};
+
+  MainWindow window;
+  window.show();
+  const QString outputDirectory = directory.filePath(QStringLiteral("out"));
+  QVERIFY(QDir().mkpath(outputDirectory));
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(outputDirectory));
+  const PageInfo page = *window.newPageSelectionAccessor().allPages().begin();
+  const QString staleOutputPath = core::toQString(window.m_outFileNameGen.filePathFor(page.id()));
+  QVERIFY(TiffWriter::writeImage(staleOutputPath, image));
+
+  const auto warningForExport = [&window](const std::function<void()>& exportAction) {
+    QString warningText;
+    QTimer::singleShot(0, &window, [&warningText] {
+      if (auto* messageBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+        warningText = messageBox->text();
+        messageBox->accept();
+      } else if (QWidget* modalWidget = QApplication::activeModalWidget()) {
+        modalWidget->close();
+      }
+    });
+    exportAction();
+    return warningText;
+  };
+  const QString pdfWarning = warningForExport([&window] { window.exportPagesToPdf(); });
+  QVERIFY(pdfWarning.contains(QStringLiteral("1 output page(s) need processing")));
+  const QString imageWarning = warningForExport([&window] { window.exportProcessedImages(); });
+  QVERIFY(imageWarning.contains(QStringLiteral("1 output page(s) need processing")));
 }
 
 void TestMainWindowAsync::splitModeDialogOptionsFollowSelectedLayout() {

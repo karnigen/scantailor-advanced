@@ -31,6 +31,7 @@ class TestMainWindowAsync : public QObject {
   void marginsGuideContextMenuIsAvailableAcrossView();
   void sourceImageLocationDetection();
   void relinkingDialogShowsInitialPath();
+  void imageAndPdfExportsRequireCurrentOutputPages();
   void relinkingBreadcrumbClearsHoverAfterClick();
   void relinkingDialogUsesConfigDirectoryAsBase();
   void relinkingDialogDisablesConfigPathForOutput();

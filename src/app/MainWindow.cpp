@@ -31,6 +31,7 @@
 #include <QFont>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGraphicsItem>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QImage>
@@ -90,6 +91,7 @@
 #include "ImageInfo.h"
 #include "ImageMetadataLoader.h"
 #include "ImageViewBase.h"
+#include "IncompleteThumbnail.h"
 #include "LoadFileTask.h"
 #include "LoadFilesStatusDialog.h"
 #include "NewOpenProjectPanel.h"
@@ -3162,8 +3164,31 @@ void MainWindow::showKeyboardShortcuts() {
   dialog.exec();
 }
 
+int MainWindow::countOutputPagesNeedingProcessing(const PageSequence& pages) {
+  ThumbnailFactory outputThumbnailFactory(m_thumbnailCache, m_maxLogicalThumbSize,
+                                          createCompositeCacheDrivenTask(m_stages->outputFilterIdx()));
+  int pagesNeedingProcessing = 0;
+  for (const PageInfo& page : pages) {
+    const std::unique_ptr<QGraphicsItem> thumbnail(outputThumbnailFactory.get(page));
+    if (!thumbnail || dynamic_cast<IncompleteThumbnail*>(thumbnail.get())) {
+      ++pagesNeedingProcessing;
+    }
+  }
+  return pagesNeedingProcessing;
+}
+
 void MainWindow::exportProcessedImages() {
   if (!isProjectLoaded() || isBatchProcessingInProgress()) {
+    return;
+  }
+
+  const PageSequence pages = m_thumbSequence->toPageSequence();
+  const int pagesNeedingProcessing = countOutputPagesNeedingProcessing(pages);
+  if (pagesNeedingProcessing > 0) {
+    QMessageBox::warning(
+        this, tr("Image Export Not Ready"),
+        tr("%1 output page(s) need processing. Run batch processing in the Output filter before exporting images.")
+            .arg(pagesNeedingProcessing));
     return;
   }
 
@@ -3172,7 +3197,6 @@ void MainWindow::exportProcessedImages() {
   const QString lastFormat = SettingsStore().stringValue(QStringLiteral("settings/image_export_format"), defaultFormat);
   const int savedFormatIndex = formats.indexOf(lastFormat.toLower());
 
-  const PageSequence pages = m_thumbSequence->toPageSequence();
   int minimumDpi = 150;
   if (pages.numPages() > 0) {
     minimumDpi = std::numeric_limits<int>::max();
@@ -3307,6 +3331,15 @@ void MainWindow::exportPagesToPdf() {
   }
 
   const PageSequence pages = m_thumbSequence->toPageSequence();
+  const int pagesNeedingProcessing = countOutputPagesNeedingProcessing(pages);
+  if (pagesNeedingProcessing > 0) {
+    QMessageBox::warning(
+        this, tr("PDF Export Not Ready"),
+        tr("%1 output page(s) need processing. Run batch processing in the Output filter before exporting the PDF.")
+            .arg(pagesNeedingProcessing));
+    return;
+  }
+
   std::map<PageId, document_ocr::Page> ocrPages;
   const auto documentOcrFilter = m_stages->documentOcrFilter();
   for (const PageInfo& page : pages) {
