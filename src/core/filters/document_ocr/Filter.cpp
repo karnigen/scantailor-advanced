@@ -447,11 +447,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     return result;
   }
   auto& page = result->page;
-  page.stale = !page.geometryKey.isEmpty() && page.geometryKey != result->key;
-  if (page.stale && page.confirmed) {
-    page.confirmed = false;
-    result->changed = true;
-  }
+  updateOcrStaleness(page, result->key);
   result->languages = installedLanguages(result->message);
   if (m_request && page.confirmed) {
     result->message = Filter::tr("Confirmed page is locked. Unconfirm it before running OCR.");

@@ -217,6 +217,14 @@ bool hasOcrResult(const Page& page) {
   return !page.paragraphs.isEmpty() || !page.modelResults.empty();
 }
 
+void updateOcrStaleness(Page& page, const QByteArray& geometryKey) {
+  if (page.confirmed) {
+    page.stale = false;
+  } else {
+    page.stale = !page.geometryKey.isEmpty() && page.geometryKey != geometryKey;
+  }
+}
+
 QDomElement toXml(const Page& page, QDomDocument& doc) {
   auto root = doc.createElement("page");
   root.setAttribute("geometry", QString::fromLatin1(page.geometryKey));

@@ -74,6 +74,23 @@ TEST_CASE("Document OCR thumbnail status recognizes saved outputs", "[document-o
   CHECK(hasOcrResult(page));
 }
 
+TEST_CASE("Document OCR keeps confirmed geometry locked", "[document-ocr]") {
+  using namespace document_ocr;
+
+  Page confirmed;
+  confirmed.geometryKey = "old-output-geometry";
+  confirmed.confirmed = true;
+  updateOcrStaleness(confirmed, "new-output-dpi");
+  CHECK(confirmed.confirmed);
+  CHECK_FALSE(confirmed.stale);
+
+  Page unconfirmed;
+  unconfirmed.geometryKey = "old-output-geometry";
+  updateOcrStaleness(unconfirmed, "new-output-dpi");
+  CHECK_FALSE(unconfirmed.confirmed);
+  CHECK(unconfirmed.stale);
+}
+
 TEST_CASE("Document OCR loads legacy Ovis pages and GPT output as named models", "[document-ocr]") {
   using namespace document_ocr;
   Page page;
