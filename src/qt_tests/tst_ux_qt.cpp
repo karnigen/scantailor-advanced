@@ -69,6 +69,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtTest/QtTest>
@@ -461,8 +462,8 @@ void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
 }
 
 void TestUxQt::testDocumentOcrPdfResolutionPresetsAndCustom() {
-  document_ocr::Editor editor;
-  auto* dpi = editor.findChild<QComboBox*>(QStringLiteral("documentOcrPdfResolution"));
+  document_ocr::OptionsWidget options;
+  auto* dpi = options.findChild<QComboBox*>(QStringLiteral("documentOcrPdfResolution"));
   QVERIFY(dpi);
   QCOMPARE(dpi->count(), int(constants::COMMON_DPI_PRESETS.size()) + 1);
   for (int i = 0; i < int(constants::COMMON_DPI_PRESETS.size()); ++i) {
@@ -490,9 +491,21 @@ void TestUxQt::testDocumentOcrPdfResolutionPresetsAndCustom() {
 
 void TestUxQt::testDocumentOcrOnlyUsesTesseract() {
   document_ocr::Editor editor;
-  QVERIFY(editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage")));
-  QVERIFY(editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph")));
-  QVERIFY(editor.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed")));
+  document_ocr::OptionsWidget options;
+  QVERIFY(options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage")));
+  QVERIFY(options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph")));
+  QVERIFY(options.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed")));
+  QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage")));
+  QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph")));
+  QVERIFY(!editor.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed")));
+  QVERIFY(editor.findChild<QComboBox*>(QStringLiteral("documentOcrParagraphs")));
+  QVERIFY(editor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords")));
+  auto* pageGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrPageGroup"));
+  auto* paragraphGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrParagraphGroup"));
+  auto* reviewGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrReviewGroup"));
+  QVERIFY(pageGroup && paragraphGroup && reviewGroup);
+  pageGroup->setCollapsed(true);
+  QVERIFY(pageGroup->isCollapsed());
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrGptButton")));
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareButton")));
   QVERIFY(!editor.findChild<QCheckBox*>(QStringLiteral("documentOcrCompareOverlay")));
@@ -500,6 +513,10 @@ void TestUxQt::testDocumentOcrOnlyUsesTesseract() {
 
 void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   document_ocr::Editor editor;
+  document_ocr::OptionsWidget options;
+  connect(&editor, &document_ocr::Editor::pageControlsChanged, &options, &document_ocr::OptionsWidget::setPageContext);
+  connect(&options, &document_ocr::OptionsWidget::confirmationChanged, &editor,
+          &document_ocr::Editor::setPageConfirmed);
   QImage image(100, 100, QImage::Format_RGB32);
   image.fill(Qt::white);
   document_ocr::Page page;
@@ -512,12 +529,16 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   bool confirmed = false;
   connect(&editor, &document_ocr::Editor::edited, &editor,
           [&confirmed](const document_ocr::Page& edited) { confirmed = edited.confirmed; });
-  auto* checkbox = editor.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed"));
+  auto* checkbox = options.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed"));
+  auto* reviewStatus = options.findChild<QLabel*>(QStringLiteral("documentOcrReviewStatus"));
   QVERIFY(checkbox && checkbox->isEnabled());
+  QVERIFY(reviewStatus && reviewStatus->text().isEmpty());
+  QVERIFY(!checkbox->isChecked());
   checkbox->setChecked(true);
   QVERIFY(confirmed);
+  QVERIFY(checkbox->isChecked());
+  QVERIFY(reviewStatus->text().isEmpty());
 
-  document_ocr::OptionsWidget options;
   QSignalSpy recognitionRequested(&options, &document_ocr::OptionsWidget::recognitionDialogRequested);
   QSignalSpy confirmationRequested(&options, &document_ocr::OptionsWidget::confirmationDialogRequested);
   auto* ocrButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognize"));

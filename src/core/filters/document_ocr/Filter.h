@@ -4,6 +4,8 @@
 #pragma once
 
 #include <QCoreApplication>
+#include <QMetaObject>
+#include <QPointer>
 #include <QPolygonF>
 #include <atomic>
 #include <functional>
@@ -25,6 +27,7 @@ class Task;
 }
 namespace document_ocr {
 class Task;
+class Editor;
 class OptionsWidget;
 class Filter final : public AbstractFilter {
   Q_DECLARE_TR_FUNCTIONS(document_ocr::Filter)
@@ -61,6 +64,8 @@ class Filter final : public AbstractFilter {
   std::map<PageId, Page> m_pages;
   QString m_languages{"ces"};
   std::optional<Request> m_request;
+  QPointer<Editor> m_editor;
+  QMetaObject::Connection m_pageContextConnection;
   SafeDeletingQObjectPtr<OptionsWidget> m_options;
 };
 

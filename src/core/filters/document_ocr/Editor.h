@@ -26,12 +26,25 @@ class Editor : public QWidget {
                const QString& projectLanguages,
                const QStringList& installedLanguages,
                const QString& status);
+  void editProjectLanguages();
+  void recognizePageFromOptions();
+  void editSelectedParagraphLanguages();
+  void setSelectedParagraphTextLanguage();
+  void recognizeSelectedParagraph();
+  void setPageConfirmed(bool confirmed);
+  void exportPagePdf(int dpi);
 
  signals:
   void recognizePage(QString languages);
   void recognizeParagraph(int index, QString languages);
   void edited(document_ocr::Page page);
   void projectLanguagesChanged(QString languages);
+  void pageControlsChanged(document_ocr::Page page,
+                           QString projectLanguages,
+                           QStringList installedLanguages,
+                           int selectedParagraph,
+                           bool hasImage,
+                           QString statusMessage);
   void exportPdf(int dpi);
 
  private:

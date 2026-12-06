@@ -14,8 +14,6 @@
 #include <QHBoxLayout>
 #include <QImage>
 #include <QInputDialog>
-#include <QIntValidator>
-#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
@@ -29,7 +27,6 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
-#include <DpiPresets.h>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -234,10 +231,6 @@ void reframe(Line& line) {
   line.box = box;
 }
 
-QString formatDuration(const qint64 milliseconds) {
-  return milliseconds < 1000 ? Editor::tr("%1 ms").arg(milliseconds)
-                             : Editor::tr("%1 s").arg(double(milliseconds) / 1000.0, 0, 'f', 1);
-}
 }  // namespace
 
 class Editor::Impl {
@@ -267,128 +260,20 @@ class Editor::Impl {
     split->setStretchFactor(0, 1);
     split->setSizes({800, 280});
 
-    controls->addWidget(status);
-    controls->addWidget(review);
-    for (QLabel* label : {status, review, languageInfo}) {
-      label->setTextFormat(Qt::PlainText);
-      label->setWordWrap(true);
-    }
-    projectButton = button(controls, tr("Project OCR languages…"), [this] {
-      open(languageDialog(&owner, installed, project, false, [this](const QString& result) {
-        if (result != project) {
-          project = result;
-          refresh();
-          emit owner.projectLanguagesChanged(project);
-        }
-      }));
-    });
-    pageOcr = button(controls, tr("Recognize page"), [this] {
-      if (page.paragraphs.isEmpty() && !page.stale) {
-        emit owner.recognizePage(project);
-      } else {
-        overwrite(tr("Recognizing this page replaces all its OCR paragraphs, splits and manual corrections."),
-                  [this] { emit owner.recognizePage(project); });
-      }
-    });
-    pageOcr->setObjectName(QStringLiteral("documentOcrRecognizePage"));
-    runStats = new QLabel;
-    runStats->setWordWrap(true);
-    runStats->setTextFormat(Qt::PlainText);
-    runStats->setAccessibleName(tr("OCR run statistics"));
-    controls->addWidget(runStats);
     auto* group = new QGroupBox(tr("Paragraph"));
     controls->addWidget(group);
     auto* section = new QVBoxLayout(group);
     section->addWidget(paragraphs);
+    paragraphs->setObjectName(QStringLiteral("documentOcrParagraphs"));
     paragraphs->setAccessibleName(tr("Selected paragraph"));
     paragraphs->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     section->addWidget(words);
+    words->setObjectName(QStringLiteral("documentOcrWords"));
     words->setHeaderLabel(tr("Lines and words"));
     words->setAccessibleName(tr("Recognized text"));
     words->setMinimumHeight(120);
     editWord = button(section, tr("Correct word…"), [this] { correctWord(); });
     splitParagraph = button(section, tr("Split before selection"), [this] { splitAtSelection(); });
-    section->addWidget(languageInfo);
-    overrideButton = button(section, tr("Paragraph OCR languages…"), [this] {
-      open(languageDialog(&owner, installed, page.paragraphs[view->paragraph].languageOverride, true,
-                          [this](const QString& result) {
-                            auto& para = page.paragraphs[view->paragraph];
-                            if (result != para.languageOverride) {
-                              para.languageOverride = result;
-                              changed();
-                            }
-                          }));
-    });
-    textLang = button(section, tr("Set text language…"), [this] {
-      input(tr("Text language"), tr("Language tag for the text (e.g. cs or en-US); leave blank if unknown:"),
-            page.paragraphs[view->paragraph].textLanguage, [this](const QString& value) {
-              auto& para = page.paragraphs[view->paragraph];
-              if (value.trimmed() != para.textLanguage) {
-                para.textLanguage = value.trimmed();
-                changed();
-              }
-            });
-    });
-    paragraphOcr = button(section, tr("Recognize this paragraph"), [this] {
-      overwrite(
-          tr("Recognizing this paragraph replaces its text, including manual corrections. Other paragraphs are kept."),
-          [this] { emit owner.recognizeParagraph(view->paragraph, effective()); });
-    });
-    paragraphOcr->setObjectName(QStringLiteral("documentOcrRecognizeParagraph"));
-    confirm = new QCheckBox(tr("Confirmed page"));
-    confirm->setObjectName(QStringLiteral("documentOcrConfirmed"));
-    controls->addWidget(confirm);
-    connect(confirm, &QCheckBox::toggled, &owner, [this](const bool confirmed) {
-      if (page.confirmed != confirmed) {
-        page.confirmed = confirmed;
-        refresh();
-        emit owner.edited(page);
-      }
-    });
-    auto* dpiLabel = new QLabel(tr("PDF resolution (DPI):"));
-    dpiLabel->setBuddy(dpi);
-    controls->addWidget(dpiLabel);
-    dpi->setObjectName(QStringLiteral("documentOcrPdfResolution"));
-    dpi->setAccessibleName(tr("PDF resolution (DPI)"));
-    dpi->setInsertPolicy(QComboBox::NoInsert);
-    dpiValidator = new QIntValidator(72, 1200, &owner);
-    int defaultDpiIndex = -1;
-    for (const int preset : constants::COMMON_DPI_PRESETS) {
-      if (preset == 300) {
-        defaultDpiIndex = dpi->count();
-      }
-      dpi->addItem(QString::number(preset), preset);
-    }
-    customDpiItemIndex = dpi->count();
-    dpi->addItem(tr("Custom"), customDpiString);
-    dpi->setCurrentIndex(defaultDpiIndex);
-    dpi->setEditable(false);
-    controls->addWidget(dpi);
-    connect(dpi, &QComboBox::activated, &owner, [this](const int index) {
-      const bool custom = index == customDpiItemIndex;
-      dpi->setEditable(custom);
-      if (custom) {
-        dpi->setValidator(dpiValidator);
-        if (dpiEditConnection) {
-          disconnect(dpiEditConnection);
-        }
-        dpiEditConnection = connect(dpi->lineEdit(), &QLineEdit::textEdited, &owner,
-                                    [this](const QString& text) { customDpiString = text; });
-        dpi->setEditText(customDpiString);
-        dpi->lineEdit()->selectAll();
-      } else if (dpiEditConnection) {
-        disconnect(dpiEditConnection);
-      }
-    });
-    exportButton = button(controls, tr("Export current page as PDF…"), [this] {
-      bool valid = false;
-      const int resolution = dpi->currentText().toInt(&valid);
-      if (!valid || resolution < 72 || resolution > 1200) {
-        QMessageBox::warning(&owner, tr("Export PDF"), tr("Choose a resolution between 72 and 1200 DPI."));
-        return;
-      }
-      emit owner.exportPdf(resolution);
-    });
     controls->addStretch();
     connect(paragraphs, &QComboBox::currentIndexChanged, &owner, [this](int p) { select(p); });
     connect(words, &QTreeWidget::currentItemChanged, &owner, [this](QTreeWidgetItem* item) {
@@ -437,9 +322,75 @@ class Editor::Impl {
     installed = available;
     installed.removeAll(QString());
     installed.removeDuplicates();
-    status->setText(message);
-    status->setVisible(!message.isEmpty());
+    statusMessage = message;
     rebuild(newImage ? 0 : view->paragraph);
+  }
+
+  void editProjectLanguages() {
+    if (installed.isEmpty()) {
+      return;
+    }
+    open(languageDialog(&owner, installed, project, false, [this](const QString& result) {
+      if (result != project) {
+        project = result;
+        refresh();
+        emit owner.projectLanguagesChanged(project);
+      }
+    }));
+  }
+
+  void recognizePageFromOptions() {
+    if (page.paragraphs.isEmpty() && !page.stale) {
+      emit owner.recognizePage(project);
+    } else {
+      overwrite(tr("Recognizing this page replaces all its OCR paragraphs, splits and manual corrections."),
+                [this] { emit owner.recognizePage(project); });
+    }
+  }
+
+  void editSelectedParagraphLanguages() {
+    if (view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
+      return;
+    }
+    open(languageDialog(&owner, installed, page.paragraphs[view->paragraph].languageOverride, true,
+                        [this](const QString& result) {
+                          auto& para = page.paragraphs[view->paragraph];
+                          if (result != para.languageOverride) {
+                            para.languageOverride = result;
+                            changed();
+                          }
+                        }));
+  }
+
+  void setSelectedParagraphTextLanguage() {
+    if (view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
+      return;
+    }
+    input(tr("Text language"), tr("Language tag for the text (e.g. cs or en-US); leave blank if unknown:"),
+          page.paragraphs[view->paragraph].textLanguage, [this](const QString& value) {
+            auto& para = page.paragraphs[view->paragraph];
+            if (value.trimmed() != para.textLanguage) {
+              para.textLanguage = value.trimmed();
+              changed();
+            }
+          });
+  }
+
+  void recognizeSelectedParagraph() {
+    if (view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
+      return;
+    }
+    overwrite(tr("Recognizing this paragraph replaces its text, including manual corrections. Other paragraphs are "
+                 "kept."),
+              [this] { emit owner.recognizeParagraph(view->paragraph, effective()); });
+  }
+
+  void setPageConfirmed(const bool confirmed) {
+    if (page.confirmed != confirmed) {
+      page.confirmed = confirmed;
+      refresh();
+      emit owner.edited(page);
+    }
   }
 
  private:
@@ -479,50 +430,12 @@ class Editor::Impl {
     return project;
   }
 
-  bool available(const QString& langs) const {
-    const auto codes = langs.split('+');
-    return std::all_of(codes.begin(), codes.end(), [this](const QString& code) { return installed.contains(code); });
-  }
-
   void refresh() {
     const bool selected = view->paragraph >= 0;
-    const QString langs = effective();
-    projectButton->setText(tr("Project OCR languages: %1…").arg(project.isEmpty() ? tr("not set") : project));
-    projectButton->setEnabled(!installed.isEmpty());
-    pageOcr->setEnabled(hasImage && available(project));
-    pageOcr->setToolTip(available(project) ? QString() : tr("Select installed project OCR languages first."));
-    paragraphOcr->setEnabled(hasImage && selected && !page.stale && page.model == QStringLiteral("tesseract")
-                             && available(langs));
-    overrideButton->setEnabled(selected);
-    textLang->setEnabled(selected);
     paragraphs->setEnabled(selected);
     editWord->setEnabled(view->word >= 0);
     splitParagraph->setEnabled(view->line > 0 || view->word > 0);
-    confirm->setEnabled(hasImage && !page.stale && !page.paragraphs.isEmpty());
-    {
-      const QSignalBlocker blocker(confirm);
-      confirm->setChecked(page.confirmed);
-    }
-    exportButton->setEnabled(hasImage && selected && !page.stale);
-    QStringList statistics;
-    if (page.hasRecognitionStatistics && page.recognitionStatistics.otsuAttempted) {
-      const RecognitionStatistics& run = page.recognitionStatistics;
-      statistics.append(tr("Tesseract (%1): %2 word boxes; %3.")
-                            .arg(page.model, QString::number(run.otsuBoxes), formatDuration(run.totalMilliseconds)));
-    }
-    runStats->setText(statistics.join(QLatin1Char('\n')));
-    runStats->setVisible(!statistics.isEmpty());
-    review->setText(page.stale ? tr("Stale OCR: page geometry changed. Recognize the page again to align the text.")
-                    : page.paragraphs.isEmpty() ? tr("No OCR paragraphs.")
-                    : page.confirmed            ? tr("Page confirmed.")
-                                                : tr("Page not confirmed."));
-    languageInfo->setVisible(selected);
-    if (selected) {
-      const Paragraph& para = page.paragraphs[view->paragraph];
-      languageInfo->setText(tr("OCR: %1\nRecognized with: %2\nText language: %3")
-                                .arg(para.languageOverride.isEmpty() ? tr("project (%1)").arg(project) : langs,
-                                     para.recognizedWith, para.textLanguage));
-    }
+    emit owner.pageControlsChanged(page, project, installed, view->paragraph, hasImage, statusMessage);
     view->viewport()->update();
   }
 
@@ -616,29 +529,14 @@ class Editor::Impl {
   QByteArray geometryKey;
   QString project;
   QStringList installed;
+  QString statusMessage;
   bool hasImage = false;
   QPointer<QDialog> activeDialog;
   PageView* view;
-  QLabel* status = new QLabel;
-  QLabel* review = new QLabel;
-  QLabel* languageInfo = new QLabel;
   QComboBox* paragraphs = new QComboBox;
   QTreeWidget* words = new QTreeWidget;
-  QComboBox* dpi = new QComboBox;
-  int customDpiItemIndex = -1;
-  QString customDpiString = QStringLiteral("300");
-  QIntValidator* dpiValidator = nullptr;
-  QMetaObject::Connection dpiEditConnection;
   QPushButton* editWord;
   QPushButton* splitParagraph;
-  QPushButton* overrideButton;
-  QPushButton* textLang;
-  QPushButton* projectButton;
-  QPushButton* paragraphOcr;
-  QPushButton* pageOcr;
-  QLabel* runStats;
-  QCheckBox* confirm;
-  QPushButton* exportButton;
 };
 
 Editor::Editor(QWidget* parent) : QWidget(parent), m_impl(std::make_unique<Impl>(*this)) {}
@@ -651,5 +549,33 @@ void Editor::display(const QImage& image,
                      const QStringList& installedLanguages,
                      const QString& status) {
   m_impl->load(image, page, geometryKey, projectLanguages, installedLanguages, status);
+}
+
+void Editor::editProjectLanguages() {
+  m_impl->editProjectLanguages();
+}
+
+void Editor::recognizePageFromOptions() {
+  m_impl->recognizePageFromOptions();
+}
+
+void Editor::editSelectedParagraphLanguages() {
+  m_impl->editSelectedParagraphLanguages();
+}
+
+void Editor::setSelectedParagraphTextLanguage() {
+  m_impl->setSelectedParagraphTextLanguage();
+}
+
+void Editor::recognizeSelectedParagraph() {
+  m_impl->recognizeSelectedParagraph();
+}
+
+void Editor::setPageConfirmed(const bool confirmed) {
+  m_impl->setPageConfirmed(confirmed);
+}
+
+void Editor::exportPagePdf(const int dpi) {
+  emit exportPdf(dpi);
 }
 }  // namespace document_ocr

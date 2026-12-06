@@ -122,7 +122,43 @@ QString progressMessage(const RecognitionStage stage,
 
 }  // namespace
 
-Filter::Filter() : m_options(new OptionsWidget) {}
+Filter::Filter() : m_options(new OptionsWidget) {
+  QObject::connect(m_options.get(), &OptionsWidget::projectLanguagesRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->editProjectLanguages();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::pageRecognitionRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->recognizePageFromOptions();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::paragraphLanguagesRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->editSelectedParagraphLanguages();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::textLanguageRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->setSelectedParagraphTextLanguage();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::paragraphRecognitionRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->recognizeSelectedParagraph();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::confirmationChanged, m_options.get(), [this](const bool confirmed) {
+    if (m_editor) {
+      m_editor->setPageConfirmed(confirmed);
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::pdfExportRequested, m_options.get(), [this](const int dpi) {
+    if (m_editor) {
+      m_editor->exportPagePdf(dpi);
+    }
+  });
+}
 Filter::~Filter() = default;
 
 void Filter::performRelinking(const AbstractRelinker& relinker) {
@@ -141,6 +177,10 @@ void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& page) {
   if (m_request && m_request->id != page.id()) {
     m_request.reset();
   }
+  QObject::disconnect(m_pageContextConnection);
+  m_pageContextConnection = {};
+  m_editor.clear();
+  m_options->clearPageContext();
   ui->setOptionsWidget(m_options.get(), ui->KEEP_OWNERSHIP);
 }
 
@@ -268,6 +308,10 @@ class Task::Result final : public FilterResult {
       return;
     }
     auto* editor = new Editor;
+    QObject::disconnect(owner->m_pageContextConnection);
+    owner->m_editor = editor;
+    owner->m_pageContextConnection = QObject::connect(editor, &Editor::pageControlsChanged, owner->m_options.get(),
+                                                      &OptionsWidget::setPageContext);
     editor->display(image, page, key, owner->m_languages, languages, message);
     editor->setEnabled(!owner->m_options->recognitionActive());
     const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs) {
