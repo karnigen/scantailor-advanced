@@ -2174,7 +2174,7 @@ QToolButton:pressed {
                        <item>
                         <widget class="QLabel" name="fillingColorLabel">
                          <property name="text">
-                          <string>Color: </string>
+                          <string>Fill with: </string>
                          </property>
                         </widget>
                        </item>

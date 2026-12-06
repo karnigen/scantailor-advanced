@@ -435,26 +435,26 @@ Higher limits can exhaust memory.</string>
        <item>
         <widget class="QGroupBox" name="groupBox_4">
          <property name="title">
-          <string>White on black detection</string>
+           <string>Reversed page detection</string>
          </property>
          <layout class="QVBoxLayout" name="verticalLayout_6" stretch="0,0">
           <item>
            <widget class="QCheckBox" name="blackOnWhiteDetectionCB">
             <property name="toolTip">
-             <string>Auto detect pages with light content on dark background. The corrections to all the auto algorithms are made for such pages.</string>
+             <string>Detect pages with light content on a dark background and apply polarity corrections throughout processing.</string>
             </property>
             <property name="text">
-             <string>Auto detect light content on dark background</string>
+             <string>Detect reversed pages automatically</string>
             </property>
            </widget>
           </item>
           <item>
            <widget class="QCheckBox" name="blackOnWhiteDetectionAtOutputCB">
             <property name="toolTip">
-             <string>Whether to use auto detection at the output stage. The wrong result can be changed manually in the output filter options.</string>
+             <string>Apply detected polarity at the Output stage. Manual polarity choices in the Output filter take precedence.</string>
             </property>
             <property name="text">
-             <string>Use auto detection at the output stage</string>
+             <string>Apply reversed-page detection at Output stage</string>
             </property>
            </widget>
           </item>

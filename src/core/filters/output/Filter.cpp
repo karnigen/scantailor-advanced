@@ -112,17 +112,35 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
       m_settings->setFillZones(pageId, fillZones);
     }
 
+    Params params;
+    bool paramsLoaded = false;
     const QDomElement paramsEl(el.namedItem("params").toElement());
     if (!paramsEl.isNull()) {
-      Params params(paramsEl);
+      params = Params(paramsEl);
       params.setDewarpingOptions(DewarpingOptions());
       params.setDistortionModel(dewarping::DistortionModel());
       m_settings->setParams(pageId, params);
+      paramsLoaded = true;
     }
 
+    OutputProcessingParams outputProcessingParams;
+    bool outputProcessingParamsLoaded = false;
     const QDomElement outputProcessingParamsEl(el.namedItem("processing-params").toElement());
     if (!outputProcessingParamsEl.isNull()) {
-      const OutputProcessingParams outputProcessingParams(outputProcessingParamsEl);
+      outputProcessingParams = OutputProcessingParams(outputProcessingParamsEl);
+      outputProcessingParamsLoaded = true;
+    }
+
+    if (paramsLoaded && outputProcessingParamsLoaded && !outputProcessingParams.hasPolarityMode()) {
+      if (outputProcessingParams.isBlackOnWhiteSetManually()) {
+        outputProcessingParams.setPolarityMode(params.isBlackOnWhite()
+                                                   ? OutputProcessingParams::POLARITY_BLACK_ON_WHITE
+                                                   : OutputProcessingParams::POLARITY_WHITE_ON_BLACK);
+      } else {
+        outputProcessingParams.setPolarityMode(OutputProcessingParams::POLARITY_AUTO);
+      }
+      m_settings->setOutputProcessingParams(pageId, outputProcessingParams);
+    } else if (outputProcessingParamsLoaded) {
       m_settings->setOutputProcessingParams(pageId, outputProcessingParams);
     }
 

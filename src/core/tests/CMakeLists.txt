@@ -23,6 +23,7 @@ set(sources
     TestPageRange.cpp
     TestPageSequence.cpp
     TestPageWarp.cpp
+    TestOutputProcessingParams.cpp
     TestProcessedPagesExporter.cpp
     TestProjectMigration.cpp
     TestSettingsStore.cpp

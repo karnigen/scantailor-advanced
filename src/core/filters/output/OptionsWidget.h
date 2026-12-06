@@ -78,7 +78,7 @@ class OptionsWidget : public FilterOptionsWidget, private Ui::OptionsWidget {
 
   void colorModeChanged(int idx);
 
-  void blackOnWhiteToggled(bool value);
+  void polarityModeChanged(int index);
 
   void applyProcessingParamsClicked();
 

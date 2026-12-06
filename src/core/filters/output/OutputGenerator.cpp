@@ -1232,12 +1232,18 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::buildEmptyImage() const
 void OutputGenerator::Processor::updateBlackOnWhite(const FilterData& input) {
   ApplicationSettings& appSettings = ApplicationSettings::getInstance();
   Params params = m_settings->getParams(m_pageId);
-  if ((appSettings.isBlackOnWhiteDetectionEnabled() && appSettings.isBlackOnWhiteDetectionOutputEnabled())
-      && !m_settings->getOutputProcessingParams(m_pageId).isBlackOnWhiteSetManually()) {
-    if (params.isBlackOnWhite() != input.isBlackOnWhite()) {
-      params.setBlackOnWhite(input.isBlackOnWhite());
-      m_settings->setParams(m_pageId, params);
-    }
+  const OutputProcessingParams::PolarityMode polarityMode = m_outputProcessingParams.getPolarityMode();
+
+  if (polarityMode == OutputProcessingParams::POLARITY_BLACK_ON_WHITE) {
+    params.setBlackOnWhite(true);
+  } else if (polarityMode == OutputProcessingParams::POLARITY_WHITE_ON_BLACK) {
+    params.setBlackOnWhite(false);
+  } else if (appSettings.isBlackOnWhiteDetectionEnabled() && appSettings.isBlackOnWhiteDetectionOutputEnabled()) {
+    params.setBlackOnWhite(input.isBlackOnWhite());
+  }
+
+  if (m_settings->getParams(m_pageId).isBlackOnWhite() != params.isBlackOnWhite()) {
+    m_settings->setParams(m_pageId, params);
   }
   m_blackOnWhite = params.isBlackOnWhite();
 }

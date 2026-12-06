@@ -333,7 +333,7 @@
            <item>
             <widget class="QLabel" name="fillingColorLabel">
              <property name="text">
-              <string>Color: </string>
+              <string>Fill with: </string>
              </property>
             </widget>
            </item>
@@ -1476,12 +1476,26 @@
         <item>
          <layout class="QVBoxLayout" name="verticalLayout_16">
           <item>
-           <widget class="QCheckBox" name="blackOnWhiteCB">
+           <layout class="QHBoxLayout" name="polarityLayout">
+            <item>
+             <widget class="QLabel" name="polarityLabel">
+              <property name="text">
+               <string>Polarity:</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QComboBox" name="polarityModeBox"/>
+            </item>
+           </layout>
+          </item>
+          <item>
+           <widget class="QLabel" name="polarityStatusLabel">
             <property name="toolTip">
-             <string>This option should be enabled when the page has dark content on light background and disabled if vice versa in order to correct processing algorithms.</string>
+             <string>Shows the detected or manually selected page polarity.</string>
             </property>
             <property name="text">
-             <string>Black on white mode</string>
+             <string/>
             </property>
            </widget>
           </item>

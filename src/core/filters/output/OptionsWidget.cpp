@@ -52,9 +52,18 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
   thresholdMethodBox->addItem(tr("BlurDiv"), T_BLURDIV);
   thresholdMethodBox->addItem(tr("EdgeDiv"), T_EDGEDIV);
 
-  fillingColorBox->addItem(tr("Background"), FILL_BACKGROUND);
+  fillingColorBox->addItem(tr("Detected background"), FILL_BACKGROUND);
   fillingColorBox->addItem(tr("White"), FILL_WHITE);
   fillingColorBox->addItem(tr("Black"), FILL_BLACK);
+  fillingColorBox->setToolTip(
+      tr("Fill margins and other empty regions using the dominant background color detected from the page."));
+
+  polarityModeBox->addItem(tr("Automatic"), static_cast<int>(OutputProcessingParams::POLARITY_AUTO));
+  polarityModeBox->addItem(tr("Light background / dark content"),
+                           static_cast<int>(OutputProcessingParams::POLARITY_BLACK_ON_WHITE));
+  polarityModeBox->addItem(tr("Dark background / light content"),
+                           static_cast<int>(OutputProcessingParams::POLARITY_WHITE_ON_BLACK));
+  polarityModeBox->setToolTip(tr("Automatic uses page polarity detection. A manual choice stays fixed for this page."));
 
   QPointer<OptionsWidgetBinarization> otsuOptionsWidgetBinarization = new OptionsWidgetBinarizationOtsu(m_settings);
   QPointer<OptionsWidgetBinarization> sauvolaOptionsWidgetBinarization
@@ -1005,7 +1014,7 @@ void OptionsWidget::setupUiConnections() {
   CONNECT(depthPerceptionSlider, SIGNAL(valueChanged(int)), this, SLOT(depthPerceptionChangedSlot(int)));
   CONNECT(&m_delayedReloadRequest, SIGNAL(timeout()), this, SLOT(sendReloadRequested()));
 
-  CONNECT(blackOnWhiteCB, SIGNAL(clicked(bool)), this, SLOT(blackOnWhiteToggled(bool)));
+  CONNECT(polarityModeBox, SIGNAL(currentIndexChanged(int)), this, SLOT(polarityModeChanged(int)));
   CONNECT(applyProcessingOptionsButton, SIGNAL(clicked()), this, SLOT(applyProcessingParamsClicked()));
 }
 
@@ -1019,12 +1028,20 @@ const DepthPerception& OptionsWidget::depthPerception() const {
   return m_depthPerception;
 }
 
-void OptionsWidget::blackOnWhiteToggled(bool value) {
-  m_settings->setBlackOnWhite(m_pageId, value);
+void OptionsWidget::polarityModeChanged(int index) {
+  const OutputProcessingParams::PolarityMode mode
+      = static_cast<OutputProcessingParams::PolarityMode>(polarityModeBox->itemData(index).toInt());
   OutputProcessingParams processingParams = m_settings->getOutputProcessingParams(m_pageId);
-  processingParams.setBlackOnWhiteSetManually(true);
+  processingParams.setPolarityMode(mode);
+
+  if (mode == OutputProcessingParams::POLARITY_BLACK_ON_WHITE) {
+    m_settings->setBlackOnWhite(m_pageId, true);
+  } else if (mode == OutputProcessingParams::POLARITY_WHITE_ON_BLACK) {
+    m_settings->setBlackOnWhite(m_pageId, false);
+  }
   m_settings->setOutputProcessingParams(m_pageId, processingParams);
 
+  updateProcessingDisplay();
   emit reloadRequested();
 }
 
@@ -1038,11 +1055,12 @@ void OptionsWidget::applyProcessingParamsClicked() {
 }
 
 void OptionsWidget::applyProcessingParamsConfirmed(const std::set<PageId>& pages) {
+  const Params sourceParams = m_settings->getParams(m_pageId);
+  const OutputProcessingParams sourceProcessingParams = m_settings->getOutputProcessingParams(m_pageId);
+
   for (const PageId& pageId : pages) {
-    m_settings->setBlackOnWhite(pageId, m_settings->getParams(m_pageId).isBlackOnWhite());
-    OutputProcessingParams processingParams = m_settings->getOutputProcessingParams(pageId);
-    processingParams.setBlackOnWhiteSetManually(true);
-    m_settings->setOutputProcessingParams(pageId, processingParams);
+    m_settings->setBlackOnWhite(pageId, sourceParams.isBlackOnWhite());
+    m_settings->setOutputProcessingParams(pageId, sourceProcessingParams);
   }
 
   if (pages.size() > 1) {
@@ -1059,6 +1077,19 @@ void OptionsWidget::applyProcessingParamsConfirmed(const std::set<PageId>& pages
 }
 
 void OptionsWidget::updateProcessingDisplay() {
-  blackOnWhiteCB->setChecked(m_settings->getParams(m_pageId).isBlackOnWhite());
+  const OutputProcessingParams processingParams = m_settings->getOutputProcessingParams(m_pageId);
+  const int index = polarityModeBox->findData(static_cast<int>(processingParams.getPolarityMode()));
+  if (index >= 0) {
+    polarityModeBox->setCurrentIndex(index);
+  }
+
+  const bool blackOnWhite = m_settings->getParams(m_pageId).isBlackOnWhite();
+  if (processingParams.getPolarityMode() == OutputProcessingParams::POLARITY_AUTO) {
+    polarityStatusLabel->setText(blackOnWhite ? tr("Detected: dark content on light background")
+                                              : tr("Detected: light content on dark background"));
+  } else {
+    polarityStatusLabel->setText(blackOnWhite ? tr("Manual: dark content on light background")
+                                              : tr("Manual: light content on dark background"));
+  }
 }
 }  // namespace output

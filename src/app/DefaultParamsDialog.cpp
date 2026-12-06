@@ -44,9 +44,11 @@ DefaultParamsDialog::DefaultParamsDialog(QWidget* parent)
   colorModeSelector->addItem(tr("Color / Grayscale"), COLOR_GRAYSCALE);
   colorModeSelector->addItem(tr("Mixed"), MIXED);
 
-  fillingColorBox->addItem(tr("Background"), FILL_BACKGROUND);
+  fillingColorBox->addItem(tr("Detected background"), FILL_BACKGROUND);
   fillingColorBox->addItem(tr("White"), FILL_WHITE);
   fillingColorBox->addItem(tr("Black"), FILL_BLACK);
+  fillingColorBox->setToolTip(
+      tr("Fill margins and other empty regions using the dominant background color detected from the page."));
 
   thresholdMethodBox->addItem(tr("Otsu"), T_OTSU);
   thresholdMethodBox->addItem(tr("Sauvola"), T_SAUVOLA);
