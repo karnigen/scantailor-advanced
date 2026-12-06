@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QMainWindow>
 #include <QObjectCleanupHandler>
 #include <QPointer>
@@ -55,6 +56,7 @@ class WorkerThreadPool;
 class ProjectReader;
 class DebugImages;
 class QDialog;
+class QDirIterator;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -177,13 +179,19 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void showDocumentOcrRasterExportDialog();
 
+  QString documentOcrRasterExportDisplayPath(const QString& outputDirectory) const;
+
   void requestDocumentOcrRecognition(const std::set<PageId>& pages);
 
-  void requestDocumentOcrRasterExport(const std::set<PageId>& pages);
+  void requestDocumentOcrRasterExport(const std::set<PageId>& pages, bool clearExistingPngs = false);
 
   void cancelDocumentOcrRasterExport();
   void closeDocumentOcrRasterExportDialog();
   void updateDocumentOcrRasterExportProgress();
+  void scanDocumentOcrRasterExportDiskUsage();
+  void recordDocumentOcrRasterExportPng(const QString& path);
+  void updateDocumentOcrRasterExportDiskUsage();
+  void finishDocumentOcrRasterExport(bool cancelled);
 
   void feedDocumentOcrRecognitionQueue();
 
@@ -450,6 +458,13 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   QPointer<QLabel> m_documentOcrRasterExportProgressLabel;
   QPointer<QProgressBar> m_documentOcrRasterExportProgressBar;
   QPointer<QPushButton> m_documentOcrRasterExportCancelButton;
+  QPointer<QLabel> m_documentOcrRasterExportOutputPathLabel;
+  QPointer<QLabel> m_documentOcrRasterExportDiskUsageLabel;
+  std::unique_ptr<QDirIterator> m_documentOcrRasterExportSizeIterator;
+  QHash<QString, qint64> m_documentOcrRasterExportPngSizes;
+  qint64 m_documentOcrRasterExportDiskBytes = 0;
+  bool m_documentOcrRasterExportDiskScanComplete = false;
+  bool m_documentOcrRasterExportDiskSizeReadError = false;
   std::weak_ptr<BackgroundTask> m_interactiveTask;
   QStackedLayout* m_imageFrameLayout;
   QStackedLayout* m_optionsFrameLayout;

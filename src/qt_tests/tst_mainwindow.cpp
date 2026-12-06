@@ -1384,14 +1384,35 @@ void TestMainWindowAsync::documentOcrRasterExportUsesCancelableModalDialog() {
 
   MainWindow window;
   window.show();
+  const QString projectOutputDirectory = directory.filePath(QStringLiteral("out"));
   window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
-                            core::toFileSystemPath(directory.path()));
+                            core::toFileSystemPath(projectOutputDirectory));
   QVERIFY(window.isProjectLoaded());
   QVERIFY(!window.isBatchProcessingInProgress());
   QVERIFY(window.m_documentOcrRecognitionPages.empty());
   const PageSequence pages(window.newPageSelectionAccessor().allPages());
   QVERIFY(pages.numPages() > 0);
   const PageInfo page = *pages.begin();
+
+  const QString ocrDirectory = QDir(core::toQString(window.m_outFileNameGen.outDir())).filePath(QStringLiteral("ocr"));
+  QVERIFY(QDir().mkpath(ocrDirectory));
+  const QString oldPngPath = QDir(ocrDirectory).filePath(QStringLiteral("old.png"));
+  QFile oldPng(oldPngPath);
+  QVERIFY(oldPng.open(QIODevice::WriteOnly));
+  QCOMPARE(oldPng.write("png"), qint64(3));
+  oldPng.close();
+  const QString keptFilePath = QDir(ocrDirectory).filePath(QStringLiteral("keep.txt"));
+  QFile keptFile(keptFilePath);
+  QVERIFY(keptFile.open(QIODevice::WriteOnly));
+  QCOMPARE(keptFile.write("keep"), qint64(4));
+  keptFile.close();
+  const QString nestedDirectory = QDir(ocrDirectory).filePath(QStringLiteral("nested"));
+  QVERIFY(QDir().mkpath(nestedDirectory));
+  const QString nestedPngPath = QDir(nestedDirectory).filePath(QStringLiteral("keep.png"));
+  QFile nestedPng(nestedPngPath);
+  QVERIFY(nestedPng.open(QIODevice::WriteOnly));
+  QCOMPARE(nestedPng.write("nested"), qint64(6));
+  nestedPng.close();
 
   window.requestDocumentOcrRasterExport({page.id()});
   QVERIFY(window.m_documentOcrRasterExportInProgress);
@@ -1400,14 +1421,24 @@ void TestMainWindowAsync::documentOcrRasterExportUsesCancelableModalDialog() {
   QCOMPARE(dialog->objectName(), QStringLiteral("documentOcrRasterExportProgressDialog"));
   QVERIFY(dialog->isVisible());
   QCOMPARE(dialog->windowModality(), Qt::WindowModal);
+  QCOMPARE(window.m_documentOcrRasterExportOutputPathLabel->text(), QStringLiteral("Output folder: out/ocr"));
+  QVERIFY(window.m_documentOcrRasterExportDiskUsageLabel->text().contains(QStringLiteral("Reading PNG files")));
+  QVERIFY(window.m_documentOcrRasterExportDiskUsageLabel->toolTip().size() > 0);
   QPushButton* cancelButton = window.m_documentOcrRasterExportCancelButton;
   QVERIFY(cancelButton);
   cancelButton->click();
-  QVERIFY(!cancelButton->isEnabled());
-  QCOMPARE(cancelButton->text(), QStringLiteral("Cancelling…"));
-
-  QTRY_VERIFY_WITH_TIMEOUT(!window.m_documentOcrRasterExportInProgress, 10000);
+  QVERIFY(!window.m_documentOcrRasterExportInProgress);
   QVERIFY(dialog.isNull() || !dialog->isVisible());
+  QVERIFY(QFileInfo::exists(oldPngPath));
+
+  window.requestDocumentOcrRasterExport({page.id()}, true);
+  QVERIFY(window.m_documentOcrRasterExportInProgress);
+  QVERIFY(!QFileInfo::exists(oldPngPath));
+  QVERIFY(QFileInfo::exists(keptFilePath));
+  QVERIFY(QFileInfo::exists(nestedPngPath));
+  QVERIFY(window.m_documentOcrRasterExportDiskUsageLabel->text().contains(QStringLiteral("0 file(s)")));
+  window.m_documentOcrRasterExportCancelButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(!window.m_documentOcrRasterExportInProgress, 10000);
 }
 
 void TestMainWindowAsync::saveProjectPromptUsesActionButtons() {

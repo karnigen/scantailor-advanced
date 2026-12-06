@@ -6,6 +6,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QGroupBox>
 #include <QLabel>
 #include <QPushButton>
@@ -31,7 +32,8 @@ ApplyDialog::ApplyDialog(QWidget* parent,
                          const PageId& currentPage,
                          const PageSelectionAccessor& pageSelectionAccessor,
                          const Purpose purpose,
-                         const bool currentConfirmation)
+                         const bool currentConfirmation,
+                         QString rasterExportDirectory)
     : QDialog(parent),
       m_pages(pageSelectionAccessor.allPages()),
       m_currentPage(currentPage),
@@ -40,12 +42,15 @@ ApplyDialog::ApplyDialog(QWidget* parent,
   setWindowModality(Qt::WindowModal);
   const bool recognition = purpose == Purpose::Recognition;
   const bool confirmation = purpose == Purpose::Confirmation;
+  const bool rasterExport = purpose == Purpose::RasterExport;
   setWindowTitle(recognition    ? tr("Run Document OCR")
                  : confirmation ? tr("Apply page confirmation")
                                 : tr("Export OCR input images"));
 
   auto* layout = new QVBoxLayout(this);
   auto* scopeBox = new QGroupBox(confirmation ? tr("Apply to") : tr("Pages"), this);
+  scopeBox->setToolTip(confirmation ? tr("Choose which pages to mark confirmed or unconfirmed.")
+                                    : tr("Choose the pages to process."));
   layout->addWidget(scopeBox);
   auto* scopeLayout = new QVBoxLayout(scopeBox);
   const std::array<QString, 7> labels{
@@ -57,9 +62,19 @@ ApplyDialog::ApplyDialog(QWidget* parent,
       tr("Selected pages"),
       tr("Every other selected page"),
   };
+  const std::array<QString, 7> descriptions{
+      tr("Process only the current page."),
+      tr("Process every page in the project."),
+      tr("Process the current page and all later pages."),
+      tr("Process the current page, then every other later page."),
+      tr("Process every other page, starting with the current page."),
+      tr("Process the pages currently selected in the thumbnail list."),
+      tr("Process every other selected page, starting with the current page."),
+  };
   for (int i = 0; i < static_cast<int>(m_scopeButtons.size()); ++i) {
     auto* button = new QRadioButton(labels.at(i), scopeBox);
     button->setObjectName(QStringLiteral("documentOcrScope%1").arg(i));
+    button->setToolTip(descriptions.at(i));
     m_scopeButtons.at(i) = button;
     scopeLayout->addWidget(button);
     m_scopeGroup->addButton(button, i);
@@ -70,18 +85,37 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     m_scopeButtons.at(EveryOtherSelectedPage)->setEnabled(true);
     m_scopeButtons.at(SelectedPages)->setChecked(true);
     auto* selectedHint = new QLabel(tr("Use Ctrl+Click / Shift+Click to select multiple pages."), scopeBox);
+    selectedHint->setToolTip(tr("Select multiple thumbnails before opening this dialog."));
     scopeLayout->insertWidget(6, selectedHint);
     auto* everyOtherHint = new QLabel(tr("The current page will be included."), scopeBox);
+    everyOtherHint->setToolTip(tr("Alternating selections begin with the current page."));
     scopeLayout->insertWidget(8, everyOtherHint);
   } else {
     m_scopeButtons.at(SelectedPages)->setEnabled(false);
     m_scopeButtons.at(EveryOtherSelectedPage)->setEnabled(false);
   }
 
+  if (rasterExport) {
+    auto* outputPath
+        = new QLabel(tr("PNG files will be saved to:\n%1").arg(QDir::toNativeSeparators(rasterExportDirectory)), this);
+    outputPath->setObjectName(QStringLiteral("documentOcrRasterExportOutputPath"));
+    outputPath->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    outputPath->setWordWrap(true);
+    outputPath->setToolTip(tr("Destination folder for the exported Project-DPI PNG images."));
+    layout->addWidget(outputPath);
+
+    m_clearExistingRasterPngs = new QCheckBox(tr("Delete existing PNG files in this folder before exporting"), this);
+    m_clearExistingRasterPngs->setObjectName(QStringLiteral("documentOcrClearRasterExportPngs"));
+    m_clearExistingRasterPngs->setToolTip(
+        tr("Remove existing .png files from out/ocr before exporting. Other file types and subfolders are kept."));
+    layout->addWidget(m_clearExistingRasterPngs);
+  }
+
   if (confirmation) {
     m_confirmed = new QCheckBox(tr("Confirmed page"), this);
     m_confirmed->setObjectName(QStringLiteral("documentOcrConfirmationValue"));
     m_confirmed->setChecked(currentConfirmation);
+    m_confirmed->setToolTip(tr("Set whether the selected pages are locked against OCR and text edits."));
     layout->addWidget(m_confirmed);
   }
 
@@ -90,6 +124,11 @@ ApplyDialog::ApplyDialog(QWidget* parent,
       ->setText(recognition    ? tr("Recognize")
                 : confirmation ? tr("Apply")
                                : tr("Export"));
+  buttons->button(QDialogButtonBox::Ok)
+      ->setToolTip(recognition    ? tr("Start OCR on the selected pages.")
+                   : confirmation ? tr("Apply the selected confirmation state to these pages.")
+                                  : tr("Export the selected OCR input PNG images."));
+  buttons->button(QDialogButtonBox::Cancel)->setToolTip(tr("Close without applying changes or starting the export."));
   layout->addWidget(buttons);
   connect(buttons, &QDialogButtonBox::accepted, this, &ApplyDialog::submit);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -101,6 +140,10 @@ std::set<PageId> ApplyDialog::selectedPages() const {
 
 bool ApplyDialog::confirmationValue() const {
   return m_confirmed && m_confirmed->isChecked();
+}
+
+bool ApplyDialog::clearExistingRasterPngs() const {
+  return m_clearExistingRasterPngs && m_clearExistingRasterPngs->isChecked();
 }
 
 void ApplyDialog::submit() {

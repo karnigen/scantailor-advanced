@@ -39,24 +39,32 @@ OptionsWidget::OptionsWidget()
   auto* layout = new QVBoxLayout(this);
 
   m_pageGroup->setObjectName(QStringLiteral("documentOcrPageGroup"));
+  m_pageGroup->setToolTip(tr("Run full-page OCR or manage the language settings used for recognition."));
   auto* pageLayout = new QVBoxLayout(m_pageGroup);
   auto* hint = new QLabel(tr("Document OCR runs one local Tesseract pass using Otsu thresholding."));
   hint->setWordWrap(true);
+  hint->setToolTip(tr("OCR is run locally; confirmed pages are skipped by the batch action."));
   pageLayout->addWidget(hint);
 
   m_recognize->setObjectName(QStringLiteral("documentOcrBatchRecognize"));
+  m_recognize->setToolTip(tr("Choose a page scope and run OCR. Confirmed pages are skipped."));
   pageLayout->addWidget(m_status);
   pageLayout->addWidget(m_review);
   m_status->setTextFormat(Qt::PlainText);
   m_status->setWordWrap(true);
+  m_status->setToolTip(tr("Current OCR status for this page."));
   m_review->setObjectName(QStringLiteral("documentOcrReviewStatus"));
   m_review->setTextFormat(Qt::PlainText);
   m_review->setWordWrap(true);
+  m_review->setToolTip(tr("Review warnings about stale or missing OCR text before editing."));
   m_projectLanguagesButton->setObjectName(QStringLiteral("documentOcrProjectLanguages"));
+  m_projectLanguagesButton->setToolTip(tr("Choose the installed Tesseract languages for full-page OCR."));
   m_recognizePage->setObjectName(QStringLiteral("documentOcrRecognizePage"));
+  m_recognizePage->setToolTip(tr("Run full-page OCR on the current page."));
   m_runStats->setObjectName(QStringLiteral("documentOcrRunStatistics"));
   m_runStats->setAccessibleName(tr("OCR run statistics"));
   m_runStats->setWordWrap(true);
+  m_runStats->setToolTip(tr("Statistics from the latest full-page OCR run."));
   pageLayout->addWidget(m_projectLanguagesButton);
   pageLayout->addWidget(m_recognizePage);
   pageLayout->addWidget(m_runStats);
@@ -64,41 +72,53 @@ OptionsWidget::OptionsWidget()
   layout->addWidget(m_pageGroup);
 
   m_paragraphGroup->setObjectName(QStringLiteral("documentOcrParagraphGroup"));
+  m_paragraphGroup->setToolTip(tr("Set paragraph language metadata or rerun OCR for the selected paragraph."));
   auto* paragraphLayout = new QVBoxLayout(m_paragraphGroup);
   m_paragraphInfo->setTextFormat(Qt::PlainText);
   m_paragraphInfo->setWordWrap(true);
+  m_paragraphInfo->setToolTip(tr("Language and model metadata for the selected paragraph."));
   paragraphLayout->addWidget(m_paragraphInfo);
   m_paragraphLanguages->setObjectName(QStringLiteral("documentOcrParagraphLanguages"));
+  m_paragraphLanguages->setToolTip(tr("Choose a language override for the selected paragraph."));
   m_textLanguage->setObjectName(QStringLiteral("documentOcrTextLanguage"));
+  m_textLanguage->setToolTip(tr("Set the language tag for the selected paragraph's text."));
   m_recognizeParagraph->setObjectName(QStringLiteral("documentOcrRecognizeParagraph"));
+  m_recognizeParagraph->setToolTip(tr("Rerun OCR for this paragraph; other paragraphs are preserved."));
   paragraphLayout->addWidget(m_paragraphLanguages);
   paragraphLayout->addWidget(m_textLanguage);
   paragraphLayout->addWidget(m_recognizeParagraph);
   layout->addWidget(m_paragraphGroup);
 
   m_reviewGroup->setObjectName(QStringLiteral("documentOcrReviewGroup"));
+  m_reviewGroup->setToolTip(tr("Confirm pages to lock their OCR text, or export OCR input images."));
   auto* reviewLayout = new QVBoxLayout(m_reviewGroup);
   m_confirmationStats->setObjectName(QStringLiteral("documentOcrConfirmationStats"));
   m_confirmationStats->setAccessibleName(tr("Unconfirmed page count"));
   m_confirmationStats->setWordWrap(true);
+  m_confirmationStats->setToolTip(tr("Number of project pages that are not confirmed."));
   reviewLayout->addWidget(m_confirmationStats);
   m_confirm->setObjectName(QStringLiteral("documentOcrConfirmed"));
   m_confirm->setToolTip(tr("Confirmed pages are locked against OCR and text edits. Uncheck to unlock this page."));
   reviewLayout->addWidget(m_confirm);
   m_applyConfirmation->setObjectName(QStringLiteral("documentOcrApplyConfirmation"));
+  m_applyConfirmation->setToolTip(tr("Choose a page scope and mark those pages confirmed or unconfirmed."));
   reviewLayout->addWidget(m_applyConfirmation);
   m_exportRasters->setObjectName(QStringLiteral("documentOcrExportRasters"));
+  m_exportRasters->setToolTip(
+      tr("Export the selected pages as PNG images at Project DPI for use with external OCR tools."));
   reviewLayout->addWidget(m_exportRasters);
   layout->addWidget(m_reviewGroup);
 
   m_progressLabel->setAccessibleName(tr("OCR progress"));
   m_progressLabel->setWordWrap(true);
   m_progressLabel->setTextFormat(Qt::PlainText);
+  m_progressLabel->setToolTip(tr("Progress and current status of an OCR operation."));
   m_progressLabel->hide();
   layout->addWidget(m_progressLabel);
 
   m_progressBar->setAccessibleName(tr("OCR progress"));
   m_progressBar->setTextVisible(false);
+  m_progressBar->setToolTip(tr("Progress of the current OCR operation."));
   m_progressBar->hide();
   layout->addWidget(m_progressBar);
   layout->addStretch();
@@ -192,13 +212,14 @@ void OptionsWidget::refreshPageControls() {
   m_recognizePage->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive
                               && available(m_projectLanguages));
   m_recognizePage->setToolTip(locked                          ? tr("Unconfirm this page before rerunning OCR.")
-                              : available(m_projectLanguages) ? QString()
+                              : available(m_projectLanguages) ? tr("Run full-page OCR on the current page.")
                                                               : tr("Select installed project OCR languages first."));
   m_paragraphLanguages->setEnabled(selected && !locked && !m_recognitionActive);
   m_textLanguage->setEnabled(selected && !locked && !m_recognitionActive);
   m_recognizeParagraph->setEnabled(selected && m_hasImage && !m_page.stale && !m_recognitionActive && !locked
                                    && m_page.model == QStringLiteral("tesseract") && available(languages));
-  m_recognizeParagraph->setToolTip(locked ? tr("Unconfirm this page before rerunning OCR.") : QString());
+  m_recognizeParagraph->setToolTip(locked ? tr("Unconfirm this page before rerunning OCR.")
+                                          : tr("Rerun OCR for the selected paragraph."));
   m_confirm->setEnabled(m_hasPageContext && m_hasImage && !m_recognitionActive
                         && (locked || (!m_page.stale && !m_page.paragraphs.isEmpty())));
   {

@@ -654,6 +654,17 @@ void TestUxQt::testDocumentOcrApplyDialogScopes() {
   QCOMPARE(confirmation.selectedPages(), selected);
   QVERIFY(!confirmation.confirmationValue());
 
+  document_ocr::ApplyDialog rasterExport(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::RasterExport,
+                                         false, QStringLiteral("out/ocr"));
+  auto* clearPngs = rasterExport.findChild<QCheckBox*>(QStringLiteral("documentOcrClearRasterExportPngs"));
+  auto* outputPath = rasterExport.findChild<QLabel*>(QStringLiteral("documentOcrRasterExportOutputPath"));
+  QVERIFY(clearPngs && outputPath);
+  QVERIFY(!clearPngs->isChecked());
+  QVERIFY(clearPngs->toolTip().contains(QStringLiteral("Other file types")));
+  QVERIFY(outputPath->text().contains(QStringLiteral("out/ocr")));
+  clearPngs->setChecked(true);
+  QVERIFY(rasterExport.clearExistingRasterPngs());
+
   document_ocr::Filter filter;
   QVERIFY(filter.setConfirmedPages(selected, true));
   QVERIFY(filter.pageConfirmed(first));

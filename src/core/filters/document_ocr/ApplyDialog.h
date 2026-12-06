@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QString>
 
 #include <array>
 #include <set>
@@ -27,10 +28,12 @@ class ApplyDialog : public QDialog {
               const PageId& currentPage,
               const PageSelectionAccessor& pageSelectionAccessor,
               Purpose purpose,
-              bool currentConfirmation = false);
+              bool currentConfirmation = false,
+              QString rasterExportDirectory = {});
 
   std::set<PageId> selectedPages() const;
   bool confirmationValue() const;
+  bool clearExistingRasterPngs() const;
 
  private slots:
   void submit();
@@ -43,6 +46,7 @@ class ApplyDialog : public QDialog {
   std::set<PageId> m_selectedPages;
   QButtonGroup* m_scopeGroup;
   QCheckBox* m_confirmed = nullptr;
+  QCheckBox* m_clearExistingRasterPngs = nullptr;
   std::array<QRadioButton*, 7> m_scopeButtons{};
   std::set<PageId> m_pagesToApply;
 };

@@ -41,6 +41,8 @@ class PageView : public QGraphicsView {
     setTransformationAnchor(AnchorUnderMouse);
     setRenderHint(QPainter::SmoothPixmapTransform);
     setAccessibleName(Editor::tr("Corrected source page"));
+    setToolTip(Editor::tr("Click an OCR paragraph or word to select it. Drag to pan; use the wheel to zoom."));
+    viewport()->setToolTip(toolTip());
   }
 
   bool setImage(const QImage& image) {
@@ -176,11 +178,13 @@ QDialog* languageDialog(QWidget* parent,
   dialog->setWindowTitle(allowInherit ? Editor::tr("Paragraph OCR languages") : Editor::tr("Project OCR languages"));
   auto* layout = new QVBoxLayout(dialog);
   auto* inherit = new QCheckBox(Editor::tr("Use project OCR languages"));
+  inherit->setToolTip(Editor::tr("Use the project's language list instead of a paragraph-specific override."));
   layout->addWidget(inherit);
   inherit->setVisible(allowInherit);
   inherit->setChecked(allowInherit && value.isEmpty());
   auto* list = new QListWidget;
   list->setAccessibleName(Editor::tr("Installed OCR languages"));
+  list->setToolTip(Editor::tr("Select one or more installed languages for OCR."));
   layout->addWidget(list);
   const QStringList previous = value.split('+', Qt::SkipEmptyParts);
   QStringList ordered = previous + installed;
@@ -192,6 +196,8 @@ QDialog* languageDialog(QWidget* parent,
     }
   }
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  buttons->button(QDialogButtonBox::Ok)->setToolTip(Editor::tr("Apply the selected OCR languages."));
+  buttons->button(QDialogButtonBox::Cancel)->setToolTip(Editor::tr("Close without changing OCR languages."));
   layout->addWidget(buttons);
   const auto choices = [list]() {
     QStringList checked;
@@ -240,6 +246,7 @@ class Editor::Impl {
     layout->setContentsMargins(0, 0, 0, 0);
     auto* split = new QSplitter;
     split->setChildrenCollapsible(false);
+    split->setToolTip(tr("Drag the divider to resize the page preview and paragraph controls."));
     layout->addWidget(split);
     auto* imagePanel = new QWidget;
     auto* imageLayout = new QVBoxLayout(imagePanel);
@@ -247,9 +254,9 @@ class Editor::Impl {
     imageLayout->addWidget(view);
     auto* zoomBar = new QHBoxLayout;
     imageLayout->addLayout(zoomBar);
-    button(zoomBar, tr("Zoom out"), [this] { view->zoom(1 / 1.25); });
-    button(zoomBar, tr("Fit page"), [this] { view->fit(); });
-    button(zoomBar, tr("Zoom in"), [this] { view->zoom(1.25); });
+    button(zoomBar, tr("Zoom out"), tr("Decrease the page preview magnification."), [this] { view->zoom(1 / 1.25); });
+    button(zoomBar, tr("Fit page"), tr("Fit the whole page in the preview."), [this] { view->fit(); });
+    button(zoomBar, tr("Zoom in"), tr("Increase the page preview magnification."), [this] { view->zoom(1.25); });
     split->addWidget(imagePanel);
     auto* scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
@@ -261,20 +268,25 @@ class Editor::Impl {
     split->setSizes({800, 280});
 
     auto* group = new QGroupBox(tr("Paragraph"));
+    group->setToolTip(tr("Select paragraphs and inspect or edit their recognized words."));
     controls->addWidget(group);
     auto* section = new QVBoxLayout(group);
     section->addWidget(paragraphs);
     paragraphs->setObjectName(QStringLiteral("documentOcrParagraphs"));
     paragraphs->setAccessibleName(tr("Selected paragraph"));
+    paragraphs->setToolTip(tr("Choose the paragraph to review or edit."));
     paragraphs->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     section->addWidget(words);
     words->setObjectName(QStringLiteral("documentOcrWords"));
     words->setHeaderLabel(tr("Lines and words"));
     words->setAccessibleName(tr("Recognized text"));
+    words->setToolTip(tr("Select a line or word. Double-click a word to correct it."));
     words->setMinimumHeight(120);
-    editWord = button(section, tr("Correct word…"), [this] { correctWord(); });
+    editWord = button(section, tr("Correct word…"), tr("Edit the selected OCR word."), [this] { correctWord(); });
     editWord->setObjectName(QStringLiteral("documentOcrCorrectWord"));
-    splitParagraph = button(section, tr("Split before selection"), [this] { splitAtSelection(); });
+    splitParagraph
+        = button(section, tr("Split before selection"), tr("Split this paragraph before the selected line or word."),
+                 [this] { splitAtSelection(); });
     splitParagraph->setObjectName(QStringLiteral("documentOcrSplitParagraph"));
     controls->addStretch();
     connect(paragraphs, &QComboBox::currentIndexChanged, &owner, [this](int p) { select(p); });
@@ -300,8 +312,9 @@ class Editor::Impl {
   }
 
   template <typename Fn>
-  QPushButton* button(QBoxLayout* layout, const QString& text, Fn fn) {
+  QPushButton* button(QBoxLayout* layout, const QString& text, const QString& tooltip, Fn fn) {
     auto* btn = new QPushButton(text);
+    btn->setToolTip(tooltip);
     layout->addWidget(btn);
     connect(btn, &QPushButton::clicked, &owner, std::move(fn));
     return btn;
@@ -467,6 +480,8 @@ class Editor::Impl {
     auto* box = new QMessageBox(QMessageBox::Question, tr("Replace OCR text?"), message,
                                 QMessageBox::Yes | QMessageBox::No, &owner);
     box->setDefaultButton(QMessageBox::No);
+    box->button(QMessageBox::Yes)->setToolTip(tr("Replace the selected OCR text."));
+    box->button(QMessageBox::No)->setToolTip(tr("Keep the existing OCR text."));
     connect(box, &QDialog::finished, &owner, [proceed](int result) {
       if (result == QMessageBox::Yes) {
         proceed();
@@ -483,6 +498,9 @@ class Editor::Impl {
     dialog->setWindowTitle(title);
     dialog->setLabelText(prompt);
     dialog->setTextValue(value);
+    if (auto* editor = dialog->findChild<QLineEdit*>()) {
+      editor->setToolTip(tr("Enter the value to apply to the selected OCR text."));
+    }
     connect(dialog, &QInputDialog::textValueSelected, &owner, std::move(apply));
     open(dialog);
   }

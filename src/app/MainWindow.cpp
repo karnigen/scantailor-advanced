@@ -22,6 +22,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDirIterator>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
@@ -39,6 +40,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
@@ -1895,10 +1897,27 @@ void MainWindow::showDocumentOcrRasterExportDialog() {
     return;
   }
   const PageSelectionAccessor selection(newPageSelectionAccessor());
-  document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::RasterExport);
+  const QString outputDirectory = QDir(core::toQString(m_outFileNameGen.outDir())).filePath(QStringLiteral("ocr"));
+  document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::RasterExport,
+                                   false, documentOcrRasterExportDisplayPath(outputDirectory));
   if (dialog.exec() == QDialog::Accepted) {
-    requestDocumentOcrRasterExport(dialog.selectedPages());
+    requestDocumentOcrRasterExport(dialog.selectedPages(), dialog.clearExistingRasterPngs());
   }
+}
+
+QString MainWindow::documentOcrRasterExportDisplayPath(const QString& outputDirectory) const {
+  QString projectDirectory;
+  if (!m_projectFile.empty()) {
+    projectDirectory = QFileInfo(core::toQString(m_projectFile)).absolutePath();
+  } else if (!m_initialDirectory.empty() && QDir(core::toQString(m_initialDirectory)).exists()) {
+    projectDirectory = core::toQString(m_initialDirectory);
+  } else {
+    projectDirectory = QFileInfo(core::toQString(m_outFileNameGen.outDir())).absolutePath();
+  }
+  if (projectDirectory.isEmpty()) {
+    return QDir::toNativeSeparators(outputDirectory);
+  }
+  return QDir::toNativeSeparators(QDir(projectDirectory).relativeFilePath(outputDirectory));
 }
 
 void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requestedPages) {
@@ -1929,7 +1948,7 @@ void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requested
   feedDocumentOcrRecognitionQueue();
 }
 
-void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requestedPages) {
+void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requestedPages, const bool clearExistingPngs) {
   if (!isProjectLoaded() || isBatchProcessingInProgress() || requestedPages.empty()
       || !m_documentOcrRecognitionPages.empty()) {
     return;
@@ -1941,6 +1960,21 @@ void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requeste
     QMessageBox::warning(this, tr("OCR Input Export Failed"),
                          tr("Could not create a safe OCR export directory:\n%1").arg(outputDirectory));
     return;
+  }
+  if (clearExistingPngs) {
+    const QDir directory(outputDirectory);
+    const QFileInfoList entries
+        = directory.entryInfoList(QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+    for (const QFileInfo& entry : entries) {
+      if (entry.suffix().compare(QStringLiteral("png"), Qt::CaseInsensitive) != 0) {
+        continue;
+      }
+      if (!QFile::remove(entry.absoluteFilePath())) {
+        QMessageBox::warning(this, tr("OCR Input Export Failed"),
+                             tr("Could not remove an existing OCR PNG:\n%1").arg(entry.absoluteFilePath()));
+        return;
+      }
+    }
   }
 
   m_documentOcrRasterExportInProgress = true;
@@ -1964,6 +1998,15 @@ void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requeste
 
   m_documentOcrRecognitionTotal = static_cast<int>(m_documentOcrRecognitionPages.size());
   m_documentOcrRecognitionCompleted = 0;
+  m_documentOcrRasterExportPngSizes.clear();
+  m_documentOcrRasterExportDiskBytes = 0;
+  m_documentOcrRasterExportDiskScanComplete = clearExistingPngs;
+  m_documentOcrRasterExportSizeIterator.reset();
+  if (!clearExistingPngs) {
+    m_documentOcrRasterExportSizeIterator = std::make_unique<QDirIterator>(
+        outputDirectory, QDir::Files | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+  }
+
   auto* dialog = new QDialog(this);
   dialog->setObjectName(QStringLiteral("documentOcrRasterExportProgressDialog"));
   dialog->setWindowTitle(tr("Export OCR Input PNGs"));
@@ -1973,15 +2016,30 @@ void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requeste
   m_documentOcrRasterExportProgressLabel = new QLabel(dialog);
   m_documentOcrRasterExportProgressLabel->setObjectName(QStringLiteral("documentOcrRasterExportProgressLabel"));
   m_documentOcrRasterExportProgressLabel->setWordWrap(true);
+  m_documentOcrRasterExportProgressLabel->setToolTip(tr("Current export or disk-size scan progress."));
   layout->addWidget(m_documentOcrRasterExportProgressLabel);
+  m_documentOcrRasterExportOutputPathLabel
+      = new QLabel(tr("Output folder: %1").arg(documentOcrRasterExportDisplayPath(outputDirectory)), dialog);
+  m_documentOcrRasterExportOutputPathLabel->setObjectName(QStringLiteral("documentOcrRasterExportOutputPath"));
+  m_documentOcrRasterExportOutputPathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  m_documentOcrRasterExportOutputPathLabel->setWordWrap(true);
+  m_documentOcrRasterExportOutputPathLabel->setToolTip(tr("Folder where the OCR input PNG images are saved."));
+  layout->addWidget(m_documentOcrRasterExportOutputPathLabel);
+  m_documentOcrRasterExportDiskUsageLabel = new QLabel(dialog);
+  m_documentOcrRasterExportDiskUsageLabel->setObjectName(QStringLiteral("documentOcrRasterExportDiskUsage"));
+  m_documentOcrRasterExportDiskUsageLabel->setToolTip(
+      tr("Total size on disk of the PNG files in the OCR export folder."));
+  layout->addWidget(m_documentOcrRasterExportDiskUsageLabel);
   m_documentOcrRasterExportProgressBar = new QProgressBar(dialog);
   m_documentOcrRasterExportProgressBar->setObjectName(QStringLiteral("documentOcrRasterExportProgressBar"));
   m_documentOcrRasterExportProgressBar->setRange(0, m_documentOcrRecognitionTotal);
+  m_documentOcrRasterExportProgressBar->setToolTip(tr("Progress through the selected pages."));
   layout->addWidget(m_documentOcrRasterExportProgressBar);
   auto* buttonLayout = new QHBoxLayout;
   buttonLayout->addStretch();
   m_documentOcrRasterExportCancelButton = new QPushButton(tr("Cancel"), dialog);
   m_documentOcrRasterExportCancelButton->setObjectName(QStringLiteral("documentOcrRasterExportCancel"));
+  m_documentOcrRasterExportCancelButton->setToolTip(tr("Cancel this export. Completed PNG files are kept."));
   buttonLayout->addWidget(m_documentOcrRasterExportCancelButton);
   layout->addLayout(buttonLayout);
   dialog->setMinimumWidth(420);
@@ -1995,8 +2053,13 @@ void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requeste
     }
   });
   dialog->show();
+  updateDocumentOcrRasterExportDiskUsage();
   updateDocumentOcrRecognitionControls();
-  feedDocumentOcrRecognitionQueue();
+  if (m_documentOcrRasterExportSizeIterator) {
+    QTimer::singleShot(0, this, &MainWindow::scanDocumentOcrRasterExportDiskUsage);
+  } else {
+    feedDocumentOcrRecognitionQueue();
+  }
 }
 
 void MainWindow::cancelDocumentOcrRasterExport() {
@@ -2019,6 +2082,9 @@ void MainWindow::cancelDocumentOcrRasterExport() {
     m_documentOcrRasterExportCancelButton->setText(tr("Cancelling…"));
     m_documentOcrRasterExportCancelButton->setEnabled(false);
   }
+  if (!m_activeDocumentOcrRecognitionTask) {
+    finishDocumentOcrRasterExport(true);
+  }
 }
 
 void MainWindow::closeDocumentOcrRasterExportDialog() {
@@ -2030,6 +2096,13 @@ void MainWindow::closeDocumentOcrRasterExportDialog() {
   m_documentOcrRasterExportProgressLabel = nullptr;
   m_documentOcrRasterExportProgressBar = nullptr;
   m_documentOcrRasterExportCancelButton = nullptr;
+  m_documentOcrRasterExportOutputPathLabel = nullptr;
+  m_documentOcrRasterExportDiskUsageLabel = nullptr;
+  m_documentOcrRasterExportSizeIterator.reset();
+  m_documentOcrRasterExportPngSizes.clear();
+  m_documentOcrRasterExportDiskBytes = 0;
+  m_documentOcrRasterExportDiskScanComplete = false;
+  m_documentOcrRasterExportDiskSizeReadError = false;
   dialog->accept();
   dialog->deleteLater();
 }
@@ -2045,12 +2118,125 @@ void MainWindow::updateDocumentOcrRasterExportProgress() {
     m_documentOcrRasterExportProgressLabel->setText(tr("Cancelling OCR input export…"));
     return;
   }
+  if (m_documentOcrRasterExportSizeIterator) {
+    m_documentOcrRasterExportProgressLabel->setText(tr("Reading existing PNG file sizes…"));
+    m_documentOcrRasterExportProgressBar->setRange(0, 0);
+    return;
+  }
   const QString pageProgress = completed < total
                                    ? tr("Exporting OCR input image %1 of %2…").arg(completed + 1).arg(total)
                                    : tr("Finishing OCR input export…");
   m_documentOcrRasterExportProgressLabel->setText(pageProgress);
   m_documentOcrRasterExportProgressBar->setRange(0, total);
   m_documentOcrRasterExportProgressBar->setValue(completed);
+}
+
+void MainWindow::scanDocumentOcrRasterExportDiskUsage() {
+  if (!m_documentOcrRasterExportInProgress || m_documentOcrRasterExportCancelled
+      || !m_documentOcrRasterExportSizeIterator) {
+    return;
+  }
+
+  constexpr int filesPerUpdate = 64;
+  int processed = 0;
+  while (processed < filesPerUpdate && m_documentOcrRasterExportSizeIterator->hasNext()) {
+    m_documentOcrRasterExportSizeIterator->next();
+    recordDocumentOcrRasterExportPng(m_documentOcrRasterExportSizeIterator->fileInfo().absoluteFilePath());
+    ++processed;
+  }
+  updateDocumentOcrRasterExportDiskUsage();
+  if (m_documentOcrRasterExportSizeIterator->hasNext()) {
+    QTimer::singleShot(0, this, &MainWindow::scanDocumentOcrRasterExportDiskUsage);
+    return;
+  }
+
+  m_documentOcrRasterExportSizeIterator.reset();
+  m_documentOcrRasterExportDiskScanComplete = true;
+  updateDocumentOcrRasterExportDiskUsage();
+  updateDocumentOcrRecognitionControls();
+  feedDocumentOcrRecognitionQueue();
+}
+
+void MainWindow::recordDocumentOcrRasterExportPng(const QString& path) {
+  const QFileInfo fileInfo(path);
+  if (!fileInfo.isFile() || fileInfo.isSymLink()
+      || fileInfo.suffix().compare(QStringLiteral("png"), Qt::CaseInsensitive) != 0) {
+    return;
+  }
+  const qint64 size = fileInfo.size();
+  if (size < 0) {
+    m_documentOcrRasterExportDiskSizeReadError = true;
+    qWarning("Could not read the size of OCR PNG: %s", qPrintable(path));
+    return;
+  }
+
+  const QString fileName = fileInfo.fileName();
+  const qint64 previousSize = m_documentOcrRasterExportPngSizes.value(fileName, 0);
+  m_documentOcrRasterExportPngSizes.insert(fileName, size);
+  m_documentOcrRasterExportDiskBytes += size - previousSize;
+}
+
+void MainWindow::updateDocumentOcrRasterExportDiskUsage() {
+  if (!m_documentOcrRasterExportDiskUsageLabel) {
+    return;
+  }
+  const QString status = m_documentOcrRasterExportSizeIterator       ? tr("Reading PNG files")
+                         : m_documentOcrRasterExportDiskScanComplete ? tr("PNG data on disk")
+                                                                     : tr("PNG data");
+  QString text = tr("%1: %2 file(s), %3")
+                     .arg(status)
+                     .arg(m_documentOcrRasterExportPngSizes.size())
+                     .arg(QLocale().formattedDataSize(m_documentOcrRasterExportDiskBytes));
+  if (m_documentOcrRasterExportDiskSizeReadError) {
+    text.append(tr(" (some file sizes could not be read)"));
+  }
+  m_documentOcrRasterExportDiskUsageLabel->setText(text);
+}
+
+void MainWindow::finishDocumentOcrRasterExport(bool cancelled) {
+  if (!m_documentOcrRasterExportInProgress) {
+    return;
+  }
+
+  const QString displayDirectory = documentOcrRasterExportDisplayPath(m_documentOcrRasterExportDirectory);
+  const QString failures = m_documentOcrRasterExportFailures.join(QLatin1Char('\n'));
+  const int total = m_documentOcrRecognitionTotal;
+  const int exported = total - m_documentOcrRasterExportFailures.size();
+  QString diskUsage = tr("%1 PNG file(s), %2")
+                          .arg(m_documentOcrRasterExportPngSizes.size())
+                          .arg(QLocale().formattedDataSize(m_documentOcrRasterExportDiskBytes));
+  if (!m_documentOcrRasterExportDiskScanComplete) {
+    diskUsage.prepend(tr("Disk-size scan incomplete: "));
+  }
+  if (m_documentOcrRasterExportDiskSizeReadError) {
+    diskUsage.append(tr(" (some file sizes could not be read)"));
+  }
+
+  m_documentOcrRasterExportInProgress = false;
+  m_documentOcrRasterExportCancelled = false;
+  m_documentOcrRasterExportFailures.clear();
+  m_documentOcrRecognitionTotal = 0;
+  m_documentOcrRecognitionCompleted = 0;
+  m_documentOcrPendingPages.clear();
+  m_documentOcrRecognitionPages.clear();
+  closeDocumentOcrRasterExportDialog();
+  updateDocumentOcrRecognitionControls();
+
+  if (cancelled) {
+    QMainWindow::statusBar()->showMessage(
+        tr("OCR input export cancelled. Completed images remain in %1. %2").arg(displayDirectory, diskUsage), 10000);
+  } else if (failures.isEmpty()) {
+    QMessageBox::information(
+        this, tr("OCR Input Export Complete"),
+        tr("Exported %1 OCR input image(s) to %2.\n%3").arg(exported).arg(displayDirectory, diskUsage));
+  } else {
+    QMessageBox messageBox(
+        QMessageBox::Warning, tr("OCR Input Export Incomplete"),
+        tr("Exported %1 of %2 OCR input image(s) to %3.\n%4").arg(exported).arg(total).arg(displayDirectory, diskUsage),
+        QMessageBox::Ok, this);
+    messageBox.setDetailedText(failures);
+    messageBox.exec();
+  }
 }
 
 void MainWindow::feedDocumentOcrRecognitionQueue() {
@@ -2278,6 +2464,13 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
     }
     m_documentOcrRecognitionPages.erase(documentOcrPage.id());
     const bool rasterExport = m_documentOcrRasterExportInProgress;
+    if (rasterExport) {
+      const QFileInfo processedPage(core::toQString(m_outFileNameGen.filePathFor(documentOcrPage.id())));
+      const QString outputPath = QDir(m_documentOcrRasterExportDirectory)
+                                     .filePath(processedPage.completeBaseName() + QStringLiteral(".png"));
+      recordDocumentOcrRasterExportPng(outputPath);
+      updateDocumentOcrRasterExportDiskUsage();
+    }
 
     if (!task->isCancelled()) {
       QString failure;
@@ -2307,42 +2500,11 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
         }
       }
       if (rasterExport && m_documentOcrRecognitionPages.empty()) {
-        const QString exportedCount
-            = QString::number(m_documentOcrRecognitionTotal - m_documentOcrRasterExportFailures.size());
-        const bool succeeded = m_documentOcrRasterExportFailures.empty();
-        const QString details = m_documentOcrRasterExportFailures.join(QLatin1Char('\n'));
-        const QString directory = m_documentOcrRasterExportDirectory;
-        const int total = m_documentOcrRecognitionTotal;
-        m_documentOcrRasterExportFailures.clear();
-        m_documentOcrRasterExportInProgress = false;
-        m_documentOcrRasterExportCancelled = false;
-        m_documentOcrRecognitionTotal = 0;
-        m_documentOcrRecognitionCompleted = 0;
-        closeDocumentOcrRasterExportDialog();
-        if (succeeded) {
-          QMessageBox::information(this, tr("OCR Input Export Complete"),
-                                   tr("Exported %1 OCR input image(s) to %2.").arg(exportedCount, directory));
-        } else {
-          QMessageBox messageBox(
-              QMessageBox::Warning, tr("OCR Input Export Incomplete"),
-              tr("Exported %1 of %2 OCR input image(s) to %3.").arg(exportedCount).arg(total).arg(directory),
-              QMessageBox::Ok, this);
-          messageBox.setDetailedText(details);
-          messageBox.exec();
-        }
+        finishDocumentOcrRasterExport(false);
       }
       updateDocumentOcrRecognitionControls();
     } else if (rasterExport && m_documentOcrRasterExportCancelled) {
-      const QString message
-          = tr("OCR input export cancelled. Completed images remain in %1.").arg(m_documentOcrRasterExportDirectory);
-      m_documentOcrRasterExportInProgress = false;
-      m_documentOcrRasterExportCancelled = false;
-      m_documentOcrRasterExportFailures.clear();
-      m_documentOcrRecognitionTotal = 0;
-      m_documentOcrRecognitionCompleted = 0;
-      closeDocumentOcrRasterExportDialog();
-      updateDocumentOcrRecognitionControls();
-      QMainWindow::statusBar()->showMessage(message, 8000);
+      finishDocumentOcrRasterExport(true);
     }
 
     feedDocumentOcrRecognitionQueue();
