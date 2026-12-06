@@ -96,27 +96,11 @@ QString formatDuration(const qint64 milliseconds) {
 QString statisticsSummary(const RecognitionStatistics& statistics) {
   QStringList lines;
   if (statistics.otsuAttempted) {
-    lines.append(Filter::tr("Tesseract Otsu: %1 word boxes (%2)")
+    lines.append(Filter::tr("Tesseract: %1 word boxes (%2)")
                      .arg(statistics.otsuBoxes)
                      .arg(formatDuration(statistics.otsuMilliseconds)));
   }
-  if (statistics.adaptiveOtsuAttempted) {
-    lines.append(Filter::tr("Tesseract Adaptive Otsu: %1 word boxes (%2)")
-                     .arg(statistics.adaptiveOtsuBoxes)
-                     .arg(formatDuration(statistics.adaptiveOtsuMilliseconds)));
-  }
-  if (statistics.otsuCompleted || statistics.adaptiveOtsuCompleted) {
-    lines.append(Filter::tr("Distinct word boxes: %1").arg(statistics.candidateBoxes));
-  }
-  if (statistics.ovisAttempted) {
-    lines.append(Filter::tr("OvisOCR3: %1 confirmed, %2 rejected, %3 corrected; %4 requests (%5)")
-                     .arg(statistics.confirmedWords)
-                     .arg(statistics.rejectedWords)
-                     .arg(statistics.correctedWords)
-                     .arg(statistics.ovisRequests)
-                     .arg(formatDuration(statistics.ovisMilliseconds)));
-  }
-  if (statistics.otsuAttempted || statistics.adaptiveOtsuAttempted) {
+  if (statistics.otsuAttempted) {
     lines.append(Filter::tr("Total OCR time: %1").arg(formatDuration(statistics.totalMilliseconds)));
   }
   return lines.join(QLatin1Char('\n'));
@@ -124,36 +108,27 @@ QString statisticsSummary(const RecognitionStatistics& statistics) {
 
 QString progressMessage(const RecognitionStage stage,
                         const int completed,
-                        const int total,
+                        const int,
                         const RecognitionStatistics& statistics) {
   switch (stage) {
     case RecognitionStage::Otsu:
-      return completed == 0 ? Filter::tr("Tesseract Otsu is detecting word boxes…")
-                            : Filter::tr("Tesseract Otsu found %1 word boxes (%2).")
+      return completed == 0 ? Filter::tr("Tesseract is recognizing the page…")
+                            : Filter::tr("Tesseract recognized %1 word boxes (%2).")
                                   .arg(statistics.otsuBoxes)
                                   .arg(formatDuration(statistics.otsuMilliseconds));
-    case RecognitionStage::AdaptiveOtsu:
-      return completed == 0 ? Filter::tr("Tesseract Adaptive Otsu is detecting word boxes…")
-                            : Filter::tr("Tesseract Adaptive Otsu found %1 word boxes (%2).")
-                                  .arg(statistics.adaptiveOtsuBoxes)
-                                  .arg(formatDuration(statistics.adaptiveOtsuMilliseconds));
-    case RecognitionStage::Ovis:
-      return Filter::tr("OvisOCR3 is confirming word box %1 of %2…").arg(qMin(completed + 1, total)).arg(total);
-    case RecognitionStage::Copilot:
-      return completed == 0 ? Filter::tr("Sending the processed page to GPT-6 Luna…")
-                            : Filter::tr("GPT-6 Luna returned its OCR result.");
     case RecognitionStage::Complete:
       return statisticsSummary(statistics);
   }
   return {};
 }
+
 }  // namespace
 
 Filter::Filter() : m_options(new FilterOptionsWidget) {
   auto* layout = new QVBoxLayout(m_options.get());
   auto* hint = new QLabel(
-      tr("Tesseract finds word boxes using Otsu and Adaptive Otsu; OvisOCR3 via Ollama confirms their text. "
-         "Recognize the page in its original resolution. Select a paragraph to change its OCR language."));
+      tr("Document OCR runs one local Tesseract pass using Otsu thresholding. Select a paragraph to change its OCR "
+         "language."));
   hint->setWordWrap(true);
   layout->addWidget(hint);
   m_progressLabel = new QLabel(m_options.get());
@@ -257,7 +232,7 @@ class Task::Result final : public FilterResult {
     }
     auto* editor = new Editor;
     editor->display(image, page, key, owner->m_languages, languages, message);
-    const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs, bool useGpt) {
+    const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs) {
       editor->setEnabled(false);
       filter->m_progressLabel->setText(Filter::tr("Starting Document OCR…"));
       filter->m_progressLabel->show();
@@ -277,7 +252,7 @@ class Task::Result final : public FilterResult {
                       return;
                     }
                     progressLabel->setText(progressMessage(stage, completed, total, statistics));
-                    if (stage == RecognitionStage::Ovis && total > 0) {
+                    if (total > 0) {
                       progressBar->setRange(0, total);
                       progressBar->setValue(completed);
                     } else {
@@ -286,15 +261,12 @@ class Task::Result final : public FilterResult {
                   },
                   Qt::QueuedConnection);
             };
-      filter->m_request = Filter::Request{id, index, langs, key, std::move(progress), progressActive, useGpt};
+      filter->m_request = Filter::Request{id, index, langs, key, std::move(progress), progressActive};
       emit filter->m_options->reloadRequested();
     };
-    QObject::connect(editor, &Editor::recognizePage, editor,
-                     [request](const QString& langs) { request(-1, langs, false); });
+    QObject::connect(editor, &Editor::recognizePage, editor, [request](const QString& langs) { request(-1, langs); });
     QObject::connect(editor, &Editor::recognizeParagraph, editor,
-                     [request](const int index, const QString& langs) { request(index, langs, false); });
-    QObject::connect(editor, &Editor::recognizeGptPage, editor,
-                     [request](const QString& langs) { request(-1, langs, true); });
+                     [request](const int index, const QString& langs) { request(index, langs); });
     QObject::connect(editor, &Editor::projectLanguagesChanged, editor, [filter = owner](const QString& langs) {
       filter->m_languages = langs;
       emit filter->m_options->projectSettingsChanged();
@@ -364,30 +336,12 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   result->languages = installedLanguages(result->message);
   if (m_request) {
     const int index = m_request->paragraph;
-    if (result->key != m_request->geometry
-        || (!m_request->useGpt && index >= 0 && (page.stale || index >= page.paragraphs.size()))) {
+    if (result->key != m_request->geometry) {
       result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
-    } else if (m_request->useGpt) {
-      GptResult recognized;
-      QString recognitionError;
-      if (recognizeWithGpt6Luna(result->image, m_request->languages, result->key, recognized, recognitionError, status,
-                                m_request->progress)) {
-        page.gptResult = std::move(recognized);
-        result->changed = true;
-        const GptResult& gpt = *page.gptResult;
-        result->message
-            = Filter::tr("GPT-6 Luna: %1 word boxes; %2 uncertain readings; total time %3; API time %4.")
-                  .arg(gpt.words.size())
-                  .arg(gpt.uncertain.size())
-                  .arg(formatDuration(gpt.elapsedMilliseconds),
-                       gpt.usageAvailable ? formatDuration(gpt.apiMilliseconds) : Filter::tr("unavailable"));
-        if (!gpt.usageAvailable && !gpt.usageError.isEmpty()) {
-          result->message.append(QLatin1Char('\n'));
-          result->message.append(Filter::tr("Usage statistics unavailable: %1").arg(gpt.usageError));
-        }
-      } else {
-        result->message = recognitionError;
-      }
+    } else if (index >= 0 && page.model != QStringLiteral("tesseract")) {
+      result->message = Filter::tr("Run full-page Tesseract OCR before recognizing a paragraph from this model.");
+    } else if (index >= 0 && (page.stale || index >= page.paragraphs.size())) {
+      result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
     } else {
       QList<Paragraph> recognized;
       RecognitionStatistics statistics;
@@ -401,7 +355,9 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           result->message = Filter::tr("No text was found. Existing text was kept.");
         } else {
           if (index < 0) {
+            preserveCurrentModelResult(page);
             page.paragraphs = std::move(recognized);
+            page.model = QStringLiteral("tesseract");
             page.recognitionStatistics = statistics;
             page.hasRecognitionStatistics = true;
             statisticsPersisted = true;

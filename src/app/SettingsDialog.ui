@@ -879,20 +879,10 @@ Higher limits can exhaust memory.</string>
        <item>
         <widget class="QLabel" name="documentOcrPlannedLabel">
          <property name="text">
-          <string>Document OCR uses local Tesseract. Choose the project and paragraph languages in the Document OCR stage. Page Number Check has separate settings.</string>
+          <string>Document OCR uses one local Tesseract pass. Choose the project and paragraph languages in the Document OCR stage. Page Number Check has separate settings.</string>
          </property>
          <property name="wordWrap">
           <bool>true</bool>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QCheckBox" name="documentOcrLocalOnlyCheckBox">
-         <property name="text">
-          <string>Use only local models</string>
-         </property>
-         <property name="toolTip">
-          <string>Disables GPT-6 Luna cloud OCR and requires Ollama to use a loopback host. Tesseract always runs locally.</string>
          </property>
         </widget>
        </item>

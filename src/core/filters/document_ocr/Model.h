@@ -9,6 +9,7 @@
 #include <QRect>
 #include <QString>
 
+#include <map>
 #include <optional>
 
 namespace document_ocr {
@@ -56,7 +57,7 @@ struct UncertainReading {
   QString location;
 };
 
-struct GptResult {
+struct OcrModelResult {
   QByteArray geometryKey;
   QString model;
   QString markdown;
@@ -78,12 +79,15 @@ struct GptResult {
 struct Page {
   QList<Paragraph> paragraphs;
   QByteArray geometryKey;
+  QString model{QStringLiteral("tesseract")};
   RecognitionStatistics recognitionStatistics;
-  std::optional<GptResult> gptResult;
+  std::map<QString, OcrModelResult> modelResults;
   bool confirmed = false;
   bool stale = false;
   bool hasRecognitionStatistics = false;
 };
+
+void preserveCurrentModelResult(Page& page);
 
 QDomElement toXml(const Page& page, QDomDocument& doc);
 std::optional<Page> fromXml(const QDomElement& element);

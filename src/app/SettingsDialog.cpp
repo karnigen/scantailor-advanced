@@ -67,7 +67,6 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
   ui.ollamaPortSB->setValue(settings.getOllamaPort());
   ui.pageNumberOcrTimeoutSB->setValue(settings.getPageNumberOcrTimeoutSeconds());
   ui.pageNumberOcrLocalOnlyCheckBox->setChecked(settings.isPageNumberOcrLocalOnly());
-  ui.documentOcrLocalOnlyCheckBox->setChecked(settings.isDocumentOcrLocalOnly());
   const QStringList cachedOllamaModels = settings.getOllamaModels();
   const QStringList cachedLocalOllamaModels = settings.getOllamaLocalModels();
   updateOllamaModels(cachedOllamaModels, cachedLocalOllamaModels,
@@ -401,11 +400,6 @@ bool SettingsDialog::commitChanges() {
     QMessageBox::warning(this, tr("Settings"), tr("The page number OCR timeout is invalid."));
     return false;
   }
-  if (!settings.setDocumentOcrLocalOnly(ui.documentOcrLocalOnlyCheckBox->isChecked())) {
-    QMessageBox::warning(this, tr("Settings"), tr("The document OCR preference could not be saved."));
-    return false;
-  }
-
   settings.setTiffBwCompression(ui.tiffCompressionBWBox->currentData().toInt());
   settings.setTiffColorCompression(ui.tiffCompressionColorBox->currentData().toInt());
   settings.setLanguage(ui.languageBox->currentData().toString());
@@ -536,10 +530,9 @@ void SettingsDialog::refreshOllamaModels() {
     const QStringList validLocalModels = settings.getOllamaLocalModels();
     const bool localOnly = ui.pageNumberOcrLocalOnlyCheckBox->isChecked();
     const int displayedModelCount = localOnly ? validLocalModels.size() : validModels.size();
-    const QString status = validModels.isEmpty()
-                               ? tr("Ollama is reachable, but no models are installed.")
-                               : localOnly ? tr("Found %1 local model(s).").arg(displayedModelCount)
-                                           : tr("Found %1 installed model(s).").arg(displayedModelCount);
+    const QString status = validModels.isEmpty() ? tr("Ollama is reachable, but no models are installed.")
+                           : localOnly           ? tr("Found %1 local model(s).").arg(displayedModelCount)
+                                                 : tr("Found %1 installed model(s).").arg(displayedModelCount);
     updateOllamaModels(validModels, validLocalModels, status);
     reply->deleteLater();
   });

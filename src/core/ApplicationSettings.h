@@ -121,10 +121,6 @@ class ApplicationSettings {
 
   bool setPageNumberOcrLocalOnly(bool enabled);
 
-  bool isDocumentOcrLocalOnly() const;
-
-  bool setDocumentOcrLocalOnly(bool enabled);
-
   QString getOllamaHost() const;
 
   bool setOllamaHost(const QString& host);
@@ -223,7 +219,6 @@ class ApplicationSettings {
   static const QString PAGE_NUMBER_OCR_MODEL_KEY;
   static const QString PAGE_NUMBER_OCR_TIMEOUT_SECONDS_KEY;
   static const QString PAGE_NUMBER_OCR_LOCAL_ONLY_KEY;
-  static const QString DOCUMENT_OCR_LOCAL_ONLY_KEY;
   static const QString OLLAMA_HOST_KEY;
   static const QString OLLAMA_PORT_KEY;
   static const QString OLLAMA_MODELS_KEY;

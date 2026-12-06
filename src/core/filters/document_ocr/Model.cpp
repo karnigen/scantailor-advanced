@@ -6,6 +6,8 @@
 #include <cmath>
 #include <limits>
 
+#include <QStringList>
+
 namespace document_ocr {
 namespace {
 QDomElement boxElement(QDomDocument& doc, const QString& tag, const QRect& box) {
@@ -99,8 +101,8 @@ bool readStatistics(const QDomElement& element, RecognitionStatistics& statistic
          && readNonNegativeLongLong(element, "total-ms", statistics.totalMilliseconds);
 }
 
-QDomElement gptResultElement(const GptResult& result, QDomDocument& doc) {
-  auto element = doc.createElement("gpt-6-luna");
+QDomElement modelResultElement(const OcrModelResult& result, QDomDocument& doc) {
+  auto element = doc.createElement("result");
   element.setAttribute("geometry", QString::fromLatin1(result.geometryKey));
   element.setAttribute("model", result.model);
   element.setAttribute("usage-available", result.usageAvailable ? 1 : 0);
@@ -136,31 +138,42 @@ QDomElement gptResultElement(const GptResult& result, QDomDocument& doc) {
   return element;
 }
 
-bool readGptResult(const QDomElement& element, GptResult& result) {
+bool readOptionalLongLong(const QDomElement& element, const QString& name, qint64& value) {
+  return !element.hasAttribute(name) || readNonNegativeLongLong(element, name, value);
+}
+
+bool readOptionalInt(const QDomElement& element, const QString& name, int& value) {
+  return !element.hasAttribute(name) || readNonNegativeInt(element, name, value);
+}
+
+bool readModelResult(const QDomElement& element, OcrModelResult& result) {
   result.geometryKey = element.attribute("geometry").toLatin1();
   result.model = element.attribute("model");
-  if (result.geometryKey.isEmpty() || result.model.isEmpty()
-      || !readBoolAttribute(element, "usage-available", result.usageAvailable)
-      || !readNonNegativeLongLong(element, "elapsed-ms", result.elapsedMilliseconds)
-      || !readNonNegativeLongLong(element, "api-ms", result.apiMilliseconds)
-      || !readNonNegativeLongLong(element, "input-tokens", result.inputTokens)
-      || !readNonNegativeLongLong(element, "output-tokens", result.outputTokens)
-      || !readNonNegativeLongLong(element, "cache-read-tokens", result.cacheReadTokens)
-      || !readNonNegativeLongLong(element, "cache-write-tokens", result.cacheWriteTokens)
-      || !readNonNegativeLongLong(element, "reasoning-tokens", result.reasoningTokens)
-      || !readNonNegativeInt(element, "api-calls", result.apiCalls)
-      || !readNonNegativeInt(element, "premium-request-cost", result.premiumRequestCost)) {
+  if (result.model.isEmpty()
+      || (element.hasAttribute("usage-available")
+          && !readBoolAttribute(element, "usage-available", result.usageAvailable))
+      || !readOptionalLongLong(element, "elapsed-ms", result.elapsedMilliseconds)
+      || !readOptionalLongLong(element, "api-ms", result.apiMilliseconds)
+      || !readOptionalLongLong(element, "input-tokens", result.inputTokens)
+      || !readOptionalLongLong(element, "output-tokens", result.outputTokens)
+      || !readOptionalLongLong(element, "cache-read-tokens", result.cacheReadTokens)
+      || !readOptionalLongLong(element, "cache-write-tokens", result.cacheWriteTokens)
+      || !readOptionalLongLong(element, "reasoning-tokens", result.reasoningTokens)
+      || !readOptionalInt(element, "api-calls", result.apiCalls)
+      || !readOptionalInt(element, "premium-request-cost", result.premiumRequestCost)) {
     return false;
   }
   result.usageError = element.attribute("usage-error");
   result.markdown = element.firstChildElement("markdown").text();
   const auto words = element.firstChildElement("words");
-  for (auto word = words.firstChildElement("word"); !word.isNull(); word = word.nextSiblingElement("word")) {
-    const QRect box = readBox(word);
-    if (box.isEmpty() || word.text().isEmpty()) {
-      return false;
+  if (!words.isNull()) {
+    for (auto word = words.firstChildElement("word"); !word.isNull(); word = word.nextSiblingElement("word")) {
+      const QRect box = readBox(word);
+      if (box.isEmpty() || word.text().isEmpty()) {
+        return false;
+      }
+      result.words.append({word.text(), box});
     }
-    result.words.append({word.text(), box});
   }
   const auto uncertain = element.firstChildElement("uncertain");
   for (auto reading = uncertain.firstChildElement("reading"); !reading.isNull();
@@ -170,13 +183,40 @@ bool readGptResult(const QDomElement& element, GptResult& result) {
     }
     result.uncertain.append({reading.attribute("best-reading"), reading.attribute("location")});
   }
-  return !words.isNull();
+  return true;
 }
 }  // namespace
+
+void preserveCurrentModelResult(Page& page) {
+  if (page.model.isEmpty() || page.model == QStringLiteral("tesseract") || page.paragraphs.isEmpty()
+      || page.modelResults.find(page.model) != page.modelResults.end()) {
+    return;
+  }
+  OcrModelResult result;
+  result.model = page.model;
+  result.geometryKey = page.geometryKey;
+  result.elapsedMilliseconds = page.recognitionStatistics.totalMilliseconds;
+  QStringList paragraphs;
+  for (const Paragraph& paragraph : page.paragraphs) {
+    QStringList lines;
+    for (const Line& line : paragraph.lines) {
+      QStringList words;
+      for (const Word& word : line.words) {
+        words.append(word.text);
+        result.words.append(word);
+      }
+      lines.append(words.join(QLatin1Char(' ')));
+    }
+    paragraphs.append(lines.join(QLatin1Char('\n')));
+  }
+  result.markdown = paragraphs.join(QStringLiteral("\n\n"));
+  page.modelResults.emplace(result.model, std::move(result));
+}
 
 QDomElement toXml(const Page& page, QDomDocument& doc) {
   auto root = doc.createElement("page");
   root.setAttribute("geometry", QString::fromLatin1(page.geometryKey));
+  root.setAttribute("model", page.model);
   root.setAttribute("confirmed", page.confirmed ? 1 : 0);
   for (const Paragraph& p : page.paragraphs) {
     auto par = boxElement(doc, "paragraph", p.box);
@@ -204,8 +244,12 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
   if (page.hasRecognitionStatistics) {
     root.appendChild(statisticsElement(page.recognitionStatistics, doc));
   }
-  if (page.gptResult) {
-    root.appendChild(gptResultElement(*page.gptResult, doc));
+  if (!page.modelResults.empty()) {
+    auto results = doc.createElement("ocr-results");
+    for (const auto& entry : page.modelResults) {
+      results.appendChild(modelResultElement(entry.second, doc));
+    }
+    root.appendChild(results);
   }
   return root;
 }
@@ -213,7 +257,8 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
 std::optional<Page> fromXml(const QDomElement& root) {
   Page page;
   page.geometryKey = root.attribute("geometry").toLatin1();
-  if (page.geometryKey.isEmpty()) {
+  page.model = root.attribute("model", QStringLiteral("tesseract"));
+  if (page.geometryKey.isEmpty() || page.model.isEmpty()) {
     return std::nullopt;
   }
   page.confirmed = root.attribute("confirmed") == "1";
@@ -253,14 +298,26 @@ std::optional<Page> fromXml(const QDomElement& root) {
       return std::nullopt;
     }
     page.hasRecognitionStatistics = true;
+    if (!root.hasAttribute("model") && statistics.attribute("ovis-attempted") == "1") {
+      page.model = QStringLiteral("tesseract+ovis3");
+    }
+  }
+  const auto results = root.firstChildElement("ocr-results");
+  for (auto resultElement = results.firstChildElement("result"); !resultElement.isNull();
+       resultElement = resultElement.nextSiblingElement("result")) {
+    OcrModelResult result;
+    if (!readModelResult(resultElement, result) || page.modelResults.find(result.model) != page.modelResults.end()) {
+      return std::nullopt;
+    }
+    page.modelResults.emplace(result.model, std::move(result));
   }
   const auto gpt = root.firstChildElement("gpt-6-luna");
   if (!gpt.isNull()) {
-    GptResult result;
-    if (!readGptResult(gpt, result)) {
+    OcrModelResult result;
+    if (!readModelResult(gpt, result) || page.modelResults.find(result.model) != page.modelResults.end()) {
       return std::nullopt;
     }
-    page.gptResult = std::move(result);
+    page.modelResults.emplace(result.model, std::move(result));
   }
   return page;
 }

@@ -1,69 +1,17 @@
 // SPDX-FileCopyrightText: 2026 project contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-#include "../ApplicationSettings.h"
 #include "../NullTaskStatus.h"
 #include "../filters/document_ocr/Engine.h"
 
-#include <QCoreApplication>
 #include <QImage>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QPainter>
-#include <QTcpServer>
-#include <QTcpSocket>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <memory>
 #include <vector>
-
-namespace {
-
-void startMockOllama(QTcpServer& server, const QByteArray& responseText, int& requestCount) {
-  QObject::connect(&server, &QTcpServer::newConnection, &server, [&server, &responseText, &requestCount] {
-    while (QTcpSocket* socket = server.nextPendingConnection()) {
-      auto requestData = std::make_shared<QByteArray>();
-      auto responseSent = std::make_shared<bool>(false);
-      QObject::connect(socket, &QTcpSocket::readyRead, socket,
-                       [socket, requestData, responseSent, &responseText, &requestCount] {
-                         if (*responseSent) {
-                           return;
-                         }
-                         *requestData += socket->readAll();
-                         const qsizetype headerEnd = requestData->indexOf("\r\n\r\n");
-                         if (headerEnd < 0) {
-                           return;
-                         }
-                         int contentLength = 0;
-                         for (QByteArray header : requestData->left(headerEnd).split('\n')) {
-                           header = header.trimmed();
-                           if (header.toLower().startsWith("content-length:")) {
-                             contentLength = header.mid(header.indexOf(':') + 1).trimmed().toInt();
-                           }
-                         }
-                         if (requestData->size() < headerEnd + 4 + contentLength) {
-                           return;
-                         }
-                         *responseSent = true;
-                         ++requestCount;
-                         const QByteArray body
-                             = QJsonDocument(QJsonObject{{QStringLiteral("response"), QString::fromUtf8(responseText)},
-                                                         {QStringLiteral("done"), true}})
-                                   .toJson(QJsonDocument::Compact);
-                         socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
-                                       + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
-                         socket->disconnectFromHost();
-                       });
-      QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-    }
-  });
-}
-
-}  // namespace
 
 TEST_CASE("Document OCR preserves reading order, block identity and crop geometry") {
   const QByteArray hocr = R"(<html lang="en"><body><div class="ocr_page">
@@ -107,13 +55,6 @@ TEST_CASE("Document OCR preserves reading order, block identity and crop geometr
   CHECK(result[2].lines.first().words.first().text == "&");
 }
 
-TEST_CASE("Document OCR requires readable text and tolerates case, accents and punctuation differences") {
-  CHECK(document_ocr::hasMinimumOcrAgreement(QStringLiteral("Příliš,"), QStringLiteral("PRILIS")));
-  CHECK(document_ocr::hasMinimumOcrAgreement(QStringLiteral("Praha-123"), QStringLiteral("PRAHA 123")));
-  CHECK_FALSE(document_ocr::hasMinimumOcrAgreement(QStringLiteral("..."), QStringLiteral("...")));
-  CHECK_FALSE(document_ocr::hasMinimumOcrAgreement(QStringLiteral("Příliš"), QStringLiteral("Köln")));
-}
-
 TEST_CASE("Document OCR does not label mixed text as monolingual or accept out-of-crop geometry") {
   const QByteArray hocr = R"(<div class="ocr_page"><div class="ocr_carea">
     <p class="ocr_par" lang="ces" title="bbox 0 0 100 20"><span class="ocr_line" title="bbox 0 0 100 20">
@@ -129,14 +70,13 @@ TEST_CASE("Document OCR does not label mixed text as monolingual or accept out-o
   CHECK_FALSE(error.isEmpty());
 }
 
-TEST_CASE("Document OCR pipes a cropped image to available local models and rejects a missing model") {
+TEST_CASE("Document OCR recognizes a cropped page with one local Tesseract pass") {
   QString error;
   const auto available = document_ocr::installedLanguages(error);
   if (available.isEmpty()) {
     SKIP(error.toStdString());
   }
   const QString models = available.contains("eng") ? QStringLiteral("eng") : available.first();
-  // Raster letters keep this test independent of fonts, displays and QGuiApplication.
   constexpr const char* rows[]
       = {"X...X...XXX...X......X.......XXX.", "X...X..X...X..X......X......X...X", "X...X..X...X..X......X......X...X",
          "XXXXX..XXXXX..X......X......X...X", "X...X..X...X..X......X......X...X", "X...X..X...X..X......X......X...X",
@@ -153,6 +93,7 @@ TEST_CASE("Document OCR pipes a cropped image to available local models and reje
     }
   }
   painter.end();
+
   QList<document_ocr::Paragraph> result;
   NullTaskStatus status;
   document_ocr::RecognitionStatistics statistics;
@@ -164,161 +105,21 @@ TEST_CASE("Document OCR pipes a cropped image to available local models and reje
   REQUIRE_FALSE(document_ocr::recognize(page, crop, models + "+no-such-model", true, result, error, status));
   CHECK(error.contains("no-such-model"));
 
-  std::unique_ptr<QCoreApplication> application;
-  if (!QCoreApplication::instance()) {
-    static int argc = 1;
-    static char appName[] = "core_tests";
-    static char* argv[] = {appName, nullptr};
-    application = std::make_unique<QCoreApplication>(argc, argv);
-  }
-  QTcpServer mockOllama;
-  ApplicationSettings& settings = ApplicationSettings::getInstance();
-  const QString previousHost = settings.getOllamaHost();
-  const int previousPort = settings.getOllamaPort();
-  const bool previousLocalOnly = settings.isDocumentOcrLocalOnly();
-  struct RestoreOllamaSettings {
-    ApplicationSettings& settings;
-    QString host;
-    int port;
-    bool localOnly;
-    ~RestoreOllamaSettings() {
-      settings.setOllamaHost(host);
-      settings.setOllamaPort(port);
-      settings.setDocumentOcrLocalOnly(localOnly);
-    }
-  } restoreSettings{settings, previousHost, previousPort, previousLocalOnly};
-
-  if (qEnvironmentVariableIsSet("SCANTAILOR_DOCUMENT_OCR_REAL_OLLAMA")) {
-    const bool ok = document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress);
-    INFO(error.toStdString());
-    REQUIRE(ok);
-    REQUIRE(result.size() == 1);
-    REQUIRE_FALSE(result.first().lines.isEmpty());
-    REQUIRE_FALSE(result.first().lines.first().words.isEmpty());
-    CHECK(
-        document_ocr::hasMinimumOcrAgreement(QStringLiteral("HALLO"), result.first().lines.first().words.first().text));
-    return;
-  }
-
-  REQUIRE(mockOllama.listen(QHostAddress::LocalHost, 0));
-  int requestCount = 0;
-  QByteArray ollamaResponse = QByteArrayLiteral("HALL0");
-  startMockOllama(mockOllama, ollamaResponse, requestCount);
-  REQUIRE(settings.setOllamaHost(QStringLiteral("127.0.0.1")));
-  REQUIRE(settings.setOllamaPort(mockOllama.serverPort()));
-  REQUIRE(settings.setDocumentOcrLocalOnly(true));
-  REQUIRE(settings.setOllamaHost(QStringLiteral("example.invalid")));
-  CHECK_FALSE(document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress));
-  CHECK(error.contains("local models only"));
-  CHECK(requestCount == 0);
-  REQUIRE(settings.setDocumentOcrLocalOnly(false));
-  REQUIRE(settings.setOllamaHost(QStringLiteral("127.0.0.1")));
-
-  const bool ok = document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress);
-  INFO(error.toStdString());
-  REQUIRE(ok);
-  CHECK(requestCount > 0);
+  REQUIRE(document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress));
+  CHECK(statistics.otsuAttempted);
   CHECK(statistics.otsuCompleted);
-  CHECK(statistics.adaptiveOtsuCompleted);
-  CHECK(statistics.candidateBoxes > 0);
-  CHECK(statistics.confirmedWords == 1);
-  CHECK(statistics.correctedWords == 1);
-  CHECK(statistics.otsuMilliseconds >= 0);
-  CHECK(statistics.adaptiveOtsuMilliseconds >= 0);
-  CHECK(statistics.ovisMilliseconds >= 0);
-  CHECK(std::find(progressStages.begin(), progressStages.end(), document_ocr::RecognitionStage::Otsu)
-        != progressStages.end());
-  CHECK(std::find(progressStages.begin(), progressStages.end(), document_ocr::RecognitionStage::AdaptiveOtsu)
-        != progressStages.end());
-  CHECK(std::find(progressStages.begin(), progressStages.end(), document_ocr::RecognitionStage::Ovis)
-        != progressStages.end());
-  REQUIRE(result.size() == 1);
-  CHECK(result.first().recognizedWith == models);
+  CHECK_FALSE(statistics.adaptiveOtsuAttempted);
+  CHECK_FALSE(statistics.ovisAttempted);
+  CHECK(statistics.otsuBoxes > 0);
+  CHECK(statistics.candidateBoxes == statistics.otsuBoxes);
+  CHECK(statistics.totalMilliseconds >= statistics.otsuMilliseconds);
+  CHECK(std::find(progressStages.cbegin(), progressStages.cend(), document_ocr::RecognitionStage::Otsu)
+        != progressStages.cend());
+  CHECK(std::find(progressStages.cbegin(), progressStages.cend(), document_ocr::RecognitionStage::Complete)
+        != progressStages.cend());
+  REQUIRE_FALSE(result.isEmpty());
   REQUIRE_FALSE(result.first().lines.isEmpty());
   REQUIRE_FALSE(result.first().lines.first().words.isEmpty());
-  const auto& word = result.first().lines.first().words.first();
-  CHECK(word.text == QStringLiteral("HALL0"));
-  CHECK(crop.contains(word.box));
-
-  const int confirmedRequestCount = requestCount;
-  ollamaResponse = QByteArrayLiteral("UNRELATED");
-  result.clear();
-  REQUIRE(document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress));
-  CHECK(result.isEmpty());
-  CHECK(requestCount > confirmedRequestCount);
-  CHECK(statistics.confirmedWords == 0);
-  CHECK(statistics.rejectedWords == statistics.candidateBoxes);
-}
-
-TEST_CASE("GPT-6 Luna JSONL output requires matching page dimensions and in-page boxes", "[document-ocr]") {
-  using namespace document_ocr;
-  const auto jsonLines = [](const QJsonArray& box, const QJsonArray& dimensions = QJsonArray{300, 200}) {
-    const QJsonObject response{
-        {QStringLiteral("page_size_px"), dimensions},
-        {QStringLiteral("markdown"), QStringLiteral("A line with text.")},
-        {QStringLiteral("words"),
-         QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("text")}, {QStringLiteral("bbox_px"), box}}}},
-        {QStringLiteral("uncertain"),
-         QJsonArray{QJsonObject{{QStringLiteral("best_reading"), QStringLiteral("1")},
-                                {QStringLiteral("location"), QStringLiteral("line one")}}}}};
-    const QJsonObject event{{QStringLiteral("type"), QStringLiteral("assistant.message")},
-                            {QStringLiteral("data"),
-                             QJsonObject{{QStringLiteral("model"), QStringLiteral("gpt-6-luna")},
-                                         {QStringLiteral("content"),
-                                          QString::fromUtf8(QJsonDocument(response).toJson(QJsonDocument::Compact))}}}};
-    return QJsonDocument(event).toJson(QJsonDocument::Compact) + '\n';
-  };
-  const QJsonObject modelMetrics{
-      {QStringLiteral("gpt-6-luna"),
-       QJsonObject{{QStringLiteral("requests"), QJsonObject{{QStringLiteral("count"), 2}, {QStringLiteral("cost"), 1}}},
-                   {QStringLiteral("usage"), QJsonObject{{QStringLiteral("inputTokens"), 100},
-                                                         {QStringLiteral("outputTokens"), 30},
-                                                         {QStringLiteral("cacheReadTokens"), 10},
-                                                         {QStringLiteral("cacheWriteTokens"), 20},
-                                                         {QStringLiteral("reasoningTokens"), 5}}}}}};
-  const QByteArray usage = QJsonDocument(QJsonObject{{QStringLiteral("currentModel"), QStringLiteral("gpt-6-luna")},
-                                                     {QStringLiteral("totalApiDurationMs"), 49000},
-                                                     {QStringLiteral("modelMetrics"), modelMetrics}})
-                               .toJson(QJsonDocument::Compact);
-
-  GptResult result;
-  QString error;
-  REQUIRE(
-      parseGpt6LunaOutput(jsonLines(QJsonArray{10, 20, 50, 40}), usage, QSize(300, 200), "raster-key", result, error));
-  CHECK(result.model == "gpt-6-luna");
-  CHECK(result.geometryKey == "raster-key");
-  CHECK(result.words.size() == 1);
-  CHECK(result.words.first().box == QRect(10, 20, 40, 20));
-  CHECK(result.uncertain.size() == 1);
-  CHECK(result.usageAvailable);
-  CHECK(result.apiMilliseconds == 49000);
-  CHECK(result.apiCalls == 2);
-  CHECK(result.inputTokens == 100);
-  CHECK(result.outputTokens == 30);
-
-  CHECK_FALSE(
-      parseGpt6LunaOutput(jsonLines(QJsonArray{10, 20, 301, 40}), usage, QSize(300, 200), "raster-key", result, error));
-  CHECK(error.contains("geometry"));
-  CHECK_FALSE(parseGpt6LunaOutput(jsonLines(QJsonArray{10, 20, 50, 40}, QJsonArray{301, 200}), usage, QSize(300, 200),
-                                  "raster-key", result, error));
-  CHECK(error.contains("dimensions"));
-}
-
-TEST_CASE("GPT-6 Luna is blocked by the Document OCR local-only preference", "[document-ocr]") {
-  using namespace document_ocr;
-  ApplicationSettings& settings = ApplicationSettings::getInstance();
-  const bool previousLocalOnly = settings.isDocumentOcrLocalOnly();
-  struct RestoreLocalOnly {
-    ApplicationSettings& settings;
-    bool value;
-    ~RestoreLocalOnly() { settings.setDocumentOcrLocalOnly(value); }
-  } restore{settings, previousLocalOnly};
-  REQUIRE(settings.setDocumentOcrLocalOnly(true));
-
-  QImage page(20, 20, QImage::Format_RGB32);
-  GptResult result;
-  QString error;
-  NullTaskStatus status;
-  CHECK_FALSE(recognizeWithGpt6Luna(page, QStringLiteral("ces"), QByteArrayLiteral("key"), result, error, status));
-  CHECK(error.contains("Use only local models"));
+  CHECK(result.first().recognizedWith == models);
+  CHECK(crop.contains(result.first().lines.first().words.first().box));
 }

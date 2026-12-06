@@ -50,7 +50,6 @@ class Filter final : public AbstractFilter {
     QByteArray geometry;
     RecognitionProgressCallback progress;
     std::shared_ptr<std::atomic_bool> progressActive;
-    bool useGpt = false;
   };
   std::map<PageId, Page> m_pages;
   QString m_languages{"ces"};

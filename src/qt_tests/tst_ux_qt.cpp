@@ -457,47 +457,6 @@ void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
   QVERIFY(modelBox->findData(QStringLiteral("beam:cloud")) >= 0);
 }
 
-void TestUxQt::testDocumentOcrLocalOnlyPreference() {
-  ApplicationSettings& settings = ApplicationSettings::getInstance();
-  struct Restore {
-    ApplicationSettings& settings;
-    bool localOnly;
-    bool pageNumberLocalOnly;
-    QStringList models;
-    QStringList localModels;
-    ~Restore() {
-      settings.setDocumentOcrLocalOnly(localOnly);
-      settings.setPageNumberOcrLocalOnly(pageNumberLocalOnly);
-      settings.setOllamaModels(models);
-      settings.setOllamaLocalModels(localModels);
-    }
-  } restore{settings, settings.isDocumentOcrLocalOnly(), settings.isPageNumberOcrLocalOnly(),
-            settings.getOllamaModels(), settings.getOllamaLocalModels()};
-  QVERIFY(settings.setDocumentOcrLocalOnly(false));
-  QVERIFY(settings.setPageNumberOcrLocalOnly(false));
-  settings.setOllamaModels({QStringLiteral("remote:cloud")});
-
-  SettingsDialog dialog;
-  auto* localOnly = dialog.findChild<QCheckBox*>(QStringLiteral("documentOcrLocalOnlyCheckBox"));
-  auto* modelBox = dialog.findChild<QComboBox*>(QStringLiteral("pageNumberOcrModelBox"));
-  QVERIFY(localOnly);
-  QVERIFY(modelBox);
-  QVERIFY(!localOnly->isChecked());
-  QVERIFY(modelBox->findData(QStringLiteral("remote:cloud")) >= 0);
-  localOnly->setChecked(true);
-  QVERIFY(modelBox->findData(QStringLiteral("remote:cloud")) >= 0);
-  dialog.accept();
-  QVERIFY(settings.isDocumentOcrLocalOnly());
-
-  SettingsDialog reopened;
-  auto* reopenedCheckBox = reopened.findChild<QCheckBox*>(QStringLiteral("documentOcrLocalOnlyCheckBox"));
-  QVERIFY(reopenedCheckBox);
-  QVERIFY(reopenedCheckBox->isChecked());
-  reopenedCheckBox->setChecked(false);
-  reopened.reject();
-  QVERIFY(settings.isDocumentOcrLocalOnly());
-}
-
 void TestUxQt::testDocumentOcrPdfResolutionPresetsAndCustom() {
   document_ocr::Editor editor;
   auto* dpi = editor.findChild<QComboBox*>(QStringLiteral("documentOcrPdfResolution"));
@@ -526,57 +485,13 @@ void TestUxQt::testDocumentOcrPdfResolutionPresetsAndCustom() {
   QCOMPARE(dpi->currentText(), QStringLiteral("450"));
 }
 
-void TestUxQt::testDocumentOcrComparisonControls() {
-  ApplicationSettings& settings = ApplicationSettings::getInstance();
-  const bool previousLocalOnly = settings.isDocumentOcrLocalOnly();
-  struct RestoreLocalOnly {
-    ApplicationSettings& settings;
-    bool value;
-    ~RestoreLocalOnly() { settings.setDocumentOcrLocalOnly(value); }
-  } restore{settings, previousLocalOnly};
-  QVERIFY(settings.setDocumentOcrLocalOnly(false));
-
-  const QByteArray geometryKey = QByteArrayLiteral("current-raster");
-  document_ocr::Page page;
-  page.geometryKey = geometryKey;
-  document_ocr::Paragraph paragraph;
-  paragraph.box = QRect(10, 10, 60, 20);
-  paragraph.lines.append(document_ocr::Line{paragraph.box, 0, 0, {{QStringLiteral("current"), QRect(10, 10, 30, 20)}}});
-  page.paragraphs.append(paragraph);
-  QImage image(100, 50, QImage::Format_RGB32);
-  image.fill(Qt::white);
-
+void TestUxQt::testDocumentOcrOnlyUsesTesseract() {
   document_ocr::Editor editor;
-  editor.display(image, page, geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
-  auto* gptButton = editor.findChild<QPushButton*>(QStringLiteral("documentOcrGptButton"));
-  auto* compareButton = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareButton"));
-  auto* compareOverlay = editor.findChild<QCheckBox*>(QStringLiteral("documentOcrCompareOverlay"));
-  QVERIFY(gptButton);
-  QVERIFY(compareButton);
-  QVERIFY(compareOverlay);
-  QVERIFY(gptButton->isEnabled());
-  QVERIFY(!compareButton->isEnabled());
-
-  QSignalSpy gptRequest(&editor, &document_ocr::Editor::recognizeGptPage);
-  gptButton->click();
-  QCOMPARE(gptRequest.size(), 1);
-  QCOMPARE(gptRequest.takeFirst().at(0).toString(), QStringLiteral("ces"));
-
-  document_ocr::GptResult gpt;
-  gpt.geometryKey = geometryKey;
-  gpt.model = QStringLiteral("gpt-6-luna");
-  gpt.markdown = QStringLiteral("GPT text");
-  gpt.words.append({QStringLiteral("GPT"), QRect(12, 10, 20, 20)});
-  page.gptResult = gpt;
-  editor.display(image, page, geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
-  QVERIFY(compareButton->isEnabled());
-  QVERIFY(compareOverlay->isEnabled());
-  compareOverlay->setChecked(true);
-  QVERIFY(compareOverlay->isChecked());
-
-  QVERIFY(settings.setDocumentOcrLocalOnly(true));
-  editor.display(image, page, geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
-  QVERIFY(!gptButton->isEnabled());
+  QVERIFY(editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage")));
+  QVERIFY(editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph")));
+  QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrGptButton")));
+  QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareButton")));
+  QVERIFY(!editor.findChild<QCheckBox*>(QStringLiteral("documentOcrCompareOverlay")));
 }
 
 void TestUxQt::testExternalToolSettingsAndChecks() {
@@ -800,19 +715,16 @@ void TestUxQt::testPageNumberOcrUsesConfiguredTimeout() {
     QString host;
     int port;
     int timeout;
-    bool documentLocalOnly;
     ~RestoreOllamaSettings() {
       settings.setOllamaHost(host);
       settings.setOllamaPort(port);
       settings.setPageNumberOcrTimeoutSeconds(timeout);
-      settings.setDocumentOcrLocalOnly(documentLocalOnly);
     }
-  } restore{settings, originalHost, originalPort, originalTimeout, settings.isDocumentOcrLocalOnly()};
+  } restore{settings, originalHost, originalPort, originalTimeout};
 
   QVERIFY(settings.setOllamaHost(QStringLiteral("127.0.0.1")));
   QVERIFY(settings.setOllamaPort(server.serverPort()));
   QVERIFY(settings.setPageNumberOcrTimeoutSeconds(1));
-  QVERIFY(settings.setDocumentOcrLocalOnly(true));
 
   QImage image(8, 8, QImage::Format_RGB32);
   image.fill(Qt::white);
