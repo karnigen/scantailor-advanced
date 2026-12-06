@@ -177,6 +177,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void requestDocumentOcrRasterExport(const std::set<PageId>& pages);
 
+  void cancelDocumentOcrRasterExport();
+
   void feedDocumentOcrRecognitionQueue();
 
   void updateDocumentOcrRecognitionControls();
@@ -437,6 +439,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   QString m_documentOcrRasterExportDirectory;
   QStringList m_documentOcrRasterExportFailures;
   bool m_documentOcrRasterExportInProgress = false;
+  bool m_documentOcrRasterExportCancelled = false;
   std::weak_ptr<BackgroundTask> m_interactiveTask;
   QStackedLayout* m_imageFrameLayout;
   QStackedLayout* m_optionsFrameLayout;

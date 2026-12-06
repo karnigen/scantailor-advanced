@@ -88,7 +88,8 @@ QByteArray rasterKey(const QImage& image, const TaskStatus& status) {
   return hash.result().toHex();
 }
 
-bool savePng(const QString& path, const QImage& image, QString& error) {
+bool savePng(const QString& path, const QImage& image, QString& error, const TaskStatus& status) {
+  status.throwIfCancelled();
   QSaveFile file(path);
   if (!file.open(QIODevice::WriteOnly)) {
     error = file.errorString();
@@ -98,6 +99,11 @@ bool savePng(const QString& path, const QImage& image, QString& error) {
   if (!writer.write(image)) {
     file.cancelWriting();
     error = writer.errorString();
+    return false;
+  }
+  if (status.isCancelled()) {
+    file.cancelWriting();
+    error = "OCR input export cancelled.";
     return false;
   }
   if (!file.commit()) {
@@ -421,7 +427,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   result->key = rasterKey(result->image, status);
   if (result->rasterExport) {
     QString error;
-    if (!savePng(m_rasterExportPath, result->image, error)) {
+    if (!savePng(m_rasterExportPath, result->image, error, status)) {
       result->message = error;
       result->failed = true;
     }

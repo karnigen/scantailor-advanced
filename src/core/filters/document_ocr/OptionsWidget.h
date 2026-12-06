@@ -25,6 +25,7 @@ class OptionsWidget : public FilterOptionsWidget {
   OptionsWidget();
 
   void setRecognitionActive(bool active);
+  void setRasterExportActive(bool active, bool cancelling = false);
   bool recognitionActive() const { return m_recognitionActive; }
   void setProgress(const QString& text, int completed = -1, int total = -1);
   void clearProgress();
@@ -47,6 +48,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void paragraphRecognitionRequested();
   void confirmationChanged(bool confirmed);
   void rasterExportRequested();
+  void rasterExportCancelRequested();
 
  private:
   void refreshPageControls();
@@ -63,6 +65,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QPushButton* m_textLanguage;
   QPushButton* m_recognizeParagraph;
   QPushButton* m_exportRasters;
+  QPushButton* m_cancelRasterExport;
   QLabel* m_confirmationStats;
   QCheckBox* m_confirm;
   QLabel* m_status;
