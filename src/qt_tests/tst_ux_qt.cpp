@@ -479,13 +479,19 @@ void TestUxQt::testDocumentOcrRasterExportWritesPngAtProjectDpi() {
   QTemporaryDir directory;
   QVERIFY(directory.isValid());
   QImage input(40, 30, QImage::Format_RGB32);
-  input.fill(Qt::white);
+  input.fill(Qt::black);
   input.setDotsPerMeterX(qRound(300 / 0.0254));
   input.setDotsPerMeterY(qRound(300 / 0.0254));
+  const QString processedTiffPath = QDir(directory.path()).filePath(QStringLiteral("processed.tif"));
+  QImage processed(40, 30, QImage::Format_RGB32);
+  processed.fill(QColor(220, 220, 220));
+  processed.setDotsPerMeterX(qRound(300 / 0.0254));
+  processed.setDotsPerMeterY(qRound(300 / 0.0254));
+  QVERIFY(TiffWriter::writeImage(processedTiffPath, processed));
   const QString outputPath = QDir(directory.path()).filePath(QStringLiteral("page.png"));
 
   auto filter = std::make_shared<document_ocr::Filter>();
-  const auto task = filter->createTask(PageId(), {}, false, false, outputPath);
+  const auto task = filter->createTask(PageId(), false, false, processedTiffPath, outputPath);
   const FilterData data(input);
   NullTaskStatus status;
   const auto result = task->process(status, data, {});
@@ -497,6 +503,7 @@ void TestUxQt::testDocumentOcrRasterExportWritesPngAtProjectDpi() {
   QCOMPARE(exported.size(), input.size());
   QCOMPARE(exported.dotsPerMeterX(), input.dotsPerMeterX());
   QCOMPARE(exported.dotsPerMeterY(), input.dotsPerMeterY());
+  QCOMPARE(exported.pixelColor(0, 0), processed.pixelColor(0, 0));
 }
 
 void TestUxQt::testOutputPdfIncludesOcrTextLayer() {

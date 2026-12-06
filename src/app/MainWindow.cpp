@@ -4739,18 +4739,20 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     debug = false;
   }
 
-  if (lastFilterIdx >= m_stages->outputFilterIdx()) {
-    outputTask = m_stages->outputFilter()->createTask(page.id(), m_thumbnailCache, m_outFileNameGen, batch, debug);
+  if (lastFilterIdx >= m_stages->documentOcrFilterIdx()) {
+    const QString outputRasterPath = core::toQString(m_outFileNameGen.filePathFor(page.id()));
+    documentOcrTask = m_stages->documentOcrFilter()->createTask(
+        page.id(), batch, forceDocumentOcrRecognition, outputRasterPath, std::move(documentOcrRasterOutputPath));
     debug = false;
   }
-  if (lastFilterIdx >= m_stages->documentOcrFilterIdx()) {
-    documentOcrTask = m_stages->documentOcrFilter()->createTask(
-        page.id(), outputTask, batch, forceDocumentOcrRecognition, std::move(documentOcrRasterOutputPath));
+  if (lastFilterIdx >= m_stages->outputFilterIdx()) {
+    outputTask = m_stages->outputFilter()->createTask(page.id(), m_thumbnailCache, m_outFileNameGen, batch, debug,
+                                                      documentOcrTask);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->pageNumberFilterIdx()) {
     pageNumberTask = m_stages->pageNumberFilter()->createTask(
-        page.id(), documentOcrTask, batch, std::move(pageNumberRegionOutputPath), forcePageNumberRecognition);
+        page.id(), outputTask, batch, std::move(pageNumberRegionOutputPath), forcePageNumberRecognition);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->dewarpFilterIdx()) {

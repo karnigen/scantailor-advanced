@@ -20,6 +20,10 @@ namespace document_ocr {
 class Task;
 }
 
+namespace output {
+class Task;
+}
+
 namespace page_number {
 class OptionsWidget;
 class Settings;
@@ -44,7 +48,7 @@ class Filter : public AbstractFilter {
   void loadDefaultSettings(const PageInfo& pageInfo) override;
 
   std::shared_ptr<Task> createTask(const PageId& pageId,
-                                   std::shared_ptr<document_ocr::Task> nextTask,
+                                   std::shared_ptr<output::Task> nextTask,
                                    bool batch,
                                    QString regionImageOutputPath = {},
                                    bool forceRecognition = false);

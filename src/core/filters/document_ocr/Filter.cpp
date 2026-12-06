@@ -4,6 +4,7 @@
 #include "Filter.h"
 
 #include <QCryptographicHash>
+#include <QFile>
 #include <QImageWriter>
 #include <QMetaObject>
 #include <QPainter>
@@ -26,7 +27,7 @@
 #include "ProjectWriter.h"
 #include "RelinkablePath.h"
 #include "TaskStatus.h"
-#include "filters/output/Task.h"
+#include "TiffReader.h"
 
 namespace document_ocr {
 namespace {
@@ -241,19 +242,19 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
 }
 
 std::shared_ptr<Task> Filter::createTask(const PageId& id,
-                                         std::shared_ptr<output::Task> next,
                                          const bool batch,
                                          const bool forceRecognition,
+                                         QString outputRasterPath,
                                          QString rasterExportPath) {
   auto task = std::make_shared<Task>();
   task->m_filter = std::static_pointer_cast<Filter>(shared_from_this());
-  task->m_next = std::move(next);
   task->m_id = id;
+  task->m_outputRasterPath = std::move(outputRasterPath);
   task->m_rasterExportPath = std::move(rasterExportPath);
   task->m_batch = batch;
   task->m_forceRecognition = forceRecognition;
   task->m_forceLanguages = m_languages;
-  if (!task->m_next && (!batch || forceRecognition)) {
+  if (!batch || forceRecognition) {
     if (const auto it = m_pages.find(id); it != m_pages.end()) {
       task->m_page = it->second;
     }
@@ -410,9 +411,6 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   } progressDeactivation{m_request ? m_request->progressActive : nullptr};
 
   status.throwIfCancelled();
-  if (m_next) {
-    return m_next->process(status, data, content);
-  }
   auto result = std::make_shared<Result>(m_filter, m_id, m_forceRecognition);
   result->rasterExport = !m_rasterExportPath.isEmpty();
   if (m_batch && !m_forceRecognition && !result->rasterExport) {
@@ -423,7 +421,22 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     result->message = Filter::tr("Confirmed page skipped.");
     return result;
   }
-  result->image = pageRaster(data);
+  if (!m_outputRasterPath.isEmpty()) {
+    QFile file(m_outputRasterPath);
+    if (!file.open(QIODevice::ReadOnly)) {
+      result->failed = true;
+      result->message = file.errorString();
+      return result;
+    }
+    result->image = TiffReader::readImage(file);
+    if (result->image.isNull()) {
+      result->failed = true;
+      result->message = Filter::tr("Failed to read the processed Output TIFF for OCR.");
+      return result;
+    }
+  } else {
+    result->image = pageRaster(data);
+  }
   result->key = rasterKey(result->image, status);
   if (result->rasterExport) {
     QString error;

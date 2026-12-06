@@ -1135,7 +1135,9 @@ void TestMainWindowAsync::dewarpPersistsAndInvalidatesOutput() {
   const int dewarp = window.m_stages->dewarpFilterIdx();
   const int pageNumber = window.m_stages->pageNumberFilterIdx();
   const int output = window.m_stages->outputFilterIdx();
+  const int documentOcr = window.m_stages->documentOcrFilterIdx();
   QVERIFY(dewarp < pageNumber);
+  QVERIFY(output < documentOcr);
   const auto mode = [&] { return window.findChild<QComboBox*>("dewarpMode"); };
   const auto preview = [&] { return window.findChild<QTabWidget*>("dewarpViews"); };
   window.filterList->selectRow(dewarp);

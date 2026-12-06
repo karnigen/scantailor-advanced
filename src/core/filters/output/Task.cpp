@@ -4,6 +4,8 @@
 
 #include "Task.h"
 
+#include "filters/document_ocr/Filter.h"
+
 #include <PolygonUtils.h>
 #include <UnitsProvider.h>
 #include <core/TiffWriter.h>
@@ -94,7 +96,8 @@ Task::Task(std::shared_ptr<Filter> filter,
            const OutputFileNameGenerator& outFileNameGen,
            const ImageViewTab lastTab,
            const bool batch,
-           const bool debug)
+           const bool debug,
+           std::shared_ptr<document_ocr::Task> next)
     : m_filter(std::move(filter)),
       m_settings(std::move(settings)),
       m_thumbnailCache(std::move(thumbnailCache)),
@@ -102,7 +105,8 @@ Task::Task(std::shared_ptr<Filter> filter,
       m_outFileNameGen(outFileNameGen),
       m_lastTab(lastTab),
       m_batchProcessing(batch),
-      m_debug(debug) {
+      m_debug(debug),
+      m_next(std::move(next)) {
   if (debug) {
     m_dbg = std::make_unique<DebugImagesImpl>();
   }
@@ -444,6 +448,9 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     // amount of time, we only do it if we are sure we'll need it.
     // Otherwise it will get constructed on demand.
     despeckleVisualization = despeckleState.visualize();
+  }
+  if (m_next) {
+    return m_next->process(status, data, contentRectPhys);
   }
   return std::make_shared<UiUpdater>(m_filter, m_settings, std::move(m_dbg), newXform, warp, m_pageId, data.origImage(),
                                      outImg, automaskImg, despeckleState, despeckleVisualization,

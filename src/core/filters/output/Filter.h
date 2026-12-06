@@ -22,6 +22,10 @@ class ThumbnailPixmapCache;
 class OutputFileNameGenerator;
 class QString;
 
+namespace document_ocr {
+class Task;
+}
+
 namespace output {
 class OptionsWidget;
 class Task;
@@ -55,7 +59,8 @@ class Filter : public AbstractFilter {
                                    std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                                    const OutputFileNameGenerator& outFileNameGen,
                                    bool batch,
-                                   bool debug);
+                                   bool debug,
+                                   std::shared_ptr<document_ocr::Task> next = {});
 
   std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(const OutputFileNameGenerator& outFileNameGen);
 

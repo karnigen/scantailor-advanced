@@ -156,13 +156,15 @@ std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
                                          std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                                          const OutputFileNameGenerator& outFileNameGen,
                                          const bool batch,
-                                         const bool debug) {
+                                         const bool debug,
+                                         std::shared_ptr<document_ocr::Task> next) {
   ImageViewTab lastTab(TAB_OUTPUT);
   if (m_optionsWidget.get() != nullptr) {
     lastTab = m_optionsWidget->lastTab();
   }
   return std::make_shared<Task>(std::static_pointer_cast<Filter>(shared_from_this()), m_settings,
-                                std::move(thumbnailCache), pageId, outFileNameGen, lastTab, batch, debug);
+                                std::move(thumbnailCache), pageId, outFileNameGen, lastTab, batch, debug,
+                                std::move(next));
 }
 
 std::shared_ptr<CacheDrivenTask> Filter::createCacheDrivenTask(const OutputFileNameGenerator& outFileNameGen) {

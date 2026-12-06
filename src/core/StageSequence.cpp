@@ -38,11 +38,11 @@ StageSequence::StageSequence(const std::shared_ptr<ProjectPages>& pages,
   m_pageNumberFilterIdx = static_cast<int>(m_filters.size());
   m_filters.emplace_back(m_pageNumberFilter);
 
-  m_documentOcrFilterIdx = static_cast<int>(m_filters.size());
-  m_filters.emplace_back(m_documentOcrFilter);
-
   m_outputFilterIdx = static_cast<int>(m_filters.size());
   m_filters.emplace_back(m_outputFilter);
+
+  m_documentOcrFilterIdx = static_cast<int>(m_filters.size());
+  m_filters.emplace_back(m_documentOcrFilter);
 }
 
 void StageSequence::performRelinking(const AbstractRelinker& relinker) {

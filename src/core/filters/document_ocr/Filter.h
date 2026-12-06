@@ -43,9 +43,9 @@ class Filter final : public AbstractFilter {
   void loadSettings(const ProjectReader& reader, const QDomElement& filters) override;
   void loadDefaultSettings(const PageInfo&) override {}
   std::shared_ptr<Task> createTask(const PageId& id,
-                                   std::shared_ptr<output::Task> next,
                                    bool batch,
                                    bool forceRecognition = false,
+                                   QString outputRasterPath = {},
                                    QString rasterExportPath = {});
   ThumbnailStatus thumbnailStatus(const PageId& id) const;
   std::optional<Page> pageData(const PageId& id) const;
@@ -79,7 +79,7 @@ class Task {
   friend class Filter;
   class Result;
   std::shared_ptr<Filter> m_filter;
-  std::shared_ptr<output::Task> m_next;
+  QString m_outputRasterPath;
   PageId m_id;
   Page m_page;
   QString m_rasterExportPath;
