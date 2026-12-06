@@ -11,6 +11,7 @@
 #include <QGraphicsPixmapItem>
 #include <QGraphicsView>
 #include <QGroupBox>
+#include <QHBoxLayout>
 #include <QImage>
 #include <QInputDialog>
 #include <QIntValidator>
@@ -19,16 +20,20 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QVector>
 #include <QWheelEvent>
 
 #include <DpiPresets.h>
+#include <core/ApplicationSettings.h>
 
 #include <algorithm>
 #include <cmath>
@@ -58,6 +63,13 @@ class PageView : public QGraphicsView {
     setSceneRect(image.rect());
     fit();
     return true;
+  }
+
+  void setGeometryKey(const QByteArray& geometryKey) { m_geometryKey = geometryKey; }
+
+  void setComparisonEnabled(bool enabled) {
+    m_showComparison = enabled;
+    viewport()->update();
   }
 
   void fit() {
@@ -101,6 +113,81 @@ class PageView : public QGraphicsView {
         painter->fillRect(box, QColor(255, 162, 0, 65));
         painter->drawRect(QRectF(box));
       }
+    }
+    if (!m_showComparison || m_page.stale || m_page.geometryKey != m_geometryKey || !m_page.gptResult
+        || m_page.gptResult->geometryKey != m_geometryKey) {
+      return;
+    }
+
+    QList<Word> currentWords;
+    for (const Paragraph& paragraph : m_page.paragraphs) {
+      for (const Line& line : paragraph.lines) {
+        currentWords.append(line.words);
+      }
+    }
+    const QList<Word>& gptWords = m_page.gptResult->words;
+    QVector<int> matches(currentWords.size(), -1);
+    QVector<int> gptMatches(gptWords.size(), -1);
+    QVector<bool> gptUsed(gptWords.size(), false);
+    QVector<bool> matchingText(currentWords.size(), false);
+    for (int currentIndex = 0; currentIndex < currentWords.size(); ++currentIndex) {
+      double bestOverlap = 0.1;
+      for (int gptIndex = 0; gptIndex < gptWords.size(); ++gptIndex) {
+        if (gptUsed[gptIndex] || !m_page.gptResult->words[gptIndex].box.isValid()
+            || !sceneRect().contains(QRectF(gptWords[gptIndex].box))) {
+          continue;
+        }
+        const QRect intersection = currentWords[currentIndex].box.intersected(gptWords[gptIndex].box);
+        if (intersection.isEmpty()) {
+          continue;
+        }
+        const double intersectionArea = double(intersection.width()) * intersection.height();
+        const double unionArea
+            = double(currentWords[currentIndex].box.width()) * currentWords[currentIndex].box.height()
+              + double(gptWords[gptIndex].box.width()) * gptWords[gptIndex].box.height() - intersectionArea;
+        const double overlap = unionArea > 0 ? intersectionArea / unionArea : 0;
+        if (overlap > bestOverlap) {
+          bestOverlap = overlap;
+          matches[currentIndex] = gptIndex;
+        }
+      }
+      if (matches[currentIndex] >= 0) {
+        const int gptIndex = matches[currentIndex];
+        gptUsed[gptIndex] = true;
+        gptMatches[gptIndex] = currentIndex;
+        matchingText[currentIndex]
+            = currentWords[currentIndex].text.normalized(QString::NormalizationForm_C).toCaseFolded()
+              == gptWords[gptIndex].text.normalized(QString::NormalizationForm_C).toCaseFolded();
+      }
+    }
+
+    for (int currentIndex = 0; currentIndex < currentWords.size(); ++currentIndex) {
+      const Word& word = currentWords[currentIndex];
+      if (!exposed.intersects(word.box)) {
+        continue;
+      }
+      const QColor color = matches[currentIndex] < 0    ? QColor(235, 155, 30)
+                           : matchingText[currentIndex] ? QColor(35, 155, 90)
+                                                        : QColor(220, 60, 60);
+      QPen pen(color);
+      pen.setCosmetic(true);
+      pen.setWidth(2);
+      painter->setPen(pen);
+      painter->drawRect(QRectF(word.box));
+    }
+    for (int gptIndex = 0; gptIndex < gptWords.size(); ++gptIndex) {
+      const Word& word = gptWords[gptIndex];
+      if (!exposed.intersects(word.box) || !sceneRect().contains(QRectF(word.box))) {
+        continue;
+      }
+      QColor color(40, 145, 210);
+      if (gptMatches[gptIndex] >= 0) {
+        color = matchingText[gptMatches[gptIndex]] ? QColor(35, 155, 90) : QColor(220, 60, 60);
+      }
+      QPen pen(color, 2, Qt::DashLine);
+      pen.setCosmetic(true);
+      painter->setPen(pen);
+      painter->drawRect(QRectF(word.box));
     }
   }
 
@@ -164,10 +251,12 @@ class PageView : public QGraphicsView {
 
  private:
   const Page& m_page;
+  QByteArray m_geometryKey;
   qint64 m_imageKey = 0;
   QPoint m_press;
   bool m_fit = true;
   bool m_dragged = false;
+  bool m_showComparison = false;
 };
 
 QDialog* languageDialog(QWidget* parent,
@@ -233,6 +322,49 @@ void reframe(Line& line) {
   line.intercept += line.box.bottom() - box.bottom() + line.slope * (box.left() - line.box.left());
   line.box = box;
 }
+
+QString pageText(const Page& page) {
+  QStringList paragraphs;
+  for (const Paragraph& paragraph : page.paragraphs) {
+    QStringList lines;
+    for (const Line& line : paragraph.lines) {
+      QStringList words;
+      for (const Word& word : line.words) {
+        words.append(word.text);
+      }
+      lines.append(words.join(QLatin1Char(' ')));
+    }
+    paragraphs.append(lines.join(QLatin1Char('\n')));
+  }
+  return paragraphs.join(QStringLiteral("\n\n"));
+}
+
+int wordEditDistance(const QString& first, const QString& second) {
+  const QStringList firstWords = first.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+  const QStringList secondWords = second.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+  if (qMax(firstWords.size(), secondWords.size()) > 5000) {
+    return -1;
+  }
+  QVector<int> previous(secondWords.size() + 1);
+  QVector<int> current(secondWords.size() + 1);
+  for (int column = 0; column <= secondWords.size(); ++column) {
+    previous[column] = column;
+  }
+  for (int row = 1; row <= firstWords.size(); ++row) {
+    current[0] = row;
+    for (int column = 1; column <= secondWords.size(); ++column) {
+      const int substitution = firstWords[row - 1] == secondWords[column - 1] ? 0 : 1;
+      current[column] = qMin(qMin(previous[column] + 1, current[column - 1] + 1), previous[column - 1] + substitution);
+    }
+    std::swap(previous, current);
+  }
+  return previous[secondWords.size()];
+}
+
+QString formatDuration(const qint64 milliseconds) {
+  return milliseconds < 1000 ? Editor::tr("%1 ms").arg(milliseconds)
+                             : Editor::tr("%1 s").arg(double(milliseconds) / 1000.0, 0, 'f', 1);
+}
 }  // namespace
 
 class Editor::Impl {
@@ -285,6 +417,37 @@ class Editor::Impl {
                   [this] { emit owner.recognizePage(project); });
       }
     });
+    gptOcr = button(controls, tr("Run GPT-6 Luna (cloud)…"), [this] {
+      const auto run = [this] { emit owner.recognizeGptPage(project); };
+      if (page.gptResult) {
+        overwrite(tr("This sends the processed page image to GitHub Copilot and replaces only the saved GPT result. "
+                     "The Tesseract+Ovis result and its corrections are kept."),
+                  run);
+      } else {
+        run();
+      }
+    });
+    gptOcr->setObjectName(QStringLiteral("documentOcrGptButton"));
+    gptOcr->setToolTip(
+        tr("Sends this processed page to GitHub Copilot using GPT-6 Luna. The result is saved separately."));
+    compareButton = button(controls, tr("Compare OCR results…"), [this] { compareResults(); });
+    compareButton->setObjectName(QStringLiteral("documentOcrCompareButton"));
+    compareOverlay = new QCheckBox(tr("Show word-box comparison"));
+    compareOverlay->setObjectName(QStringLiteral("documentOcrCompareOverlay"));
+    compareOverlay->setAccessibleName(tr("Show word-box comparison"));
+    controls->addWidget(compareOverlay);
+    auto* comparisonLegend = new QLabel(tr(
+        "Overlay colors: green = overlapping text matches, red = overlapping text differs, amber = current OCR only, "
+        "blue = GPT-only. Dashed outlines are GPT-6 Luna's model-estimated boxes."));
+    comparisonLegend->setWordWrap(true);
+    controls->addWidget(comparisonLegend);
+    QObject::connect(compareOverlay, &QCheckBox::toggled, &owner,
+                     [this](const bool enabled) { view->setComparisonEnabled(enabled); });
+    runStats = new QLabel;
+    runStats->setWordWrap(true);
+    runStats->setTextFormat(Qt::PlainText);
+    runStats->setAccessibleName(tr("OCR run statistics"));
+    controls->addWidget(runStats);
     auto* group = new QGroupBox(tr("Paragraph"));
     controls->addWidget(group);
     auto* section = new QVBoxLayout(group);
@@ -405,6 +568,7 @@ class Editor::Impl {
 
   void load(const QImage& image,
             const Page& data,
+            const QByteArray& geometry,
             const QString& langs,
             const QStringList& available,
             const QString& message) {
@@ -412,6 +576,8 @@ class Editor::Impl {
       activeDialog->reject();
     }
     const bool newImage = view->setImage(image);
+    geometryKey = geometry;
+    view->setGeometryKey(geometryKey);
     hasImage = !image.isNull();
     page = data;
     project = langs;
@@ -465,6 +631,61 @@ class Editor::Impl {
     return std::all_of(codes.begin(), codes.end(), [this](const QString& code) { return installed.contains(code); });
   }
 
+  bool comparisonAvailable() const {
+    return hasImage && !page.stale && !page.paragraphs.isEmpty() && page.geometryKey == geometryKey && page.gptResult
+           && page.gptResult->geometryKey == geometryKey;
+  }
+
+  void compareResults() {
+    if (!comparisonAvailable()) {
+      return;
+    }
+    const QString currentText = pageText(page);
+    const QString gptText = page.gptResult->markdown;
+    const int distance = wordEditDistance(currentText, gptText);
+    const int maximumWords
+        = qMax(currentText.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts).size(),
+               gptText.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts).size());
+
+    QDialog dialog(&owner);
+    dialog.setWindowTitle(tr("OCR comparison: Tesseract + Ovis and GPT-6 Luna"));
+    dialog.resize(1100, 720);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* summary = new QLabel;
+    summary->setWordWrap(true);
+    if (distance < 0) {
+      summary->setText(
+          tr("Word-level text difference was not calculated because the page exceeds 5000 tokens. "
+             "This comparison does not measure OCR accuracy."));
+    } else {
+      summary->setText(tr("Word-token edit distance: %1 of %2 tokens. This measures the difference between the two "
+                          "outputs, not OCR accuracy.")
+                           .arg(distance)
+                           .arg(maximumWords));
+    }
+    layout->addWidget(summary);
+
+    auto* split = new QSplitter(Qt::Horizontal);
+    const auto addTextPane = [split](const QString& title, const QString& text) {
+      auto* panel = new QWidget;
+      auto* paneLayout = new QVBoxLayout(panel);
+      paneLayout->addWidget(new QLabel(title));
+      auto* editor = new QPlainTextEdit;
+      editor->setReadOnly(true);
+      editor->setPlainText(text);
+      paneLayout->addWidget(editor);
+      split->addWidget(panel);
+    };
+    addTextPane(tr("Current Tesseract + Ovis OCR"), currentText);
+    addTextPane(tr("GPT-6 Luna Markdown"), gptText);
+    layout->addWidget(split, 1);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    layout->addWidget(buttons);
+    dialog.exec();
+  }
+
   void refresh() {
     const bool selected = view->paragraph >= 0;
     const QString langs = effective();
@@ -472,6 +693,15 @@ class Editor::Impl {
     projectButton->setEnabled(!installed.isEmpty());
     pageOcr->setEnabled(hasImage && available(project));
     pageOcr->setToolTip(available(project) ? QString() : tr("Select installed project OCR languages first."));
+    const bool localOnly = ApplicationSettings::getInstance().isDocumentOcrLocalOnly();
+    gptOcr->setEnabled(hasImage && !localOnly);
+    gptOcr->setText(page.gptResult ? tr("Run GPT-6 Luna again…") : tr("Run GPT-6 Luna (cloud)…"));
+    gptOcr->setToolTip(localOnly ? tr("Disabled because 'Use only local models' is enabled.")
+                                 : tr("Sends this processed page to GitHub Copilot using GPT-6 Luna."));
+    const bool canCompare = comparisonAvailable();
+    compareButton->setEnabled(canCompare);
+    compareOverlay->setEnabled(canCompare);
+    view->setComparisonEnabled(canCompare && compareOverlay->isChecked());
     paragraphOcr->setEnabled(hasImage && selected && !page.stale && available(langs));
     overrideButton->setEnabled(selected);
     textLang->setEnabled(selected);
@@ -481,6 +711,44 @@ class Editor::Impl {
     confirm->setEnabled(hasImage && !page.stale && !page.paragraphs.isEmpty());
     confirm->setText(page.confirmed ? tr("Mark as unconfirmed") : tr("Confirm page"));
     exportButton->setEnabled(hasImage && selected && !page.stale);
+    QStringList statistics;
+    if (page.hasRecognitionStatistics) {
+      const RecognitionStatistics& run = page.recognitionStatistics;
+      statistics.append(tr("Tesseract Otsu: %1 boxes (%2); Adaptive Otsu: %3 boxes (%4); candidates: %5.")
+                            .arg(run.otsuBoxes)
+                            .arg(formatDuration(run.otsuMilliseconds))
+                            .arg(run.adaptiveOtsuBoxes)
+                            .arg(formatDuration(run.adaptiveOtsuMilliseconds))
+                            .arg(run.candidateBoxes));
+      statistics.append(tr("OvisOCR3: %1 confirmed, %2 rejected, %3 corrected; %4 requests (%5); total %6.")
+                            .arg(run.confirmedWords)
+                            .arg(run.rejectedWords)
+                            .arg(run.correctedWords)
+                            .arg(run.ovisRequests)
+                            .arg(formatDuration(run.ovisMilliseconds))
+                            .arg(formatDuration(run.totalMilliseconds)));
+    }
+    if (page.gptResult) {
+      const GptResult& gpt = *page.gptResult;
+      statistics.append(tr("GPT-6 Luna: %1 word boxes, %2 uncertain readings; total %3; API %4.")
+                            .arg(gpt.words.size())
+                            .arg(gpt.uncertain.size())
+                            .arg(formatDuration(gpt.elapsedMilliseconds),
+                                 gpt.usageAvailable ? formatDuration(gpt.apiMilliseconds) : tr("unavailable")));
+      if (gpt.usageAvailable) {
+        statistics.append(tr("GPT usage: %1 API calls; %2 input and %3 output tokens.")
+                              .arg(gpt.apiCalls)
+                              .arg(gpt.inputTokens)
+                              .arg(gpt.outputTokens));
+      } else if (!gpt.usageError.isEmpty()) {
+        statistics.append(tr("GPT usage statistics unavailable: %1").arg(gpt.usageError));
+      }
+      if (gpt.geometryKey != geometryKey) {
+        statistics.append(tr("The saved GPT result is stale because the processed page changed."));
+      }
+    }
+    runStats->setText(statistics.join(QLatin1Char('\n')));
+    runStats->setVisible(!statistics.isEmpty());
     review->setText(page.stale ? tr("Stale OCR: page geometry changed. Recognize the page again to align the text.")
                     : page.paragraphs.isEmpty() ? tr("No OCR paragraphs.")
                     : page.confirmed            ? tr("Page confirmed.")
@@ -582,6 +850,7 @@ class Editor::Impl {
 
   Editor& owner;
   Page page;
+  QByteArray geometryKey;
   QString project;
   QStringList installed;
   bool hasImage = false;
@@ -604,6 +873,10 @@ class Editor::Impl {
   QPushButton* projectButton;
   QPushButton* paragraphOcr;
   QPushButton* pageOcr;
+  QPushButton* gptOcr;
+  QPushButton* compareButton;
+  QCheckBox* compareOverlay;
+  QLabel* runStats;
   QPushButton* confirm;
   QPushButton* exportButton;
 };
@@ -613,9 +886,10 @@ Editor::~Editor() = default;
 
 void Editor::display(const QImage& image,
                      const Page& page,
+                     const QByteArray& geometryKey,
                      const QString& projectLanguages,
                      const QStringList& installedLanguages,
                      const QString& status) {
-  m_impl->load(image, page, projectLanguages, installedLanguages, status);
+  m_impl->load(image, page, geometryKey, projectLanguages, installedLanguages, status);
 }
 }  // namespace document_ocr

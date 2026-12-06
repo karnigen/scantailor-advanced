@@ -22,6 +22,7 @@ class Editor : public QWidget {
 
   void display(const QImage& image,
                const Page& page,
+               const QByteArray& geometryKey,
                const QString& projectLanguages,
                const QStringList& installedLanguages,
                const QString& status);
@@ -29,6 +30,7 @@ class Editor : public QWidget {
  signals:
   void recognizePage(QString languages);
   void recognizeParagraph(int index, QString languages);
+  void recognizeGptPage(QString languages);
   void edited(document_ocr::Page page);
   void projectLanguagesChanged(QString languages);
   void exportPdf(int dpi);

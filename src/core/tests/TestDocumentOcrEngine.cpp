@@ -7,6 +7,7 @@
 
 #include <QCoreApplication>
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
@@ -174,15 +175,18 @@ TEST_CASE("Document OCR pipes a cropped image to available local models and reje
   ApplicationSettings& settings = ApplicationSettings::getInstance();
   const QString previousHost = settings.getOllamaHost();
   const int previousPort = settings.getOllamaPort();
+  const bool previousLocalOnly = settings.isDocumentOcrLocalOnly();
   struct RestoreOllamaSettings {
     ApplicationSettings& settings;
     QString host;
     int port;
+    bool localOnly;
     ~RestoreOllamaSettings() {
       settings.setOllamaHost(host);
       settings.setOllamaPort(port);
+      settings.setDocumentOcrLocalOnly(localOnly);
     }
-  } restoreSettings{settings, previousHost, previousPort};
+  } restoreSettings{settings, previousHost, previousPort, previousLocalOnly};
 
   if (qEnvironmentVariableIsSet("SCANTAILOR_DOCUMENT_OCR_REAL_OLLAMA")) {
     const bool ok = document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress);
@@ -202,6 +206,13 @@ TEST_CASE("Document OCR pipes a cropped image to available local models and reje
   startMockOllama(mockOllama, ollamaResponse, requestCount);
   REQUIRE(settings.setOllamaHost(QStringLiteral("127.0.0.1")));
   REQUIRE(settings.setOllamaPort(mockOllama.serverPort()));
+  REQUIRE(settings.setDocumentOcrLocalOnly(true));
+  REQUIRE(settings.setOllamaHost(QStringLiteral("example.invalid")));
+  CHECK_FALSE(document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress));
+  CHECK(error.contains("local models only"));
+  CHECK(requestCount == 0);
+  REQUIRE(settings.setDocumentOcrLocalOnly(false));
+  REQUIRE(settings.setOllamaHost(QStringLiteral("127.0.0.1")));
 
   const bool ok = document_ocr::recognize(page, crop, models, true, result, error, status, &statistics, progress);
   INFO(error.toStdString());
@@ -237,4 +248,77 @@ TEST_CASE("Document OCR pipes a cropped image to available local models and reje
   CHECK(requestCount > confirmedRequestCount);
   CHECK(statistics.confirmedWords == 0);
   CHECK(statistics.rejectedWords == statistics.candidateBoxes);
+}
+
+TEST_CASE("GPT-6 Luna JSONL output requires matching page dimensions and in-page boxes", "[document-ocr]") {
+  using namespace document_ocr;
+  const auto jsonLines = [](const QJsonArray& box, const QJsonArray& dimensions = QJsonArray{300, 200}) {
+    const QJsonObject response{
+        {QStringLiteral("page_size_px"), dimensions},
+        {QStringLiteral("markdown"), QStringLiteral("A line with text.")},
+        {QStringLiteral("words"),
+         QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("text")}, {QStringLiteral("bbox_px"), box}}}},
+        {QStringLiteral("uncertain"),
+         QJsonArray{QJsonObject{{QStringLiteral("best_reading"), QStringLiteral("1")},
+                                {QStringLiteral("location"), QStringLiteral("line one")}}}}};
+    const QJsonObject event{{QStringLiteral("type"), QStringLiteral("assistant.message")},
+                            {QStringLiteral("data"),
+                             QJsonObject{{QStringLiteral("model"), QStringLiteral("gpt-6-luna")},
+                                         {QStringLiteral("content"),
+                                          QString::fromUtf8(QJsonDocument(response).toJson(QJsonDocument::Compact))}}}};
+    return QJsonDocument(event).toJson(QJsonDocument::Compact) + '\n';
+  };
+  const QJsonObject modelMetrics{
+      {QStringLiteral("gpt-6-luna"),
+       QJsonObject{{QStringLiteral("requests"), QJsonObject{{QStringLiteral("count"), 2}, {QStringLiteral("cost"), 1}}},
+                   {QStringLiteral("usage"), QJsonObject{{QStringLiteral("inputTokens"), 100},
+                                                         {QStringLiteral("outputTokens"), 30},
+                                                         {QStringLiteral("cacheReadTokens"), 10},
+                                                         {QStringLiteral("cacheWriteTokens"), 20},
+                                                         {QStringLiteral("reasoningTokens"), 5}}}}}};
+  const QByteArray usage = QJsonDocument(QJsonObject{{QStringLiteral("currentModel"), QStringLiteral("gpt-6-luna")},
+                                                     {QStringLiteral("totalApiDurationMs"), 49000},
+                                                     {QStringLiteral("modelMetrics"), modelMetrics}})
+                               .toJson(QJsonDocument::Compact);
+
+  GptResult result;
+  QString error;
+  REQUIRE(
+      parseGpt6LunaOutput(jsonLines(QJsonArray{10, 20, 50, 40}), usage, QSize(300, 200), "raster-key", result, error));
+  CHECK(result.model == "gpt-6-luna");
+  CHECK(result.geometryKey == "raster-key");
+  CHECK(result.words.size() == 1);
+  CHECK(result.words.first().box == QRect(10, 20, 40, 20));
+  CHECK(result.uncertain.size() == 1);
+  CHECK(result.usageAvailable);
+  CHECK(result.apiMilliseconds == 49000);
+  CHECK(result.apiCalls == 2);
+  CHECK(result.inputTokens == 100);
+  CHECK(result.outputTokens == 30);
+
+  CHECK_FALSE(
+      parseGpt6LunaOutput(jsonLines(QJsonArray{10, 20, 301, 40}), usage, QSize(300, 200), "raster-key", result, error));
+  CHECK(error.contains("geometry"));
+  CHECK_FALSE(parseGpt6LunaOutput(jsonLines(QJsonArray{10, 20, 50, 40}, QJsonArray{301, 200}), usage, QSize(300, 200),
+                                  "raster-key", result, error));
+  CHECK(error.contains("dimensions"));
+}
+
+TEST_CASE("GPT-6 Luna is blocked by the Document OCR local-only preference", "[document-ocr]") {
+  using namespace document_ocr;
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const bool previousLocalOnly = settings.isDocumentOcrLocalOnly();
+  struct RestoreLocalOnly {
+    ApplicationSettings& settings;
+    bool value;
+    ~RestoreLocalOnly() { settings.setDocumentOcrLocalOnly(value); }
+  } restore{settings, previousLocalOnly};
+  REQUIRE(settings.setDocumentOcrLocalOnly(true));
+
+  QImage page(20, 20, QImage::Format_RGB32);
+  GptResult result;
+  QString error;
+  NullTaskStatus status;
+  CHECK_FALSE(recognizeWithGpt6Luna(page, QStringLiteral("ces"), QByteArrayLiteral("key"), result, error, status));
+  CHECK(error.contains("Use only local models"));
 }

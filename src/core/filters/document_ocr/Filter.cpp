@@ -139,6 +139,9 @@ QString progressMessage(const RecognitionStage stage,
                                   .arg(formatDuration(statistics.adaptiveOtsuMilliseconds));
     case RecognitionStage::Ovis:
       return Filter::tr("OvisOCR3 is confirming word box %1 of %2…").arg(qMin(completed + 1, total)).arg(total);
+    case RecognitionStage::Copilot:
+      return completed == 0 ? Filter::tr("Sending the processed page to GPT-6 Luna…")
+                            : Filter::tr("GPT-6 Luna returned its OCR result.");
     case RecognitionStage::Complete:
       return statisticsSummary(statistics);
   }
@@ -253,8 +256,8 @@ class Task::Result final : public FilterResult {
       emit owner->m_options->projectSettingsChanged();
     }
     auto* editor = new Editor;
-    editor->display(image, page, owner->m_languages, languages, message);
-    const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs) {
+    editor->display(image, page, key, owner->m_languages, languages, message);
+    const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs, bool useGpt) {
       editor->setEnabled(false);
       filter->m_progressLabel->setText(Filter::tr("Starting Document OCR…"));
       filter->m_progressLabel->show();
@@ -283,11 +286,15 @@ class Task::Result final : public FilterResult {
                   },
                   Qt::QueuedConnection);
             };
-      filter->m_request = Filter::Request{id, index, langs, key, std::move(progress), progressActive};
+      filter->m_request = Filter::Request{id, index, langs, key, std::move(progress), progressActive, useGpt};
       emit filter->m_options->reloadRequested();
     };
-    QObject::connect(editor, &Editor::recognizePage, editor, [request](const QString& langs) { request(-1, langs); });
-    QObject::connect(editor, &Editor::recognizeParagraph, editor, request);
+    QObject::connect(editor, &Editor::recognizePage, editor,
+                     [request](const QString& langs) { request(-1, langs, false); });
+    QObject::connect(editor, &Editor::recognizeParagraph, editor,
+                     [request](const int index, const QString& langs) { request(index, langs, false); });
+    QObject::connect(editor, &Editor::recognizeGptPage, editor,
+                     [request](const QString& langs) { request(-1, langs, true); });
     QObject::connect(editor, &Editor::projectLanguagesChanged, editor, [filter = owner](const QString& langs) {
       filter->m_languages = langs;
       emit filter->m_options->projectSettingsChanged();
@@ -357,11 +364,34 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   result->languages = installedLanguages(result->message);
   if (m_request) {
     const int index = m_request->paragraph;
-    if (result->key != m_request->geometry || (index >= 0 && (page.stale || index >= page.paragraphs.size()))) {
+    if (result->key != m_request->geometry
+        || (!m_request->useGpt && index >= 0 && (page.stale || index >= page.paragraphs.size()))) {
       result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
+    } else if (m_request->useGpt) {
+      GptResult recognized;
+      QString recognitionError;
+      if (recognizeWithGpt6Luna(result->image, m_request->languages, result->key, recognized, recognitionError, status,
+                                m_request->progress)) {
+        page.gptResult = std::move(recognized);
+        result->changed = true;
+        const GptResult& gpt = *page.gptResult;
+        result->message
+            = Filter::tr("GPT-6 Luna: %1 word boxes; %2 uncertain readings; total time %3; API time %4.")
+                  .arg(gpt.words.size())
+                  .arg(gpt.uncertain.size())
+                  .arg(formatDuration(gpt.elapsedMilliseconds),
+                       gpt.usageAvailable ? formatDuration(gpt.apiMilliseconds) : Filter::tr("unavailable"));
+        if (!gpt.usageAvailable && !gpt.usageError.isEmpty()) {
+          result->message.append(QLatin1Char('\n'));
+          result->message.append(Filter::tr("Usage statistics unavailable: %1").arg(gpt.usageError));
+        }
+      } else {
+        result->message = recognitionError;
+      }
     } else {
       QList<Paragraph> recognized;
       RecognitionStatistics statistics;
+      bool statisticsPersisted = false;
       QString recognitionError;
       const auto region = index < 0 ? result->image.rect() : page.paragraphs.at(index).box;
       if (recognize(result->image, region, m_request->languages, index >= 0, recognized, recognitionError, status,
@@ -372,6 +402,9 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         } else {
           if (index < 0) {
             page.paragraphs = std::move(recognized);
+            page.recognitionStatistics = statistics;
+            page.hasRecognitionStatistics = true;
+            statisticsPersisted = true;
           } else {
             auto& target = page.paragraphs[index];
             target.lines.clear();
@@ -379,6 +412,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
               target.lines.append(paragraph.lines);
             }
             target.recognizedWith = m_request->languages;
+            page.hasRecognitionStatistics = false;
           }
           page.geometryKey = result->key;
           page.confirmed = false;
@@ -389,7 +423,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         result->message = recognitionError;
       }
       const QString summary = statisticsSummary(statistics);
-      if (!summary.isEmpty()) {
+      if (!summary.isEmpty() && !statisticsPersisted) {
         if (!result->message.isEmpty()) {
           result->message.append(QStringLiteral("\n\n"));
         }

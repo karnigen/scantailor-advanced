@@ -526,6 +526,59 @@ void TestUxQt::testDocumentOcrPdfResolutionPresetsAndCustom() {
   QCOMPARE(dpi->currentText(), QStringLiteral("450"));
 }
 
+void TestUxQt::testDocumentOcrComparisonControls() {
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const bool previousLocalOnly = settings.isDocumentOcrLocalOnly();
+  struct RestoreLocalOnly {
+    ApplicationSettings& settings;
+    bool value;
+    ~RestoreLocalOnly() { settings.setDocumentOcrLocalOnly(value); }
+  } restore{settings, previousLocalOnly};
+  QVERIFY(settings.setDocumentOcrLocalOnly(false));
+
+  const QByteArray geometryKey = QByteArrayLiteral("current-raster");
+  document_ocr::Page page;
+  page.geometryKey = geometryKey;
+  document_ocr::Paragraph paragraph;
+  paragraph.box = QRect(10, 10, 60, 20);
+  paragraph.lines.append(document_ocr::Line{paragraph.box, 0, 0, {{QStringLiteral("current"), QRect(10, 10, 30, 20)}}});
+  page.paragraphs.append(paragraph);
+  QImage image(100, 50, QImage::Format_RGB32);
+  image.fill(Qt::white);
+
+  document_ocr::Editor editor;
+  editor.display(image, page, geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  auto* gptButton = editor.findChild<QPushButton*>(QStringLiteral("documentOcrGptButton"));
+  auto* compareButton = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareButton"));
+  auto* compareOverlay = editor.findChild<QCheckBox*>(QStringLiteral("documentOcrCompareOverlay"));
+  QVERIFY(gptButton);
+  QVERIFY(compareButton);
+  QVERIFY(compareOverlay);
+  QVERIFY(gptButton->isEnabled());
+  QVERIFY(!compareButton->isEnabled());
+
+  QSignalSpy gptRequest(&editor, &document_ocr::Editor::recognizeGptPage);
+  gptButton->click();
+  QCOMPARE(gptRequest.size(), 1);
+  QCOMPARE(gptRequest.takeFirst().at(0).toString(), QStringLiteral("ces"));
+
+  document_ocr::GptResult gpt;
+  gpt.geometryKey = geometryKey;
+  gpt.model = QStringLiteral("gpt-6-luna");
+  gpt.markdown = QStringLiteral("GPT text");
+  gpt.words.append({QStringLiteral("GPT"), QRect(12, 10, 20, 20)});
+  page.gptResult = gpt;
+  editor.display(image, page, geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  QVERIFY(compareButton->isEnabled());
+  QVERIFY(compareOverlay->isEnabled());
+  compareOverlay->setChecked(true);
+  QVERIFY(compareOverlay->isChecked());
+
+  QVERIFY(settings.setDocumentOcrLocalOnly(true));
+  editor.display(image, page, geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  QVERIFY(!gptButton->isEnabled());
+}
+
 void TestUxQt::testExternalToolSettingsAndChecks() {
 #if defined(Q_OS_WIN)
   QSKIP("The fixture uses POSIX executable scripts.");

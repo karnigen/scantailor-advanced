@@ -30,11 +30,59 @@ struct Paragraph {
   QList<Line> lines;
   int block = 0;
 };
+
+struct RecognitionStatistics {
+  bool otsuAttempted = false;
+  bool otsuCompleted = false;
+  bool adaptiveOtsuAttempted = false;
+  bool adaptiveOtsuCompleted = false;
+  bool ovisAttempted = false;
+  bool ovisCompleted = false;
+  int otsuBoxes = 0;
+  int adaptiveOtsuBoxes = 0;
+  int candidateBoxes = 0;
+  int ovisRequests = 0;
+  int confirmedWords = 0;
+  int rejectedWords = 0;
+  int correctedWords = 0;
+  qint64 otsuMilliseconds = 0;
+  qint64 adaptiveOtsuMilliseconds = 0;
+  qint64 ovisMilliseconds = 0;
+  qint64 totalMilliseconds = 0;
+};
+
+struct UncertainReading {
+  QString bestReading;
+  QString location;
+};
+
+struct GptResult {
+  QByteArray geometryKey;
+  QString model;
+  QString markdown;
+  QList<Word> words;
+  QList<UncertainReading> uncertain;
+  QString usageError;
+  bool usageAvailable = false;
+  qint64 elapsedMilliseconds = 0;
+  qint64 apiMilliseconds = 0;
+  qint64 inputTokens = 0;
+  qint64 outputTokens = 0;
+  qint64 cacheReadTokens = 0;
+  qint64 cacheWriteTokens = 0;
+  qint64 reasoningTokens = 0;
+  int apiCalls = 0;
+  int premiumRequestCost = 0;
+};
+
 struct Page {
   QList<Paragraph> paragraphs;
   QByteArray geometryKey;
+  RecognitionStatistics recognitionStatistics;
+  std::optional<GptResult> gptResult;
   bool confirmed = false;
   bool stale = false;
+  bool hasRecognitionStatistics = false;
 };
 
 QDomElement toXml(const Page& page, QDomDocument& doc);

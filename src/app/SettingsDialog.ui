@@ -892,7 +892,7 @@ Higher limits can exhaust memory.</string>
           <string>Use only local models</string>
          </property>
          <property name="toolTip">
-          <string>Reserved for additional OCR providers. Tesseract always runs locally.</string>
+          <string>Disables GPT-6 Luna cloud OCR and requires Ollama to use a loopback host. Tesseract always runs locally.</string>
          </property>
         </widget>
        </item>

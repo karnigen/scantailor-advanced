@@ -8,8 +8,11 @@
 #include <foundation/TaskStatus.h>
 
 #include <QBuffer>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
+#include <QFile>
+#include <QHostAddress>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -19,6 +22,8 @@
 #include <QNetworkRequest>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
 #include <QVector>
@@ -33,6 +38,9 @@ namespace {
 
 constexpr auto kOvisModel = "hf.co/michalland/OvisOCR3-GGUF:Q8_0";
 constexpr int kOvisTimeoutSeconds = 60;
+constexpr int kCopilotTimeoutSeconds = 180;
+constexpr qsizetype kMaximumCopilotOutputBytes = 16 * 1024 * 1024;
+constexpr int kMaximumCopilotWords = 20000;
 constexpr double kMinimumTextAgreement = 0.5;
 
 bool hasClass(const QDomElement& element, const QString& name) {
@@ -126,6 +134,15 @@ int wordCount(const QList<Paragraph>& paragraphs) {
     }
   }
   return count;
+}
+
+bool isLocalOllamaHost(const QString& host) {
+  const QString normalized = host.trimmed();
+  if (normalized.compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0) {
+    return true;
+  }
+  QHostAddress address;
+  return address.setAddress(normalized) && address.isLoopback();
 }
 
 double boxIntersectionOverUnion(const QRect& first, const QRect& second) {
@@ -298,6 +315,10 @@ bool recognizeWithOvis(QNetworkAccessManager& manager,
                        QJsonObject{{QStringLiteral("temperature"), 0.0}, {QStringLiteral("num_predict"), 48}});
 
   const ApplicationSettings& settings = ApplicationSettings::getInstance();
+  if (settings.isDocumentOcrLocalOnly() && !isLocalOllamaHost(settings.getOllamaHost())) {
+    error = QStringLiteral("Document OCR is set to local models only, but the configured Ollama host is remote.");
+    return false;
+  }
   QUrl endpoint;
   endpoint.setScheme(QStringLiteral("http"));
   endpoint.setHost(settings.getOllamaHost());
@@ -476,7 +497,280 @@ QList<Paragraph> buildConfirmedParagraphs(const QList<Paragraph>& primary,
   return result;
 }
 
+bool integerValue(const QJsonValue& value, int minimum, int maximum, int& result) {
+  if (!value.isDouble()) {
+    return false;
+  }
+  const double number = value.toDouble();
+  if (!std::isfinite(number) || std::floor(number) != number || number < minimum || number > maximum) {
+    return false;
+  }
+  result = int(number);
+  return true;
+}
+
+bool tokenValue(const QJsonValue& value, qint64& result) {
+  if (!value.isDouble()) {
+    return false;
+  }
+  const double number = value.toDouble();
+  if (!std::isfinite(number) || std::floor(number) != number || number < 0
+      || number > double(std::numeric_limits<qint64>::max())) {
+    return false;
+  }
+  result = qint64(number);
+  return true;
+}
+
+QString gpt6LunaPrompt() {
+  return QStringLiteral(
+      "OCR the entire attached page. This is the exact raster used by ScanTailor Document OCR after all project "
+      "transforms. Transcribe all readable text in natural reading order, preserving headings, paragraphs, lists, "
+      "and equations; write equations in LaTeX where possible. Do not summarize, translate, or invent missing text. "
+      "Return exactly one valid JSON object, no Markdown fences, with keys: page_size_px (array [width,height]), "
+      "markdown (full-page transcription), words (array of objects each with text and bbox_px [x0,y0,x1,y1] in "
+      "raster pixel coordinates), uncertain (array of objects with best_reading and location). Include every "
+      "readable word in words and estimate tight boxes from the image. Do not claim those coordinates were "
+      "externally measured.");
+}
+
 }  // namespace
+
+bool parseGpt6LunaOutput(const QByteArray& jsonLines,
+                         const QByteArray& usageJson,
+                         const QSize& pageSize,
+                         const QByteArray& geometryKey,
+                         GptResult& result,
+                         QString& error) {
+  result = {};
+  error.clear();
+  if (pageSize.isEmpty() || geometryKey.isEmpty()) {
+    error = QStringLiteral("The GPT OCR page dimensions or geometry key are invalid.");
+    return false;
+  }
+  if (jsonLines.isEmpty() || jsonLines.size() > kMaximumCopilotOutputBytes) {
+    error = QStringLiteral("Copilot CLI returned no response or exceeded the OCR output size limit.");
+    return false;
+  }
+
+  QString responseText;
+  QString model;
+  const QList<QByteArray> lines = jsonLines.split('\n');
+  for (const QByteArray& line : lines) {
+    if (line.trimmed().isEmpty()) {
+      continue;
+    }
+    QJsonParseError eventError;
+    const QJsonDocument eventDocument = QJsonDocument::fromJson(line, &eventError);
+    if (eventError.error != QJsonParseError::NoError || !eventDocument.isObject()) {
+      error = QStringLiteral("Copilot CLI returned invalid JSONL output.");
+      return false;
+    }
+    const QJsonObject event = eventDocument.object();
+    if (event.value(QStringLiteral("type")).toString() != QLatin1String("assistant.message")) {
+      continue;
+    }
+    const QJsonObject data = event.value(QStringLiteral("data")).toObject();
+    const QString content = data.value(QStringLiteral("content")).toString();
+    if (!content.isEmpty()) {
+      responseText = content;
+      model = data.value(QStringLiteral("model")).toString();
+    }
+  }
+  if (responseText.isEmpty()) {
+    error = QStringLiteral("Copilot CLI completed without a final assistant response.");
+    return false;
+  }
+
+  QJsonParseError responseError;
+  const QJsonDocument responseDocument = QJsonDocument::fromJson(responseText.toUtf8(), &responseError);
+  if (responseError.error != QJsonParseError::NoError || !responseDocument.isObject()) {
+    error = QStringLiteral("GPT-6 Luna returned invalid JSON: %1").arg(responseError.errorString());
+    return false;
+  }
+  const QJsonObject response = responseDocument.object();
+  const QJsonArray pageSizeArray = response.value(QStringLiteral("page_size_px")).toArray();
+  int width = 0;
+  int height = 0;
+  if (pageSizeArray.size() != 2 || !integerValue(pageSizeArray.at(0), 1, std::numeric_limits<int>::max(), width)
+      || !integerValue(pageSizeArray.at(1), 1, std::numeric_limits<int>::max(), height) || width != pageSize.width()
+      || height != pageSize.height()) {
+    error = QStringLiteral("GPT-6 Luna returned page dimensions that do not match the OCR input.");
+    return false;
+  }
+  if (!response.value(QStringLiteral("markdown")).isString() || !response.value(QStringLiteral("words")).isArray()
+      || !response.value(QStringLiteral("uncertain")).isArray()) {
+    error = QStringLiteral("GPT-6 Luna returned an incomplete OCR JSON object.");
+    return false;
+  }
+  const QJsonArray wordArray = response.value(QStringLiteral("words")).toArray();
+  if (wordArray.size() > kMaximumCopilotWords) {
+    error = QStringLiteral("GPT-6 Luna returned too many word boxes.");
+    return false;
+  }
+
+  GptResult parsed;
+  parsed.geometryKey = geometryKey;
+  parsed.model = model.isEmpty() ? QStringLiteral("gpt-6-luna") : model;
+  parsed.markdown = response.value(QStringLiteral("markdown")).toString();
+  for (const QJsonValue& wordValue : wordArray) {
+    if (!wordValue.isObject()) {
+      error = QStringLiteral("GPT-6 Luna returned a malformed word entry.");
+      return false;
+    }
+    const QJsonObject wordObject = wordValue.toObject();
+    const QJsonArray box = wordObject.value(QStringLiteral("bbox_px")).toArray();
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    const QString text = wordObject.value(QStringLiteral("text")).toString();
+    if (text.isEmpty() || box.size() != 4 || !integerValue(box.at(0), 0, width, x0)
+        || !integerValue(box.at(1), 0, height, y0) || !integerValue(box.at(2), 0, width, x1)
+        || !integerValue(box.at(3), 0, height, y1) || x1 <= x0 || y1 <= y0) {
+      error = QStringLiteral("GPT-6 Luna returned invalid or out-of-page word geometry.");
+      return false;
+    }
+    parsed.words.append({text, QRect(x0, y0, x1 - x0, y1 - y0)});
+  }
+  const QJsonArray uncertainArray = response.value(QStringLiteral("uncertain")).toArray();
+  for (const QJsonValue& readingValue : uncertainArray) {
+    if (!readingValue.isObject()) {
+      error = QStringLiteral("GPT-6 Luna returned a malformed uncertain-reading entry.");
+      return false;
+    }
+    const QJsonObject reading = readingValue.toObject();
+    if (!reading.value(QStringLiteral("best_reading")).isString()
+        || !reading.value(QStringLiteral("location")).isString()) {
+      error = QStringLiteral("GPT-6 Luna returned an incomplete uncertain-reading entry.");
+      return false;
+    }
+    parsed.uncertain.append({reading.value(QStringLiteral("best_reading")).toString(),
+                             reading.value(QStringLiteral("location")).toString()});
+  }
+
+  QJsonParseError usageParseError;
+  const QJsonDocument usageDocument = QJsonDocument::fromJson(usageJson, &usageParseError);
+  if (usageParseError.error != QJsonParseError::NoError || !usageDocument.isObject()) {
+    parsed.usageError = usageJson.isEmpty() ? QStringLiteral("Copilot CLI did not create a usage report.")
+                                            : QStringLiteral("Copilot CLI returned an invalid usage report.");
+  } else {
+    const QJsonObject usageRoot = usageDocument.object();
+    const QString currentModel = usageRoot.value(QStringLiteral("currentModel")).toString(parsed.model);
+    const QJsonObject modelMetrics = usageRoot.value(QStringLiteral("modelMetrics")).toObject();
+    const QJsonObject model = modelMetrics.value(currentModel).toObject();
+    const QJsonObject usage = model.value(QStringLiteral("usage")).toObject();
+    const QJsonObject requests = model.value(QStringLiteral("requests")).toObject();
+    qint64 totalApiMilliseconds = 0;
+    int apiCalls = 0;
+    int premiumRequestCost = 0;
+    if (model.isEmpty() || !tokenValue(usage.value(QStringLiteral("inputTokens")), parsed.inputTokens)
+        || !tokenValue(usage.value(QStringLiteral("outputTokens")), parsed.outputTokens)
+        || !tokenValue(usage.value(QStringLiteral("cacheReadTokens")), parsed.cacheReadTokens)
+        || !tokenValue(usage.value(QStringLiteral("cacheWriteTokens")), parsed.cacheWriteTokens)
+        || !tokenValue(usage.value(QStringLiteral("reasoningTokens")), parsed.reasoningTokens)
+        || !integerValue(requests.value(QStringLiteral("count")), 0, std::numeric_limits<int>::max(), apiCalls)
+        || !integerValue(requests.value(QStringLiteral("cost")), 0, std::numeric_limits<int>::max(), premiumRequestCost)
+        || !tokenValue(usageRoot.value(QStringLiteral("totalApiDurationMs")), totalApiMilliseconds)) {
+      parsed.usageError = QStringLiteral("Copilot CLI usage report is missing GPT-6 Luna statistics.");
+    } else {
+      parsed.usageAvailable = true;
+      parsed.apiMilliseconds = totalApiMilliseconds;
+      parsed.apiCalls = apiCalls;
+      parsed.premiumRequestCost = premiumRequestCost;
+    }
+  }
+  result = std::move(parsed);
+  return true;
+}
+
+bool recognizeWithGpt6Luna(const QImage& page,
+                           const QString& languages,
+                           const QByteArray& geometryKey,
+                           GptResult& result,
+                           QString& error,
+                           const TaskStatus& status,
+                           const RecognitionProgressCallback& progress) {
+  result = {};
+  error.clear();
+  status.throwIfCancelled();
+  if (ApplicationSettings::getInstance().isDocumentOcrLocalOnly()) {
+    error = QStringLiteral("GPT-6 Luna is disabled while “Use only local models” is enabled.");
+    return false;
+  }
+  if (page.isNull() || geometryKey.isEmpty()) {
+    error = QStringLiteral("The GPT OCR page image or geometry key is invalid.");
+    return false;
+  }
+  const QString executable = QStandardPaths::findExecutable(QStringLiteral("copilot"));
+  if (executable.isEmpty()) {
+    error = QStringLiteral("GitHub Copilot CLI was not found on PATH.");
+    return false;
+  }
+  QTemporaryDir temporaryDirectory;
+  if (!temporaryDirectory.isValid()) {
+    error = QStringLiteral("Could not create a temporary directory for the GPT OCR request.");
+    return false;
+  }
+  const QString imagePath = temporaryDirectory.filePath(QStringLiteral("ocr-page.png"));
+  const QString usagePath = temporaryDirectory.filePath(QStringLiteral("usage.json"));
+  if (!page.save(imagePath, "PNG")) {
+    error = QStringLiteral("Could not encode the OCR page image for GPT-6 Luna.");
+    return false;
+  }
+
+  QProcess process;
+  ProcessCleanup cleanup(process);
+  process.setWorkingDirectory(temporaryDirectory.path());
+  process.start(
+      executable,
+      {QStringLiteral("--model"), QStringLiteral("gpt-6-luna"), QStringLiteral("--prompt"), gpt6LunaPrompt(),
+       QStringLiteral("--attachment"), imagePath, QStringLiteral("--output-format"), QStringLiteral("json"),
+       QStringLiteral("--silent"), QStringLiteral("--usage-output-file"), usagePath, QStringLiteral("--trust-folder"),
+       QStringLiteral("--deny-tool=shell"), QStringLiteral("--deny-tool=write"), QStringLiteral("--deny-tool=read")});
+  QElapsedTimer timer;
+  timer.start();
+  if (!process.waitForStarted(5000)) {
+    error = QStringLiteral("Could not start GitHub Copilot CLI (%1): %2").arg(executable, process.errorString());
+    return false;
+  }
+  if (progress) {
+    progress(RecognitionStage::Copilot, 0, 1, {});
+  }
+  while (process.state() != QProcess::NotRunning) {
+    status.throwIfCancelled();
+    if (timer.elapsed() >= kCopilotTimeoutSeconds * 1000) {
+      error = QStringLiteral("GPT-6 Luna OCR timed out after %1 seconds.").arg(kCopilotTimeoutSeconds);
+      return false;
+    }
+    process.waitForFinished(100);
+  }
+  const QByteArray output = process.readAllStandardOutput();
+  const QByteArray diagnostic = process.readAllStandardError().trimmed();
+  if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+    error = QStringLiteral("GitHub Copilot CLI failed (exit code %1): %2")
+                .arg(process.exitCode())
+                .arg(diagnostic.isEmpty() ? process.errorString() : QString::fromUtf8(diagnostic));
+    return false;
+  }
+  if (output.size() > kMaximumCopilotOutputBytes) {
+    error = QStringLiteral("Copilot CLI output exceeded the OCR size limit.");
+    return false;
+  }
+  QFile usageFile(usagePath);
+  QByteArray usage;
+  if (usageFile.open(QIODevice::ReadOnly)) {
+    usage = usageFile.readAll();
+  }
+  if (!parseGpt6LunaOutput(output, usage, page.size(), geometryKey, result, error)) {
+    return false;
+  }
+  result.elapsedMilliseconds = timer.elapsed();
+  if (progress) {
+    progress(RecognitionStage::Copilot, 1, 1, {});
+  }
+  return true;
+}
 
 QStringList installedLanguages(QString& error) {
   QStringList languages = page_number::OcrEngine::availableLanguages(&error);
