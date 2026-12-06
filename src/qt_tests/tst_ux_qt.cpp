@@ -6,6 +6,7 @@
 
 #include <CollapsibleGroupBox.h>
 #include <ConfigurationDialog.h>
+#include <DpiPresets.h>
 #include <ErrorWidget.h>
 #include <SettingsDialog.h>
 #include <ThumbnailViewMode.h>
@@ -15,6 +16,7 @@
 #include <core/NullTaskStatus.h>
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
+#include <filters/document_ocr/Editor.h>
 #include <filters/output/ApplyColorsDialog.h>
 #include <filters/output/ChangeDewarpingDialog.h>
 #include <filters/output/ChangeDpiDialog.h>
@@ -449,8 +451,7 @@ void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
   QVERIFY(localOnlyCheckBox->isChecked());
   QCOMPARE(modelBox->findData(QStringLiteral("qwen3-vl:8b")) >= 0, true);
   QCOMPARE(modelBox->findData(QStringLiteral("beam:cloud")), -1);
-  QCOMPARE(settings.getOllamaModels(),
-           (QStringList{QStringLiteral("beam:cloud"), QStringLiteral("qwen3-vl:8b")}));
+  QCOMPARE(settings.getOllamaModels(), (QStringList{QStringLiteral("beam:cloud"), QStringLiteral("qwen3-vl:8b")}));
   QCOMPARE(settings.getOllamaLocalModels(), QStringList{QStringLiteral("qwen3-vl:8b")});
   localOnlyCheckBox->setChecked(false);
   QVERIFY(modelBox->findData(QStringLiteral("beam:cloud")) >= 0);
@@ -470,8 +471,8 @@ void TestUxQt::testDocumentOcrLocalOnlyPreference() {
       settings.setOllamaModels(models);
       settings.setOllamaLocalModels(localModels);
     }
-  } restore{settings, settings.isDocumentOcrLocalOnly(), settings.isPageNumberOcrLocalOnly(), settings.getOllamaModels(),
-            settings.getOllamaLocalModels()};
+  } restore{settings, settings.isDocumentOcrLocalOnly(), settings.isPageNumberOcrLocalOnly(),
+            settings.getOllamaModels(), settings.getOllamaLocalModels()};
   QVERIFY(settings.setDocumentOcrLocalOnly(false));
   QVERIFY(settings.setPageNumberOcrLocalOnly(false));
   settings.setOllamaModels({QStringLiteral("remote:cloud")});
@@ -495,6 +496,34 @@ void TestUxQt::testDocumentOcrLocalOnlyPreference() {
   reopenedCheckBox->setChecked(false);
   reopened.reject();
   QVERIFY(settings.isDocumentOcrLocalOnly());
+}
+
+void TestUxQt::testDocumentOcrPdfResolutionPresetsAndCustom() {
+  document_ocr::Editor editor;
+  auto* dpi = editor.findChild<QComboBox*>(QStringLiteral("documentOcrPdfResolution"));
+  QVERIFY(dpi);
+  QCOMPARE(dpi->count(), int(constants::COMMON_DPI_PRESETS.size()) + 1);
+  for (int i = 0; i < int(constants::COMMON_DPI_PRESETS.size()); ++i) {
+    QCOMPARE(dpi->itemText(i), QString::number(constants::COMMON_DPI_PRESETS[i]));
+  }
+  const int customIndex = int(constants::COMMON_DPI_PRESETS.size());
+  QCOMPARE(dpi->itemText(customIndex), QStringLiteral("Custom"));
+  QCOMPARE(dpi->currentText(), QStringLiteral("300"));
+
+  dpi->setCurrentIndex(customIndex);
+  QVERIFY(QMetaObject::invokeMethod(dpi, "activated", Qt::DirectConnection, Q_ARG(int, customIndex)));
+  QVERIFY(dpi->isEditable());
+  QCOMPARE(dpi->currentText(), QStringLiteral("300"));
+  QTest::keyClicks(dpi->lineEdit(), QStringLiteral("450"));
+  QCOMPARE(dpi->currentText(), QStringLiteral("450"));
+
+  dpi->setCurrentIndex(0);
+  QVERIFY(QMetaObject::invokeMethod(dpi, "activated", Qt::DirectConnection, Q_ARG(int, 0)));
+  QVERIFY(!dpi->isEditable());
+  QCOMPARE(dpi->currentText(), QStringLiteral("120"));
+  dpi->setCurrentIndex(customIndex);
+  QVERIFY(QMetaObject::invokeMethod(dpi, "activated", Qt::DirectConnection, Q_ARG(int, customIndex)));
+  QCOMPARE(dpi->currentText(), QStringLiteral("450"));
 }
 
 void TestUxQt::testExternalToolSettingsAndChecks() {

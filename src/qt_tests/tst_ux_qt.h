@@ -20,6 +20,7 @@ class TestUxQt : public QObject {
   void testSettingsDialogSelectsPageNumberOcrModel();
   void testSettingsDialogDiscoversOllamaModels();
   void testDocumentOcrLocalOnlyPreference();
+  void testDocumentOcrPdfResolutionPresetsAndCustom();
   void testExternalToolSettingsAndChecks();
   void testExternalToolChecksWithPoppler();
   void testExternalToolCheckWithTesseract();

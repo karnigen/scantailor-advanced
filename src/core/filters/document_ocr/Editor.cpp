@@ -13,7 +13,9 @@
 #include <QGroupBox>
 #include <QImage>
 #include <QInputDialog>
+#include <QIntValidator>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -21,11 +23,12 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
-#include <QSpinBox>
 #include <QSplitter>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWheelEvent>
+
+#include <DpiPresets.h>
 
 #include <algorithm>
 #include <cmath>
@@ -328,10 +331,47 @@ class Editor::Impl {
     auto* dpiLabel = new QLabel(tr("PDF resolution (DPI):"));
     dpiLabel->setBuddy(dpi);
     controls->addWidget(dpiLabel);
-    dpi->setRange(36, 2400);
-    dpi->setValue(300);
+    dpi->setObjectName(QStringLiteral("documentOcrPdfResolution"));
+    dpi->setAccessibleName(tr("PDF resolution (DPI)"));
+    dpi->setInsertPolicy(QComboBox::NoInsert);
+    dpiValidator = new QIntValidator(72, 1200, &owner);
+    int defaultDpiIndex = -1;
+    for (const int preset : constants::COMMON_DPI_PRESETS) {
+      if (preset == 300) {
+        defaultDpiIndex = dpi->count();
+      }
+      dpi->addItem(QString::number(preset), preset);
+    }
+    customDpiItemIndex = dpi->count();
+    dpi->addItem(tr("Custom"), customDpiString);
+    dpi->setCurrentIndex(defaultDpiIndex);
+    dpi->setEditable(false);
     controls->addWidget(dpi);
-    exportButton = button(controls, tr("Export current page as PDF…"), [this] { emit owner.exportPdf(dpi->value()); });
+    connect(dpi, &QComboBox::activated, &owner, [this](const int index) {
+      const bool custom = index == customDpiItemIndex;
+      dpi->setEditable(custom);
+      if (custom) {
+        dpi->setValidator(dpiValidator);
+        if (dpiEditConnection) {
+          disconnect(dpiEditConnection);
+        }
+        dpiEditConnection = connect(dpi->lineEdit(), &QLineEdit::textEdited, &owner,
+                                    [this](const QString& text) { customDpiString = text; });
+        dpi->setEditText(customDpiString);
+        dpi->lineEdit()->selectAll();
+      } else if (dpiEditConnection) {
+        disconnect(dpiEditConnection);
+      }
+    });
+    exportButton = button(controls, tr("Export current page as PDF…"), [this] {
+      bool valid = false;
+      const int resolution = dpi->currentText().toInt(&valid);
+      if (!valid || resolution < 72 || resolution > 1200) {
+        QMessageBox::warning(&owner, tr("Export PDF"), tr("Choose a resolution between 72 and 1200 DPI."));
+        return;
+      }
+      emit owner.exportPdf(resolution);
+    });
     controls->addStretch();
     connect(paragraphs, &QComboBox::currentIndexChanged, &owner, [this](int p) { select(p); });
     connect(words, &QTreeWidget::currentItemChanged, &owner, [this](QTreeWidgetItem* item) {
@@ -552,7 +592,11 @@ class Editor::Impl {
   QLabel* languageInfo = new QLabel;
   QComboBox* paragraphs = new QComboBox;
   QTreeWidget* words = new QTreeWidget;
-  QSpinBox* dpi = new QSpinBox;
+  QComboBox* dpi = new QComboBox;
+  int customDpiItemIndex = -1;
+  QString customDpiString = QStringLiteral("300");
+  QIntValidator* dpiValidator = nullptr;
+  QMetaObject::Connection dpiEditConnection;
   QPushButton* editWord;
   QPushButton* splitParagraph;
   QPushButton* overrideButton;
