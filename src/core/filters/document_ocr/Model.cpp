@@ -213,6 +213,10 @@ void preserveCurrentModelResult(Page& page) {
   page.modelResults.emplace(result.model, std::move(result));
 }
 
+bool hasOcrResult(const Page& page) {
+  return !page.paragraphs.isEmpty() || !page.modelResults.empty();
+}
+
 QDomElement toXml(const Page& page, QDomDocument& doc) {
   auto root = doc.createElement("page");
   root.setAttribute("geometry", QString::fromLatin1(page.geometryKey));

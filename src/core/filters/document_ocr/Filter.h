@@ -9,23 +9,23 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 
 #include "AbstractFilter.h"
 #include "Engine.h"
 #include "FilterResult.h"
 #include "PageId.h"
 #include "SafeDeletingQObjectPtr.h"
+#include "ThumbnailBase.h"
 
 class FilterData;
-class FilterOptionsWidget;
-class QLabel;
-class QProgressBar;
 class TaskStatus;
 namespace output {
 class Task;
 }
 namespace document_ocr {
 class Task;
+class OptionsWidget;
 class Filter final : public AbstractFilter {
   Q_DECLARE_TR_FUNCTIONS(document_ocr::Filter)
 
@@ -39,7 +39,14 @@ class Filter final : public AbstractFilter {
   QDomElement saveSettings(const ProjectWriter& writer, QDomDocument& doc) const override;
   void loadSettings(const ProjectReader& reader, const QDomElement& filters) override;
   void loadDefaultSettings(const PageInfo&) override {}
-  std::shared_ptr<Task> createTask(const PageId& id, std::shared_ptr<output::Task> next, bool batch);
+  std::shared_ptr<Task> createTask(const PageId& id,
+                                   std::shared_ptr<output::Task> next,
+                                   bool batch,
+                                   bool forceRecognition = false);
+  ThumbnailStatus thumbnailStatus(const PageId& id) const;
+  bool pageConfirmed(const PageId& id) const;
+  bool setConfirmedPages(const std::set<PageId>& ids, bool confirmed);
+  OptionsWidget* optionsWidget() const { return m_options.get(); }
 
  private:
   friend class Task;
@@ -54,9 +61,7 @@ class Filter final : public AbstractFilter {
   std::map<PageId, Page> m_pages;
   QString m_languages{"ces"};
   std::optional<Request> m_request;
-  SafeDeletingQObjectPtr<FilterOptionsWidget> m_options;
-  QLabel* m_progressLabel = nullptr;
-  QProgressBar* m_progressBar = nullptr;
+  SafeDeletingQObjectPtr<OptionsWidget> m_options;
 };
 
 class Task {
@@ -71,6 +76,8 @@ class Task {
   PageId m_id;
   Page m_page;
   std::optional<Filter::Request> m_request;
+  QString m_forceLanguages;
   bool m_batch = false;
+  bool m_forceRecognition = false;
 };
 }  // namespace document_ocr

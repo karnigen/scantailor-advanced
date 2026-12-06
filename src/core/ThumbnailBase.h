@@ -18,6 +18,8 @@
 
 class ThumbnailLoadResult;
 
+enum class ThumbnailStatus { None, Ocr, Confirmed };
+
 class ThumbnailBase : public QGraphicsItem {
   DECLARE_NON_COPYABLE(ThumbnailBase)
 
@@ -39,6 +41,7 @@ class ThumbnailBase : public QGraphicsItem {
   QRectF boundingRect() const override;
 
   void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
+  void setThumbnailStatus(ThumbnailStatus status);
 
  protected:
   virtual QPixmap preparePixmap(const QPixmap& pixmap) const { return pixmap; }
@@ -89,6 +92,7 @@ class ThumbnailBase : public QGraphicsItem {
 
   void handleLoadResult(const ThumbnailLoadResult& result);
   void paintCaption(QPainter& painter, const QTransform& thumbToDisplay) const;
+  void paintStatus(QPainter& painter, const QRectF& displayRect) const;
 
   std::shared_ptr<ThumbnailPixmapCache> m_thumbnailCache;
   QSizeF m_maxSize;
@@ -98,6 +102,7 @@ class ThumbnailBase : public QGraphicsItem {
   QRectF m_displayArea;
   QString m_caption;
   double m_captionHeight;
+  ThumbnailStatus m_status = ThumbnailStatus::None;
 
   /**
    * Transforms virtual image coordinates into thumbnail coordinates.

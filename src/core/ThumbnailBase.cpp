@@ -7,9 +7,11 @@
 #include <PolygonUtils.h>
 
 #include <QApplication>
+#include <QFont>
 #include <QPainter>
 #include <QPixmapCache>
 #include <QStyleOptionGraphicsItem>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -87,6 +89,9 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
     painter->fillRect(rect, QColor(0xff, 0xff, 0xff));
 
     paintOverImage(*painter, imageToDisplay, thumbToDisplay);
+    paintStatus(*painter,
+                thumbToDisplay.map(QRectF(0.0, 0.0, m_boundingRect.width(), m_boundingRect.height() - m_captionHeight))
+                    .boundingRect());
     paintCaption(*painter, thumbToDisplay);
     return;
   }
@@ -177,8 +182,40 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
   painter->setRenderHint(QPainter::SmoothPixmapTransform, false);
   painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
   painter->drawPixmap(displayRect.topLeft(), tempPixmap);
+  paintStatus(*painter, displayRect);
   paintCaption(*painter, thumbToDisplay);
 }  // ThumbnailBase::paint
+
+void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) const {
+  if (m_status == ThumbnailStatus::None || displayRect.width() < 12.0 || displayRect.height() < 12.0) {
+    return;
+  }
+
+  const bool confirmed = m_status == ThumbnailStatus::Confirmed;
+  const qreal height = std::min<qreal>(16.0, displayRect.height() * 0.16);
+  const qreal width = std::min<qreal>(confirmed ? 24.0 : 30.0, displayRect.width() * 0.45);
+  const QRectF badge(displayRect.right() - width - 2.0, displayRect.top() + 2.0, width, height);
+  painter.save();
+  painter.setWorldTransform(QTransform());
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(Qt::NoPen);
+  painter.setBrush(confirmed ? QColor(0x2e, 0x7d, 0x32) : QColor(0x15, 0x65, 0xc0));
+  painter.drawRoundedRect(badge, 2.0, 2.0);
+  painter.setPen(Qt::white);
+  QFont font = painter.font();
+  font.setBold(true);
+  font.setPixelSize(std::max(7, qRound(height * 0.68)));
+  painter.setFont(font);
+  painter.drawText(badge, Qt::AlignCenter, confirmed ? QStringLiteral("OK") : QStringLiteral("OCR"));
+  painter.restore();
+}
+
+void ThumbnailBase::setThumbnailStatus(const ThumbnailStatus status) {
+  if (m_status != status) {
+    m_status = status;
+    update();
+  }
+}
 
 void ThumbnailBase::paintCaption(QPainter& painter, const QTransform& thumbToDisplay) const {
   if (m_caption.isEmpty()) {

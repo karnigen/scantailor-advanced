@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 project contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#pragma once
+
+#include <QDialog>
+
+#include <array>
+#include <set>
+
+#include "PageId.h"
+#include "PageSequence.h"
+
+class QButtonGroup;
+class QCheckBox;
+class QRadioButton;
+class PageSelectionAccessor;
+
+namespace document_ocr {
+class ApplyDialog : public QDialog {
+  Q_OBJECT
+
+ public:
+  enum class Purpose { Recognition, Confirmation };
+
+  ApplyDialog(QWidget* parent,
+              const PageId& currentPage,
+              const PageSelectionAccessor& pageSelectionAccessor,
+              Purpose purpose,
+              bool currentConfirmation = false);
+
+  std::set<PageId> selectedPages() const;
+  bool confirmationValue() const;
+
+ private slots:
+  void submit();
+
+ private:
+  std::set<PageId> resolveSelection() const;
+
+  PageSequence m_pages;
+  PageId m_currentPage;
+  std::set<PageId> m_selectedPages;
+  QButtonGroup* m_scopeGroup;
+  QCheckBox* m_confirmed = nullptr;
+  std::array<QRadioButton*, 7> m_scopeButtons{};
+  std::set<PageId> m_pagesToApply;
+};
+}  // namespace document_ocr

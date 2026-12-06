@@ -16,7 +16,10 @@
 #include <core/NullTaskStatus.h>
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
+#include <filters/document_ocr/ApplyDialog.h>
 #include <filters/document_ocr/Editor.h>
+#include <filters/document_ocr/Filter.h>
+#include <filters/document_ocr/OptionsWidget.h>
 #include <filters/output/ApplyColorsDialog.h>
 #include <filters/output/ChangeDewarpingDialog.h>
 #include <filters/output/ChangeDpiDialog.h>
@@ -489,9 +492,87 @@ void TestUxQt::testDocumentOcrOnlyUsesTesseract() {
   document_ocr::Editor editor;
   QVERIFY(editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage")));
   QVERIFY(editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph")));
+  QVERIFY(editor.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed")));
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrGptButton")));
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareButton")));
   QVERIFY(!editor.findChild<QCheckBox*>(QStringLiteral("documentOcrCompareOverlay")));
+}
+
+void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
+  document_ocr::Editor editor;
+  QImage image(100, 100, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  document_ocr::Page page;
+  document_ocr::Paragraph paragraph;
+  paragraph.box = QRect(5, 5, 80, 30);
+  paragraph.lines.append(document_ocr::Line{paragraph.box, 0, 0, {{QStringLiteral("text"), paragraph.box}}});
+  page.paragraphs.append(paragraph);
+  editor.display(image, page, QByteArrayLiteral("geometry"), QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+
+  bool confirmed = false;
+  connect(&editor, &document_ocr::Editor::edited, &editor,
+          [&confirmed](const document_ocr::Page& edited) { confirmed = edited.confirmed; });
+  auto* checkbox = editor.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed"));
+  QVERIFY(checkbox && checkbox->isEnabled());
+  checkbox->setChecked(true);
+  QVERIFY(confirmed);
+
+  document_ocr::OptionsWidget options;
+  QSignalSpy recognitionRequested(&options, &document_ocr::OptionsWidget::recognitionDialogRequested);
+  QSignalSpy confirmationRequested(&options, &document_ocr::OptionsWidget::confirmationDialogRequested);
+  auto* ocrButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognize"));
+  auto* applyButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrApplyConfirmation"));
+  QVERIFY(ocrButton && applyButton);
+  ocrButton->click();
+  applyButton->click();
+  QCOMPARE(recognitionRequested.count(), 1);
+  QCOMPARE(confirmationRequested.count(), 1);
+
+  options.setRecognitionActive(true);
+  QVERIFY(!ocrButton->isEnabled());
+  QVERIFY(!applyButton->isEnabled());
+}
+
+void TestUxQt::testDocumentOcrApplyDialogScopes() {
+  PageSequence pages;
+  const PageId first(ImageId("first.tif"));
+  const PageId second(ImageId("second.tif"));
+  const PageId third(ImageId("third.tif"));
+  pages.append(PageInfo(first, ImageMetadata(), 1, false, false));
+  pages.append(PageInfo(second, ImageMetadata(), 1, false, false));
+  pages.append(PageInfo(third, ImageMetadata(), 1, false, false));
+  const std::set<PageId> selected{first, second};
+  const PageSelectionAccessor selection(std::make_shared<FixedPageSelectionProvider>(pages, selected));
+
+  document_ocr::ApplyDialog recognition(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::Recognition);
+  auto* selectedPages = recognition.findChild<QRadioButton*>(QStringLiteral("documentOcrScope5"));
+  auto* allPages = recognition.findChild<QRadioButton*>(QStringLiteral("documentOcrScope1"));
+  auto* buttons = recognition.findChild<QDialogButtonBox*>();
+  QVERIFY(selectedPages && allPages && buttons);
+  QVERIFY(selectedPages->isChecked());
+  allPages->setChecked(true);
+  buttons->button(QDialogButtonBox::Ok)->click();
+  QCOMPARE(recognition.selectedPages(), (std::set<PageId>{first, second, third}));
+
+  document_ocr::ApplyDialog confirmation(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::Confirmation,
+                                         true);
+  auto* confirmed = confirmation.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmationValue"));
+  auto* applyButtons = confirmation.findChild<QDialogButtonBox*>();
+  QVERIFY(confirmed && applyButtons);
+  QVERIFY(confirmed->isChecked());
+  confirmed->setChecked(false);
+  applyButtons->button(QDialogButtonBox::Ok)->click();
+  QCOMPARE(confirmation.selectedPages(), selected);
+  QVERIFY(!confirmation.confirmationValue());
+
+  document_ocr::Filter filter;
+  QVERIFY(filter.setConfirmedPages(selected, true));
+  QVERIFY(filter.pageConfirmed(first));
+  QCOMPARE(filter.thumbnailStatus(first), ThumbnailStatus::Confirmed);
+  QVERIFY(filter.setConfirmedPages(selected, false));
+  QVERIFY(!filter.pageConfirmed(first));
+  QCOMPARE(filter.thumbnailStatus(first), ThumbnailStatus::None);
+  QVERIFY(!filter.setConfirmedPages(selected, false));
 }
 
 void TestUxQt::testExternalToolSettingsAndChecks() {

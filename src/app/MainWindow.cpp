@@ -121,6 +121,10 @@
 #include "config.h"
 #include "filters/deskew/CacheDrivenTask.h"
 #include "filters/deskew/Task.h"
+#include "filters/document_ocr/ApplyDialog.h"
+#include "filters/document_ocr/Editor.h"
+#include "filters/document_ocr/Filter.h"
+#include "filters/document_ocr/OptionsWidget.h"
 #include "filters/fix_orientation/CacheDrivenTask.h"
 #include "filters/fix_orientation/Task.h"
 #include "filters/output/CacheDrivenTask.h"
@@ -257,6 +261,8 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
       m_workerThreadPool(std::make_unique<WorkerThreadPool>()),
       m_pageNumberRecognitionQueue(std::make_unique<ProcessingTaskQueue>()),
       m_pageNumberRecognitionWorkerPool(std::make_unique<WorkerThreadPool>(nullptr, 1)),
+      m_documentOcrRecognitionQueue(std::make_unique<ProcessingTaskQueue>()),
+      m_documentOcrRecognitionWorkerPool(std::make_unique<WorkerThreadPool>(nullptr, 1)),
       m_interactiveQueue(std::make_unique<ProcessingTaskQueue>()),
       m_outOfMemoryDialog(std::make_unique<OutOfMemoryDialog>()),
       m_curFilter(0),
@@ -454,6 +460,7 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
   connect(m_pageNumberRecognitionWorkerPool.get(), &WorkerThreadPool::taskResult, this, &MainWindow::filterResult);
   connect(m_pageNumberRecognitionWorkerPool.get(), &WorkerThreadPool::busyChanged, this,
           [this](bool) { updatePageNumberRecognitionControls(); });
+  connect(m_documentOcrRecognitionWorkerPool.get(), &WorkerThreadPool::taskResult, this, &MainWindow::filterResult);
 
   connect(m_thumbSequence.get(),
           SIGNAL(newSelectionLeader(const PageInfo&, const QRectF&, ThumbnailSequence::SelectionFlags)), this,
@@ -546,12 +553,14 @@ MainWindow::~MainWindow() {
   }
   qApp->removeEventFilter(this);
   cancelPageNumberRecognitionQueue();
+  m_documentOcrRecognitionQueue->cancelAndClear();
   m_interactiveQueue->cancelAndClear();
   if (m_batchQueue) {
     m_batchQueue->cancelAndClear();
   }
   m_workerThreadPool->shutdown();
   m_pageNumberRecognitionWorkerPool->shutdown();
+  m_documentOcrRecognitionWorkerPool->shutdown();
 
   removeWidgetsFromLayout(m_imageFrameLayout);
   removeWidgetsFromLayout(m_optionsFrameLayout);
@@ -576,6 +585,12 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
                                     const ProjectReader* projectReader) {
   stopBatchProcessing(CLEAR_MAIN_AREA);
   cancelPageNumberRecognitionQueue();
+  m_documentOcrRecognitionQueue->cancelAndClear();
+  m_documentOcrPendingPages.clear();
+  m_documentOcrRecognitionPages.clear();
+  m_activeDocumentOcrRecognitionTask.reset();
+  m_documentOcrRecognitionTotal = 0;
+  m_documentOcrRecognitionCompleted = 0;
   m_interactiveQueue->cancelAndClear();
 
   if (!outDir.empty()) {
@@ -913,9 +928,11 @@ void MainWindow::resetThumbSequence(const std::shared_ptr<const PageOrderProvide
                                     const ThumbnailSequence::SelectionAction selectionAction) {
   if (m_thumbnailCache) {
     const std::shared_ptr<CompositeCacheDrivenTask> task(createCompositeCacheDrivenTask(m_curFilter));
-
+    const auto documentOcrFilter = m_stages->documentOcrFilter();
+    const auto thumbnailStatus
+        = [documentOcrFilter](const PageId& id) { return documentOcrFilter->thumbnailStatus(id); };
     m_thumbSequence->setThumbnailFactory(
-        std::make_shared<ThumbnailFactory>(m_thumbnailCache, m_maxLogicalThumbSize, task));
+        std::make_shared<ThumbnailFactory>(m_thumbnailCache, m_maxLogicalThumbSize, task, thumbnailStatus));
   }
 
   m_thumbSequence->reset(currentPageSequence(), selectionAction, pageOrderProvider);
@@ -990,6 +1007,13 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
             &MainWindow::cancelPageNumberRecognitionQueue);
     connect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
             &MainWindow::savePageNumberRegions, Qt::UniqueConnection);
+  }
+  if (auto* documentOcrOptions = qobject_cast<document_ocr::OptionsWidget*>(widget)) {
+    documentOcrOptions->setRecognitionActive(!m_documentOcrRecognitionPages.empty());
+    connect(documentOcrOptions, &document_ocr::OptionsWidget::recognitionDialogRequested, this,
+            &MainWindow::showDocumentOcrRecognitionDialog);
+    connect(documentOcrOptions, &document_ocr::OptionsWidget::confirmationDialogRequested, this,
+            &MainWindow::showDocumentOcrConfirmationDialog);
   }
 }  // MainWindow::setOptionsWidget
 
@@ -1811,6 +1835,123 @@ void MainWindow::cancelPageNumberRecognitionQueue() {
   updatePageNumberRecognitionControls();
 }
 
+void MainWindow::showDocumentOcrRecognitionDialog() {
+  if (!isProjectLoaded() || isBatchProcessingInProgress() || !m_documentOcrRecognitionPages.empty()) {
+    return;
+  }
+  const PageInfo currentPage(m_thumbSequence->selectionLeader());
+  if (currentPage.isNull()) {
+    return;
+  }
+  const PageSelectionAccessor selection(newPageSelectionAccessor());
+  document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::Recognition);
+  if (dialog.exec() == QDialog::Accepted) {
+    requestDocumentOcrRecognition(dialog.selectedPages());
+  }
+}
+
+void MainWindow::showDocumentOcrConfirmationDialog() {
+  if (!isProjectLoaded() || isBatchProcessingInProgress() || !m_documentOcrRecognitionPages.empty()) {
+    return;
+  }
+  const PageInfo currentPage(m_thumbSequence->selectionLeader());
+  if (currentPage.isNull()) {
+    return;
+  }
+  const auto filter = m_stages->documentOcrFilter();
+  const PageSelectionAccessor selection(newPageSelectionAccessor());
+  document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::Confirmation,
+                                   filter->pageConfirmed(currentPage.id()));
+  if (dialog.exec() == QDialog::Accepted) {
+    const std::set<PageId> pages = dialog.selectedPages();
+    const bool changed = filter->setConfirmedPages(pages, dialog.confirmationValue());
+    if (changed && pages.find(currentPage.id()) != pages.end()) {
+      emit filter->optionsWidget()->reloadRequested();
+    }
+  }
+}
+
+void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requestedPages) {
+  if (!isProjectLoaded() || isBatchProcessingInProgress() || requestedPages.empty()
+      || !m_documentOcrRecognitionPages.empty()) {
+    return;
+  }
+
+  const auto filter = m_stages->documentOcrFilter();
+  const PageSequence sequence(newPageSelectionAccessor().allPages());
+  for (const PageInfo& page : sequence) {
+    if (requestedPages.find(page.id()) == requestedPages.end() || filter->pageConfirmed(page.id())) {
+      continue;
+    }
+    m_documentOcrRecognitionPages.insert(page.id());
+    m_documentOcrPendingPages.push_back(page);
+  }
+
+  if (m_documentOcrRecognitionPages.empty()) {
+    QMainWindow::statusBar()->showMessage(tr("No pages to recognize; confirmed pages are skipped."), 5000);
+    return;
+  }
+
+  m_documentOcrRecognitionTotal = static_cast<int>(m_documentOcrRecognitionPages.size());
+  m_documentOcrRecognitionCompleted = 0;
+  updateDocumentOcrRecognitionControls();
+  feedDocumentOcrRecognitionQueue();
+}
+
+void MainWindow::feedDocumentOcrRecognitionQueue() {
+  if (m_activeDocumentOcrRecognitionTask) {
+    return;
+  }
+
+  const auto filter = m_stages->documentOcrFilter();
+  while (!m_documentOcrPendingPages.empty()) {
+    const PageInfo page = m_documentOcrPendingPages.front();
+    m_documentOcrPendingPages.pop_front();
+    if (filter->pageConfirmed(page.id())) {
+      m_documentOcrRecognitionPages.erase(page.id());
+      ++m_documentOcrRecognitionCompleted;
+      updateDocumentOcrRecognitionControls();
+      continue;
+    }
+
+    m_documentOcrRecognitionQueue->addProcessingTask(
+        page, createCompositeTask(page, m_stages->documentOcrFilterIdx(), /*batch=*/false, /*debug=*/false, {},
+                                  /*forcePageNumberRecognition=*/false, /*forceDocumentOcrRecognition=*/true));
+    m_activeDocumentOcrRecognitionTask = m_documentOcrRecognitionQueue->takeForProcessing();
+    break;
+  }
+  if (m_activeDocumentOcrRecognitionTask) {
+    m_documentOcrRecognitionWorkerPool->submitTask(m_activeDocumentOcrRecognitionTask);
+  } else {
+    updateDocumentOcrRecognitionControls();
+  }
+}
+
+void MainWindow::updateDocumentOcrRecognitionControls() {
+  if (!m_stages) {
+    return;
+  }
+  auto* options = m_stages->documentOcrFilter()->optionsWidget();
+  const bool active = !m_documentOcrRecognitionPages.empty();
+  options->setRecognitionActive(active);
+  if (m_curFilter == m_stages->documentOcrFilterIdx()) {
+    if (auto* editor = qobject_cast<document_ocr::Editor*>(m_imageFrameLayout->currentWidget())) {
+      editor->setEnabled(!active);
+    }
+  }
+  if (m_documentOcrRecognitionTotal <= 0) {
+    if (!active) {
+      options->clearProgress();
+    }
+    return;
+  }
+  const QString progress
+      = active
+            ? tr("Processed %1 of %2 pages.").arg(m_documentOcrRecognitionCompleted).arg(m_documentOcrRecognitionTotal)
+            : tr("OCR finished for %1 page(s).").arg(m_documentOcrRecognitionCompleted);
+  options->setProgress(progress, m_documentOcrRecognitionCompleted, m_documentOcrRecognitionTotal);
+}
+
 void MainWindow::startBatchProcessing() {
   if (m_waitingForCancelledTasks || isBatchProcessingInProgress() || !isProjectLoaded()
       || m_curFilter == m_stages->documentOcrFilterIdx()) {
@@ -1943,6 +2084,45 @@ void MainWindow::stopBatchProcessing(MainAreaAction mainArea) {
 void MainWindow::filterResult(const BackgroundTaskPtr& task,
                               const FilterResultPtr& result,
                               const QString& errorMessage) {
+  const PageInfo documentOcrPage = m_documentOcrRecognitionQueue->pageInfoForTask(task);
+  if (!documentOcrPage.isNull()) {
+    m_documentOcrRecognitionQueue->processingFinished(task);
+    if (m_activeDocumentOcrRecognitionTask == task) {
+      m_activeDocumentOcrRecognitionTask.reset();
+    }
+    m_documentOcrRecognitionPages.erase(documentOcrPage.id());
+
+    if (!task->isCancelled()) {
+      QString failure;
+      try {
+        if (result) {
+          result->updateUI(this);
+          failure = result->failureDescription();
+        } else {
+          failure = errorMessage.isEmpty() ? tr("An unknown error occurred.") : errorMessage;
+        }
+      } catch (const std::exception& e) {
+        qCritical("Failed to save a Document OCR batch result: %s", e.what());
+        failure = QString::fromUtf8(e.what());
+      } catch (...) {
+        qCritical("Failed to save a Document OCR batch result with an unknown exception.");
+        failure = tr("An unknown error occurred while saving the OCR result.");
+      }
+
+      ++m_documentOcrRecognitionCompleted;
+      if (!failure.isEmpty() || !errorMessage.isEmpty()) {
+        const QString details = failure.isEmpty() ? errorMessage : failure;
+        QMainWindow::statusBar()->showMessage(
+            tr("Document OCR failed for %1: %2").arg(core::toQString(documentOcrPage.imageId().filePath()), details),
+            10000);
+      }
+      updateDocumentOcrRecognitionControls();
+    }
+
+    feedDocumentOcrRecognitionQueue();
+    return;
+  }
+
   const PageInfo recognitionPage = m_pageNumberRecognitionQueue->pageInfoForTask(task);
   if (!recognitionPage.isNull()) {
     m_pageNumberRecognitionQueue->processingFinished(task);
@@ -3018,6 +3198,12 @@ void MainWindow::disconnectFilterOptionsWidget() {
                &MainWindow::requestPageNumberRecognition);
     disconnect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
                &MainWindow::savePageNumberRegions);
+  }
+  if (auto* documentOcrOptions = qobject_cast<document_ocr::OptionsWidget*>(m_optionsWidget)) {
+    disconnect(documentOcrOptions, &document_ocr::OptionsWidget::recognitionDialogRequested, this,
+               &MainWindow::showDocumentOcrRecognitionDialog);
+    disconnect(documentOcrOptions, &document_ocr::OptionsWidget::confirmationDialogRequested, this,
+               &MainWindow::showDocumentOcrConfirmationDialog);
   }
 }
 
@@ -4099,7 +4285,8 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
                                                   const bool batch,
                                                   bool debug,
                                                   QString pageNumberRegionOutputPath,
-                                                  const bool forcePageNumberRecognition) {
+                                                  const bool forcePageNumberRecognition,
+                                                  const bool forceDocumentOcrRecognition) {
   std::shared_ptr<fix_orientation::Task> fixOrientationTask;
   std::shared_ptr<page_split::Task> pageSplitTask;
   std::shared_ptr<deskew::Task> deskewTask;
@@ -4119,7 +4306,8 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     debug = false;
   }
   if (lastFilterIdx >= m_stages->documentOcrFilterIdx()) {
-    documentOcrTask = m_stages->documentOcrFilter()->createTask(page.id(), outputTask, batch);
+    documentOcrTask
+        = m_stages->documentOcrFilter()->createTask(page.id(), outputTask, batch, forceDocumentOcrRecognition);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->pageNumberFilterIdx()) {

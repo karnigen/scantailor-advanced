@@ -28,6 +28,7 @@
 #include "NonCopyable.h"
 #include "OutputFileNameGenerator.h"
 #include "PageId.h"
+#include "PageInfo.h"
 #include "PageRange.h"
 #include "PageView.h"
 #include "SelectedPage.h"
@@ -48,7 +49,6 @@ class FilterOptionsWidget;
 class ProcessingIndicationWidget;
 class ImageInfo;
 class ImageViewBase;
-class PageInfo;
 class QStackedLayout;
 class QThread;
 class WorkerThreadPool;
@@ -166,6 +166,16 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   void savePageNumberRegions(const std::set<PageId>& pages, bool clearOutputDirectory);
 
   void requestPageNumberRecognition(const PageId& pageId);
+
+  void showDocumentOcrRecognitionDialog();
+
+  void showDocumentOcrConfirmationDialog();
+
+  void requestDocumentOcrRecognition(const std::set<PageId>& pages);
+
+  void feedDocumentOcrRecognitionQueue();
+
+  void updateDocumentOcrRecognitionControls();
 
   void startBatchProcessing();
 
@@ -365,7 +375,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
                                         bool batch,
                                         bool debug,
                                         QString pageNumberRegionOutputPath = {},
-                                        bool forcePageNumberRecognition = false);
+                                        bool forcePageNumberRecognition = false,
+                                        bool forceDocumentOcrRecognition = false);
 
   std::shared_ptr<CompositeCacheDrivenTask> createCompositeCacheDrivenTask(int lastFilterIdx);
 
@@ -402,6 +413,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   std::unique_ptr<ProcessingTaskQueue> m_batchQueue;
   std::unique_ptr<ProcessingTaskQueue> m_pageNumberRecognitionQueue;
   std::unique_ptr<WorkerThreadPool> m_pageNumberRecognitionWorkerPool;
+  std::unique_ptr<ProcessingTaskQueue> m_documentOcrRecognitionQueue;
+  std::unique_ptr<WorkerThreadPool> m_documentOcrRecognitionWorkerPool;
   bool m_pageNumberRegionExportInProgress = false;
   std::size_t m_pageNumberRegionExportCount = 0;
   QString m_pageNumberRegionOutputDirectory;
@@ -410,6 +423,11 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   std::unique_ptr<ProcessingTaskQueue> m_interactiveQueue;
   BackgroundTaskPtr m_activePageNumberRecognitionTask;
   std::set<PageId> m_pageNumberRecognitionPages;
+  BackgroundTaskPtr m_activeDocumentOcrRecognitionTask;
+  std::deque<PageInfo> m_documentOcrPendingPages;
+  std::set<PageId> m_documentOcrRecognitionPages;
+  int m_documentOcrRecognitionTotal = 0;
+  int m_documentOcrRecognitionCompleted = 0;
   std::weak_ptr<BackgroundTask> m_interactiveTask;
   QStackedLayout* m_imageFrameLayout;
   QStackedLayout* m_optionsFrameLayout;

@@ -88,6 +88,7 @@ struct Page {
 };
 
 void preserveCurrentModelResult(Page& page);
+bool hasOcrResult(const Page& page);
 
 QDomElement toXml(const Page& page, QDomDocument& doc);
 std::optional<Page> fromXml(const QDomElement& element);

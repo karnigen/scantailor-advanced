@@ -58,6 +58,22 @@ TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific re
   CHECK_FALSE(fromXml(doc.documentElement()));
 }
 
+TEST_CASE("Document OCR thumbnail status recognizes saved outputs", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  CHECK_FALSE(hasOcrResult(page));
+
+  OcrModelResult markdown;
+  markdown.model = "python-markdown-model";
+  markdown.markdown = "# Page";
+  page.modelResults.emplace(markdown.model, markdown);
+  CHECK(hasOcrResult(page));
+
+  page.modelResults.clear();
+  page.paragraphs.append(Paragraph{});
+  CHECK(hasOcrResult(page));
+}
+
 TEST_CASE("Document OCR loads legacy Ovis pages and GPT output as named models", "[document-ocr]") {
   using namespace document_ocr;
   Page page;

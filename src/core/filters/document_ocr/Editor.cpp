@@ -335,10 +335,15 @@ class Editor::Impl {
           [this] { emit owner.recognizeParagraph(view->paragraph, effective()); });
     });
     paragraphOcr->setObjectName(QStringLiteral("documentOcrRecognizeParagraph"));
-    confirm = button(controls, tr("Confirm page"), [this] {
-      page.confirmed = !page.confirmed;
-      refresh();
-      emit owner.edited(page);
+    confirm = new QCheckBox(tr("Confirmed page"));
+    confirm->setObjectName(QStringLiteral("documentOcrConfirmed"));
+    controls->addWidget(confirm);
+    connect(confirm, &QCheckBox::toggled, &owner, [this](const bool confirmed) {
+      if (page.confirmed != confirmed) {
+        page.confirmed = confirmed;
+        refresh();
+        emit owner.edited(page);
+      }
     });
     auto* dpiLabel = new QLabel(tr("PDF resolution (DPI):"));
     dpiLabel->setBuddy(dpi);
@@ -494,7 +499,10 @@ class Editor::Impl {
     editWord->setEnabled(view->word >= 0);
     splitParagraph->setEnabled(view->line > 0 || view->word > 0);
     confirm->setEnabled(hasImage && !page.stale && !page.paragraphs.isEmpty());
-    confirm->setText(page.confirmed ? tr("Mark as unconfirmed") : tr("Confirm page"));
+    {
+      const QSignalBlocker blocker(confirm);
+      confirm->setChecked(page.confirmed);
+    }
     exportButton->setEnabled(hasImage && selected && !page.stale);
     QStringList statistics;
     if (page.hasRecognitionStatistics && page.recognitionStatistics.otsuAttempted) {
@@ -629,7 +637,7 @@ class Editor::Impl {
   QPushButton* paragraphOcr;
   QPushButton* pageOcr;
   QLabel* runStats;
-  QPushButton* confirm;
+  QCheckBox* confirm;
   QPushButton* exportButton;
 };
 

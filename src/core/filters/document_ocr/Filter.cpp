@@ -5,14 +5,11 @@
 
 #include <QCryptographicHash>
 #include <QFileDialog>
-#include <QLabel>
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
-#include <QProgressBar>
-#include <QVBoxLayout>
 #include <stdexcept>
 #include <utility>
 
@@ -24,6 +21,7 @@
 #include "FilterOptionsWidget.h"
 #include "FilterUiInterface.h"
 #include "ImageAllocationLimit.h"
+#include "OptionsWidget.h"
 #include "Pdf.h"
 #include "ProjectReader.h"
 #include "ProjectWriter.h"
@@ -124,26 +122,7 @@ QString progressMessage(const RecognitionStage stage,
 
 }  // namespace
 
-Filter::Filter() : m_options(new FilterOptionsWidget) {
-  auto* layout = new QVBoxLayout(m_options.get());
-  auto* hint = new QLabel(
-      tr("Document OCR runs one local Tesseract pass using Otsu thresholding. Select a paragraph to change its OCR "
-         "language."));
-  hint->setWordWrap(true);
-  layout->addWidget(hint);
-  m_progressLabel = new QLabel(m_options.get());
-  m_progressLabel->setAccessibleName(tr("OCR progress"));
-  m_progressLabel->setWordWrap(true);
-  m_progressLabel->setTextFormat(Qt::PlainText);
-  m_progressLabel->hide();
-  layout->addWidget(m_progressLabel);
-  m_progressBar = new QProgressBar(m_options.get());
-  m_progressBar->setAccessibleName(tr("OCR progress"));
-  m_progressBar->setTextVisible(false);
-  m_progressBar->hide();
-  layout->addWidget(m_progressBar);
-  layout->addStretch();
-}
+Filter::Filter() : m_options(new OptionsWidget) {}
 Filter::~Filter() = default;
 
 void Filter::performRelinking(const AbstractRelinker& relinker) {
@@ -197,13 +176,18 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
   }
 }
 
-std::shared_ptr<Task> Filter::createTask(const PageId& id, std::shared_ptr<output::Task> next, bool batch) {
+std::shared_ptr<Task> Filter::createTask(const PageId& id,
+                                         std::shared_ptr<output::Task> next,
+                                         const bool batch,
+                                         const bool forceRecognition) {
   auto task = std::make_shared<Task>();
   task->m_filter = std::static_pointer_cast<Filter>(shared_from_this());
   task->m_next = std::move(next);
   task->m_id = id;
   task->m_batch = batch;
-  if (!task->m_next && !batch) {
+  task->m_forceRecognition = forceRecognition;
+  task->m_forceLanguages = m_languages;
+  if (!task->m_next && (!batch || forceRecognition)) {
     if (const auto it = m_pages.find(id); it != m_pages.end()) {
       task->m_page = it->second;
     }
@@ -214,50 +198,95 @@ std::shared_ptr<Task> Filter::createTask(const PageId& id, std::shared_ptr<outpu
   return task;
 }
 
+ThumbnailStatus Filter::thumbnailStatus(const PageId& id) const {
+  const auto it = m_pages.find(id);
+  if (it == m_pages.end()) {
+    return ThumbnailStatus::None;
+  }
+  if (it->second.confirmed) {
+    return ThumbnailStatus::Confirmed;
+  }
+  return hasOcrResult(it->second) ? ThumbnailStatus::Ocr : ThumbnailStatus::None;
+}
+
+bool Filter::pageConfirmed(const PageId& id) const {
+  const auto it = m_pages.find(id);
+  return it != m_pages.end() && it->second.confirmed;
+}
+
+bool Filter::setConfirmedPages(const std::set<PageId>& ids, const bool confirmed) {
+  bool changed = false;
+  for (const PageId& id : ids) {
+    if (id.isNull()) {
+      continue;
+    }
+    auto it = m_pages.find(id);
+    if (it == m_pages.end()) {
+      if (!confirmed) {
+        continue;
+      }
+      it = m_pages.emplace(id, Page{}).first;
+    }
+    Page& page = it->second;
+    if (page.confirmed != confirmed) {
+      page.confirmed = confirmed;
+      changed = true;
+    }
+  }
+  if (changed) {
+    emit m_options->projectSettingsChanged();
+    emit m_options->invalidateAllThumbnails();
+  }
+  return changed;
+}
+
 class Task::Result final : public FilterResult {
  public:
-  Result(std::shared_ptr<Filter> owner, PageId id) : owner(std::move(owner)), id(std::move(id)) {}
+  Result(std::shared_ptr<Filter> owner, PageId id, const bool backgroundRecognition)
+      : owner(std::move(owner)), id(std::move(id)), backgroundRecognition(backgroundRecognition) {}
   std::shared_ptr<AbstractFilter> filter() override { return owner; }
 
+  QString failureDescription() const override { return failed ? message : QString(); }
+
   void updateUI(FilterUiInterface* ui) override {
-    if (image.isNull()) {
+    if (!backgroundRecognition && image.isNull()) {
       return;
     }
-    owner->m_progressLabel->clear();
-    owner->m_progressLabel->hide();
-    owner->m_progressBar->hide();
+    if (!backgroundRecognition) {
+      owner->m_options->clearProgress();
+    }
     if (changed) {
+      const auto current = owner->m_pages.find(id);
+      if (backgroundRecognition && current != owner->m_pages.end() && current->second.confirmed) {
+        return;
+      }
       owner->m_pages[id] = page;
       emit owner->m_options->projectSettingsChanged();
+      emit owner->m_options->invalidateAllThumbnails();
+    }
+    if (backgroundRecognition) {
+      return;
     }
     auto* editor = new Editor;
     editor->display(image, page, key, owner->m_languages, languages, message);
+    editor->setEnabled(!owner->m_options->recognitionActive());
     const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs) {
       editor->setEnabled(false);
-      filter->m_progressLabel->setText(Filter::tr("Starting Document OCR…"));
-      filter->m_progressLabel->show();
-      filter->m_progressBar->setRange(0, 0);
-      filter->m_progressBar->show();
+      filter->m_options->setProgress(Filter::tr("Starting Document OCR…"));
 
       const auto progressActive = std::make_shared<std::atomic_bool>(true);
-      const QPointer<QLabel> progressLabel(filter->m_progressLabel);
-      const QPointer<QProgressBar> progressBar(filter->m_progressBar);
+      const QPointer<OptionsWidget> options(filter->m_options.get());
       RecognitionProgressCallback progress
-          = [progressActive, progressLabel, progressBar](const RecognitionStage stage, const int completed,
-                                                         const int total, const RecognitionStatistics& statistics) {
+          = [progressActive, options](const RecognitionStage stage, const int completed, const int total,
+                                      const RecognitionStatistics& statistics) {
               QMetaObject::invokeMethod(
                   QCoreApplication::instance(),
-                  [progressActive, progressLabel, progressBar, stage, completed, total, statistics] {
-                    if (!progressActive->load(std::memory_order_relaxed) || !progressLabel || !progressBar) {
+                  [progressActive, options, stage, completed, total, statistics] {
+                    if (!progressActive->load(std::memory_order_relaxed) || !options) {
                       return;
                     }
-                    progressLabel->setText(progressMessage(stage, completed, total, statistics));
-                    if (total > 0) {
-                      progressBar->setRange(0, total);
-                      progressBar->setValue(completed);
-                    } else {
-                      progressBar->setRange(0, 0);
-                    }
+                    options->setProgress(progressMessage(stage, completed, total, statistics), completed,
+                                         total > 0 ? total : -1);
                   },
                   Qt::QueuedConnection);
             };
@@ -274,6 +303,7 @@ class Task::Result final : public FilterResult {
     QObject::connect(editor, &Editor::edited, editor, [filter = owner, id = id](const Page& page) {
       filter->m_pages[id] = page;
       emit filter->m_options->projectSettingsChanged();
+      emit filter->m_options->invalidateAllThumbnails();
     });
     QObject::connect(editor, &Editor::exportPdf, editor,
                      [filter = owner, id = id, key = key, image = image, editor](int dpi) {
@@ -304,6 +334,8 @@ class Task::Result final : public FilterResult {
   QStringList languages;
   QString message;
   bool changed = false;
+  bool failed = false;
+  bool backgroundRecognition = false;
 };
 
 FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, const QPolygonF& content) {
@@ -320,13 +352,17 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   if (m_next) {
     return m_next->process(status, data, content);
   }
-  auto result = std::make_shared<Result>(m_filter, m_id);
-  if (m_batch) {
+  auto result = std::make_shared<Result>(m_filter, m_id, m_forceRecognition);
+  if (m_batch && !m_forceRecognition) {
+    return result;
+  }
+  result->page = m_page;
+  if (m_forceRecognition && result->page.confirmed) {
+    result->message = Filter::tr("Confirmed page skipped.");
     return result;
   }
   result->image = pageRaster(data);
   result->key = rasterKey(result->image, status);
-  result->page = m_page;
   auto& page = result->page;
   page.stale = !page.geometryKey.isEmpty() && page.geometryKey != result->key;
   if (page.stale && page.confirmed) {
@@ -334,9 +370,10 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     result->changed = true;
   }
   result->languages = installedLanguages(result->message);
-  if (m_request) {
-    const int index = m_request->paragraph;
-    if (result->key != m_request->geometry) {
+  if (m_request || m_forceRecognition) {
+    const int index = m_request ? m_request->paragraph : -1;
+    const QString& languages = m_request ? m_request->languages : m_forceLanguages;
+    if (m_request && result->key != m_request->geometry) {
       result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
     } else if (index >= 0 && page.model != QStringLiteral("tesseract")) {
       result->message = Filter::tr("Run full-page Tesseract OCR before recognizing a paragraph from this model.");
@@ -348,11 +385,13 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       bool statisticsPersisted = false;
       QString recognitionError;
       const auto region = index < 0 ? result->image.rect() : page.paragraphs.at(index).box;
-      if (recognize(result->image, region, m_request->languages, index >= 0, recognized, recognitionError, status,
-                    &statistics, m_request->progress)) {
+      const RecognitionProgressCallback progress = m_request ? m_request->progress : RecognitionProgressCallback{};
+      if (recognize(result->image, region, languages, index >= 0, recognized, recognitionError, status, &statistics,
+                    progress)) {
         result->message.clear();
         if (recognized.isEmpty()) {
           result->message = Filter::tr("No text was found. Existing text was kept.");
+          result->failed = m_forceRecognition;
         } else {
           if (index < 0) {
             preserveCurrentModelResult(page);
@@ -377,6 +416,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         }
       } else {
         result->message = recognitionError;
+        result->failed = true;
       }
       const QString summary = statisticsSummary(statistics);
       if (!summary.isEmpty() && !statisticsPersisted) {
