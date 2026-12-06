@@ -110,6 +110,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   static bool isPathWithinDirectory(const QString& path, const QString& directory);
 
+  QString projectDirectoryPath() const;
+
   void warnAboutExternalImages();
 
   void navigatePages(int pageSteps, int pageStepSize);

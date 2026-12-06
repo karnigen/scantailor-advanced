@@ -1908,18 +1908,20 @@ void MainWindow::showDocumentOcrRasterExportDialog() {
 }
 
 QString MainWindow::documentOcrRasterExportDisplayPath(const QString& outputDirectory) const {
-  QString projectDirectory;
-  if (!m_projectFile.empty()) {
-    projectDirectory = QFileInfo(core::toQString(m_projectFile)).absolutePath();
-  } else if (!m_initialDirectory.empty() && QDir(core::toQString(m_initialDirectory)).exists()) {
-    projectDirectory = core::toQString(m_initialDirectory);
-  } else {
-    projectDirectory = QFileInfo(core::toQString(m_outFileNameGen.outDir())).absolutePath();
-  }
+  const QString projectDirectory = projectDirectoryPath();
   if (projectDirectory.isEmpty()) {
     return QDir::toNativeSeparators(outputDirectory);
   }
   return QDir::toNativeSeparators(QDir(projectDirectory).relativeFilePath(outputDirectory));
+}
+
+QString MainWindow::projectDirectoryPath() const {
+  if (!m_projectFile.empty()) {
+    return QFileInfo(core::toQString(m_projectFile)).absolutePath();
+  } else if (!m_initialDirectory.empty() && QDir(core::toQString(m_initialDirectory)).exists()) {
+    return QDir(core::toQString(m_initialDirectory)).absolutePath();
+  }
+  return QFileInfo(core::toQString(m_outFileNameGen.outDir())).absolutePath();
 }
 
 void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requestedPages) {
@@ -3365,9 +3367,10 @@ void MainWindow::exportPagesToPdf() {
   const QString projectName = m_projectFile.empty() ? QStringLiteral("Unnamed")
                                                     : QFileInfo(core::toQString(m_projectFile)).completeBaseName();
   const QString defaultFileName = QStringLiteral("%1_%2.pdf").arg(projectName).arg(minimumDpi);
-  QString outputFilePath = QFileDialog::getSaveFileName(
-      this, tr("Export Processed Pages as Searchable PDF"),
-      QDir(core::toQString(m_outFileNameGen.outDir())).filePath(defaultFileName), tr("PDF files (*.pdf)"));
+  const QString exportDirectory = projectDirectoryPath();
+  QString outputFilePath
+      = QFileDialog::getSaveFileName(this, tr("Export Processed Pages as Searchable PDF"),
+                                     QDir(exportDirectory).filePath(defaultFileName), tr("PDF files (*.pdf)"));
   if (outputFilePath.isEmpty()) {
     return;
   }
