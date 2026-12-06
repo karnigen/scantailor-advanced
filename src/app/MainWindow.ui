@@ -1157,10 +1157,10 @@ QToolButton:pressed {
   </action>
   <action name="actionExportPagesToPdf">
    <property name="text">
-    <string>Export Processed Pages as PDF ...</string>
+    <string>Export Processed Pages as Searchable PDF ...</string>
    </property>
    <property name="toolTip">
-    <string>Export all processed pages as one multi-page PDF.</string>
+    <string>Export Output pages as one multi-page PDF and add saved OCR text as a searchable layer.</string>
    </property>
   </action>
   <action name="actionExtractPdfImages">

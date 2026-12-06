@@ -4,12 +4,12 @@
 #include "Filter.h"
 
 #include <QCryptographicHash>
-#include <QFileDialog>
-#include <QMessageBox>
+#include <QImageWriter>
 #include <QMetaObject>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
+#include <QSaveFile>
 #include <stdexcept>
 #include <utility>
 
@@ -22,7 +22,6 @@
 #include "FilterUiInterface.h"
 #include "ImageAllocationLimit.h"
 #include "OptionsWidget.h"
-#include "Pdf.h"
 #include "ProjectReader.h"
 #include "ProjectWriter.h"
 #include "RelinkablePath.h"
@@ -32,14 +31,19 @@
 namespace document_ocr {
 namespace {
 QImage pageRaster(const FilterData& data) {
-  if (data.pageWarp()) {
-    return data.origImage();
-  }
-  auto xform = data.xform();
-  const int resolution = std::max(xform.origDpi().horizontal(), xform.origDpi().vertical());
+  const auto& originalDpi = data.xform().origDpi();
+  const int resolution = std::max(originalDpi.horizontal(), originalDpi.vertical());
   if (resolution <= 0) {
     throw std::runtime_error("Document OCR requires a valid source DPI.");
   }
+  const Dpm dpm(Dpi(resolution, resolution));
+  if (data.pageWarp()) {
+    QImage image = data.origImage();
+    image.setDotsPerMeterX(dpm.horizontal());
+    image.setDotsPerMeterY(dpm.vertical());
+    return image;
+  }
+  auto xform = data.xform();
   const Dpi dpi(resolution, resolution);
   xform.postScaleToDpi(dpi);
   const QRect frame = xform.resultingRect().toAlignedRect();
@@ -82,6 +86,25 @@ QByteArray rasterKey(const QImage& image, const TaskStatus& status) {
     hash.addData(QByteArrayView(reinterpret_cast<const char*>(rgb.constScanLine(y)), qsizetype(rgb.width()) * 4));
   }
   return hash.result().toHex();
+}
+
+bool savePng(const QString& path, const QImage& image, QString& error) {
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly)) {
+    error = file.errorString();
+    return false;
+  }
+  QImageWriter writer(&file, "png");
+  if (!writer.write(image)) {
+    file.cancelWriting();
+    error = writer.errorString();
+    return false;
+  }
+  if (!file.commit()) {
+    error = file.errorString();
+    return false;
+  }
+  return true;
 }
 
 QString formatDuration(const qint64 milliseconds) {
@@ -153,11 +176,6 @@ Filter::Filter() : m_options(new OptionsWidget) {
       m_editor->setPageConfirmed(confirmed);
     }
   });
-  QObject::connect(m_options.get(), &OptionsWidget::pdfExportRequested, m_options.get(), [this](const int dpi) {
-    if (m_editor) {
-      m_editor->exportPagePdf(dpi);
-    }
-  });
 }
 Filter::~Filter() = default;
 
@@ -219,11 +237,13 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
 std::shared_ptr<Task> Filter::createTask(const PageId& id,
                                          std::shared_ptr<output::Task> next,
                                          const bool batch,
-                                         const bool forceRecognition) {
+                                         const bool forceRecognition,
+                                         QString rasterExportPath) {
   auto task = std::make_shared<Task>();
   task->m_filter = std::static_pointer_cast<Filter>(shared_from_this());
   task->m_next = std::move(next);
   task->m_id = id;
+  task->m_rasterExportPath = std::move(rasterExportPath);
   task->m_batch = batch;
   task->m_forceRecognition = forceRecognition;
   task->m_forceLanguages = m_languages;
@@ -247,6 +267,11 @@ ThumbnailStatus Filter::thumbnailStatus(const PageId& id) const {
     return ThumbnailStatus::Confirmed;
   }
   return hasOcrResult(it->second) ? ThumbnailStatus::Ocr : ThumbnailStatus::None;
+}
+
+std::optional<Page> Filter::pageData(const PageId& id) const {
+  const auto it = m_pages.find(id);
+  return it == m_pages.end() ? std::nullopt : std::optional<Page>(it->second);
 }
 
 bool Filter::pageConfirmed(const PageId& id) const {
@@ -289,6 +314,9 @@ class Task::Result final : public FilterResult {
   QString failureDescription() const override { return failed ? message : QString(); }
 
   void updateUI(FilterUiInterface* ui) override {
+    if (rasterExport) {
+      return;
+    }
     if (!backgroundRecognition && image.isNull()) {
       return;
     }
@@ -349,24 +377,6 @@ class Task::Result final : public FilterResult {
       emit filter->m_options->projectSettingsChanged();
       emit filter->m_options->invalidateAllThumbnails();
     });
-    QObject::connect(editor, &Editor::exportPdf, editor,
-                     [filter = owner, id = id, key = key, image = image, editor](int dpi) {
-                       const auto it = filter->m_pages.find(id);
-                       if (it == filter->m_pages.end() || it->second.geometryKey != key) {
-                         QMessageBox::warning(editor, Filter::tr("Export PDF"),
-                                              Filter::tr("Recognize the current page before exporting it."));
-                         return;
-                       }
-                       const Page snapshot = it->second;
-                       const QString path = QFileDialog::getSaveFileName(editor, Filter::tr("Export searchable page"),
-                                                                         {}, Filter::tr("PDF files (*.pdf)"));
-                       if (!path.isEmpty()) {
-                         QString error;
-                         if (!exportPagePdf(path, image, snapshot, dpi, error)) {
-                           QMessageBox::warning(editor, Filter::tr("Export PDF"), error);
-                         }
-                       }
-                     });
     ui->setOptionsWidget(owner->m_options.get(), ui->KEEP_OWNERSHIP);
     ui->setImageWidget(editor, ui->TRANSFER_OWNERSHIP);
   }
@@ -380,6 +390,7 @@ class Task::Result final : public FilterResult {
   bool changed = false;
   bool failed = false;
   bool backgroundRecognition = false;
+  bool rasterExport = false;
 };
 
 FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, const QPolygonF& content) {
@@ -397,7 +408,8 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     return m_next->process(status, data, content);
   }
   auto result = std::make_shared<Result>(m_filter, m_id, m_forceRecognition);
-  if (m_batch && !m_forceRecognition) {
+  result->rasterExport = !m_rasterExportPath.isEmpty();
+  if (m_batch && !m_forceRecognition && !result->rasterExport) {
     return result;
   }
   result->page = m_page;
@@ -407,6 +419,14 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   }
   result->image = pageRaster(data);
   result->key = rasterKey(result->image, status);
+  if (result->rasterExport) {
+    QString error;
+    if (!savePng(m_rasterExportPath, result->image, error)) {
+      result->message = error;
+      result->failed = true;
+    }
+    return result;
+  }
   auto& page = result->page;
   page.stale = !page.geometryKey.isEmpty() && page.geometryKey != result->key;
   if (page.stale && page.confirmed) {

@@ -32,7 +32,6 @@ class Editor : public QWidget {
   void setSelectedParagraphTextLanguage();
   void recognizeSelectedParagraph();
   void setPageConfirmed(bool confirmed);
-  void exportPagePdf(int dpi);
 
  signals:
   void recognizePage(QString languages);
@@ -45,7 +44,6 @@ class Editor : public QWidget {
                            int selectedParagraph,
                            bool hasImage,
                            QString statusMessage);
-  void exportPdf(int dpi);
 
  private:
   class Impl;

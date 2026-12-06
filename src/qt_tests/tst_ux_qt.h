@@ -19,7 +19,9 @@ class TestUxQt : public QObject {
   void testSettingsDialogRestoresTiffCompressionDefaults();
   void testSettingsDialogSelectsPageNumberOcrModel();
   void testSettingsDialogDiscoversOllamaModels();
-  void testDocumentOcrPdfResolutionPresetsAndCustom();
+  void testDocumentOcrRasterExportControl();
+  void testDocumentOcrRasterExportWritesPngAtProjectDpi();
+  void testOutputPdfIncludesOcrTextLayer();
   void testDocumentOcrOnlyUsesTesseract();
   void testDocumentOcrConfirmationAndBatchActions();
   void testDocumentOcrApplyDialogScopes();

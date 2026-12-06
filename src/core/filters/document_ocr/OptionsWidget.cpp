@@ -4,17 +4,12 @@
 #include "OptionsWidget.h"
 
 #include <QCheckBox>
-#include <QComboBox>
-#include <QIntValidator>
 #include <QLabel>
-#include <QLineEdit>
-#include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
-#include <DpiPresets.h>
 #include <algorithm>
 #include <utility>
 
@@ -24,7 +19,7 @@ namespace document_ocr {
 OptionsWidget::OptionsWidget()
     : m_pageGroup(new CollapsibleGroupBox(tr("Page OCR"), this)),
       m_paragraphGroup(new CollapsibleGroupBox(tr("Paragraph OCR"), this)),
-      m_reviewGroup(new CollapsibleGroupBox(tr("Confirmation and PDF"), this)),
+      m_reviewGroup(new CollapsibleGroupBox(tr("Confirmation and export"), this)),
       m_recognize(new QPushButton(tr("OCR…"), this)),
       m_applyConfirmation(new QPushButton(tr("Apply confirmation to…"), this)),
       m_projectLanguagesButton(new QPushButton(this)),
@@ -32,17 +27,15 @@ OptionsWidget::OptionsWidget()
       m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
       m_textLanguage(new QPushButton(tr("Set text language…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
-      m_export(new QPushButton(tr("Export current page as PDF…"), this)),
+      m_exportRasters(new QPushButton(tr("Export OCR input PNGs…"), this)),
       m_confirmationStats(new QLabel(this)),
       m_confirm(new QCheckBox(tr("Confirmed page"), this)),
-      m_dpi(new QComboBox(this)),
       m_status(new QLabel(this)),
       m_review(new QLabel(this)),
       m_runStats(new QLabel(this)),
       m_paragraphInfo(new QLabel(this)),
       m_progressLabel(new QLabel(this)),
-      m_progressBar(new QProgressBar(this)),
-      m_dpiValidator(new QIntValidator(72, 1200, this)) {
+      m_progressBar(new QProgressBar(this)) {
   auto* layout = new QVBoxLayout(this);
 
   m_pageGroup->setObjectName(QStringLiteral("documentOcrPageGroup"));
@@ -94,26 +87,8 @@ OptionsWidget::OptionsWidget()
   reviewLayout->addWidget(m_confirm);
   m_applyConfirmation->setObjectName(QStringLiteral("documentOcrApplyConfirmation"));
   reviewLayout->addWidget(m_applyConfirmation);
-  auto* dpiLabel = new QLabel(tr("PDF resolution (DPI):"), m_reviewGroup);
-  dpiLabel->setBuddy(m_dpi);
-  reviewLayout->addWidget(dpiLabel);
-  m_dpi->setObjectName(QStringLiteral("documentOcrPdfResolution"));
-  m_dpi->setAccessibleName(tr("PDF resolution (DPI)"));
-  m_dpi->setInsertPolicy(QComboBox::NoInsert);
-  int defaultDpiIndex = -1;
-  for (const int preset : constants::COMMON_DPI_PRESETS) {
-    if (preset == 300) {
-      defaultDpiIndex = m_dpi->count();
-    }
-    m_dpi->addItem(QString::number(preset), preset);
-  }
-  m_customDpiItemIndex = m_dpi->count();
-  m_dpi->addItem(tr("Custom"), m_customDpiString);
-  m_dpi->setCurrentIndex(defaultDpiIndex);
-  m_dpi->setEditable(false);
-  reviewLayout->addWidget(m_dpi);
-  m_export->setObjectName(QStringLiteral("documentOcrExportPdf"));
-  reviewLayout->addWidget(m_export);
+  m_exportRasters->setObjectName(QStringLiteral("documentOcrExportRasters"));
+  reviewLayout->addWidget(m_exportRasters);
   layout->addWidget(m_reviewGroup);
 
   m_progressLabel->setAccessibleName(tr("OCR progress"));
@@ -136,31 +111,7 @@ OptionsWidget::OptionsWidget()
   connect(m_textLanguage, &QPushButton::clicked, this, &OptionsWidget::textLanguageRequested);
   connect(m_recognizeParagraph, &QPushButton::clicked, this, &OptionsWidget::paragraphRecognitionRequested);
   connect(m_confirm, &QCheckBox::toggled, this, &OptionsWidget::confirmationChanged);
-  connect(m_dpi, &QComboBox::activated, this, [this](const int index) {
-    const bool custom = index == m_customDpiItemIndex;
-    m_dpi->setEditable(custom);
-    if (custom) {
-      m_dpi->setValidator(m_dpiValidator);
-      if (m_dpiEditConnection) {
-        disconnect(m_dpiEditConnection);
-      }
-      m_dpiEditConnection = connect(m_dpi->lineEdit(), &QLineEdit::textEdited, this,
-                                    [this](const QString& text) { m_customDpiString = text; });
-      m_dpi->setEditText(m_customDpiString);
-      m_dpi->lineEdit()->selectAll();
-    } else if (m_dpiEditConnection) {
-      disconnect(m_dpiEditConnection);
-    }
-  });
-  connect(m_export, &QPushButton::clicked, this, [this] {
-    bool valid = false;
-    const int resolution = m_dpi->currentText().toInt(&valid);
-    if (!valid || resolution < 72 || resolution > 1200) {
-      QMessageBox::warning(this, tr("Export PDF"), tr("Choose a resolution between 72 and 1200 DPI."));
-      return;
-    }
-    emit pdfExportRequested(resolution);
-  });
+  connect(m_exportRasters, &QPushButton::clicked, this, &OptionsWidget::rasterExportRequested);
   refreshPageControls();
 }
 
@@ -168,6 +119,7 @@ void OptionsWidget::setRecognitionActive(const bool active) {
   m_recognitionActive = active;
   m_recognize->setEnabled(!active);
   m_applyConfirmation->setEnabled(!active);
+  m_exportRasters->setEnabled(!active);
   refreshPageControls();
 }
 
@@ -253,8 +205,7 @@ void OptionsWidget::refreshPageControls() {
     const QSignalBlocker blocker(m_confirm);
     m_confirm->setChecked(m_hasPageContext && m_page.confirmed);
   }
-  m_dpi->setEnabled(!m_recognitionActive);
-  m_export->setEnabled(selected && m_hasImage && !m_page.stale && !m_recognitionActive);
+  m_exportRasters->setEnabled(m_hasPageContext && !m_recognitionActive);
 
   m_status->setText(m_statusMessage);
   m_status->setVisible(!m_statusMessage.isEmpty());

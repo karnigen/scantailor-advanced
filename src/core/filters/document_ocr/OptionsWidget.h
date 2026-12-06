@@ -13,8 +13,6 @@
 
 class QLabel;
 class QCheckBox;
-class QComboBox;
-class QIntValidator;
 class QProgressBar;
 class QPushButton;
 class CollapsibleGroupBox;
@@ -48,7 +46,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void textLanguageRequested();
   void paragraphRecognitionRequested();
   void confirmationChanged(bool confirmed);
-  void pdfExportRequested(int dpi);
+  void rasterExportRequested();
 
  private:
   void refreshPageControls();
@@ -64,20 +62,15 @@ class OptionsWidget : public FilterOptionsWidget {
   QPushButton* m_paragraphLanguages;
   QPushButton* m_textLanguage;
   QPushButton* m_recognizeParagraph;
-  QPushButton* m_export;
+  QPushButton* m_exportRasters;
   QLabel* m_confirmationStats;
   QCheckBox* m_confirm;
-  QComboBox* m_dpi;
   QLabel* m_status;
   QLabel* m_review;
   QLabel* m_runStats;
   QLabel* m_paragraphInfo;
   QLabel* m_progressLabel;
   QProgressBar* m_progressBar;
-  QIntValidator* m_dpiValidator;
-  int m_customDpiItemIndex = -1;
-  QString m_customDpiString{QStringLiteral("300")};
-  QMetaObject::Connection m_dpiEditConnection;
   Page m_page;
   QString m_projectLanguages;
   QStringList m_installedLanguages;

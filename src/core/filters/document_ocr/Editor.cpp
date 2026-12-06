@@ -599,7 +599,4 @@ void Editor::setPageConfirmed(const bool confirmed) {
   m_impl->setPageConfirmed(confirmed);
 }
 
-void Editor::exportPagePdf(const int dpi) {
-  emit exportPdf(dpi);
-}
 }  // namespace document_ocr

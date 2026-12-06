@@ -16,6 +16,7 @@
 #include <webp/encode.h>
 #include <webp/mux.h>
 
+#include <algorithm>
 #include <utility>
 
 #include "ImageLoader.h"
@@ -23,6 +24,7 @@
 #include "PageInfo.h"
 #include "PageSequence.h"
 #include "PathUtils.h"
+#include "filters/document_ocr/Pdf.h"
 
 namespace {
 
@@ -263,6 +265,15 @@ bool ProcessedPagesExporter::exportPdf(const PageSequence& pages,
                                        const QString& outputFilePath,
                                        const ProgressCallback& progress,
                                        QString* errorMessage) {
+  return exportPdf(pages, fileNameGenerator, outputFilePath, {}, progress, errorMessage);
+}
+
+bool ProcessedPagesExporter::exportPdf(const PageSequence& pages,
+                                       const OutputFileNameGenerator& fileNameGenerator,
+                                       const QString& outputFilePath,
+                                       const OcrPageProvider& ocrPageProvider,
+                                       const ProgressCallback& progress,
+                                       QString* errorMessage) {
   if (pages.numPages() == 0) {
     setError(errorMessage, QStringLiteral("There are no pages to export."));
     return false;
@@ -320,7 +331,28 @@ bool ProcessedPagesExporter::exportPdf(const PageSequence& pages,
           return false;
         }
       }
-      painter.drawImage(writer.pageLayout().paintRectPixels(writer.resolution()), image);
+      const QRectF pageRect = writer.pageLayout().paintRectPixels(writer.resolution());
+      painter.drawImage(pageRect, image);
+      const std::optional<document_ocr::Page> ocrPage = ocrPageProvider ? ocrPageProvider(page.id()) : std::nullopt;
+      if (ocrPage && !ocrPage->stale && !ocrPage->paragraphs.isEmpty()) {
+        const Dpi sourceDpi = page.metadata().dpi();
+        const int projectDpi = std::max(sourceDpi.horizontal(), sourceDpi.vertical());
+        if (projectDpi <= 0) {
+          painter.end();
+          file.cancelWriting();
+          setError(errorMessage, QStringLiteral("Cannot align OCR text without a valid Project DPI."));
+          return false;
+        }
+        const double sourceDpm = projectDpi / 0.0254;
+        const double outputDpmX = image.dotsPerMeterX() > 0 ? image.dotsPerMeterX() : 150.0 / 0.0254;
+        const double outputDpmY = image.dotsPerMeterY() > 0 ? image.dotsPerMeterY() : 150.0 / 0.0254;
+        painter.save();
+        painter.translate(pageRect.topLeft());
+        painter.scale(pageRect.width() / image.width(), pageRect.height() / image.height());
+        painter.scale(outputDpmX / sourceDpm, outputDpmY / sourceDpm);
+        document_ocr::drawTextLayer(painter, *ocrPage);
+        painter.restore();
+      }
       ++completed;
       if (progress && !progress(completed, total)) {
         painter.end();

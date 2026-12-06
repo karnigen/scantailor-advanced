@@ -18,7 +18,6 @@
 #include "Model.h"
 
 namespace document_ocr {
-namespace {
 
 void drawTextLayer(QPainter& painter, const Page& page) {
   QFont font(QStringLiteral("sans-serif"));
@@ -54,8 +53,6 @@ void drawTextLayer(QPainter& painter, const Page& page) {
     }
   }
 }
-
-}  // namespace
 
 bool exportPagePdf(const QString& path, const QImage& raster, const Page& page, int dpi, QString& error) {
   error.clear();

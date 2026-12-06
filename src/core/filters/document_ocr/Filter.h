@@ -45,8 +45,10 @@ class Filter final : public AbstractFilter {
   std::shared_ptr<Task> createTask(const PageId& id,
                                    std::shared_ptr<output::Task> next,
                                    bool batch,
-                                   bool forceRecognition = false);
+                                   bool forceRecognition = false,
+                                   QString rasterExportPath = {});
   ThumbnailStatus thumbnailStatus(const PageId& id) const;
+  std::optional<Page> pageData(const PageId& id) const;
   bool pageConfirmed(const PageId& id) const;
   bool setConfirmedPages(const std::set<PageId>& ids, bool confirmed);
   OptionsWidget* optionsWidget() const { return m_options.get(); }
@@ -80,6 +82,7 @@ class Task {
   std::shared_ptr<output::Task> m_next;
   PageId m_id;
   Page m_page;
+  QString m_rasterExportPath;
   std::optional<Filter::Request> m_request;
   QString m_forceLanguages;
   bool m_batch = false;

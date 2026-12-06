@@ -21,7 +21,7 @@ class ApplyDialog : public QDialog {
   Q_OBJECT
 
  public:
-  enum class Purpose { Recognition, Confirmation };
+  enum class Purpose { Recognition, Confirmation, RasterExport };
 
   ApplyDialog(QWidget* parent,
               const PageId& currentPage,

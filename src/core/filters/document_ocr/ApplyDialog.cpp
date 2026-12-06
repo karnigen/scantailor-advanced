@@ -38,10 +38,14 @@ ApplyDialog::ApplyDialog(QWidget* parent,
       m_selectedPages(pageSelectionAccessor.selectedPages()),
       m_scopeGroup(new QButtonGroup(this)) {
   setWindowModality(Qt::WindowModal);
-  setWindowTitle(purpose == Purpose::Recognition ? tr("Run Document OCR") : tr("Apply page confirmation"));
+  const bool recognition = purpose == Purpose::Recognition;
+  const bool confirmation = purpose == Purpose::Confirmation;
+  setWindowTitle(recognition    ? tr("Run Document OCR")
+                 : confirmation ? tr("Apply page confirmation")
+                                : tr("Export OCR input images"));
 
   auto* layout = new QVBoxLayout(this);
-  auto* scopeBox = new QGroupBox(purpose == Purpose::Recognition ? tr("OCR") : tr("Apply to"), this);
+  auto* scopeBox = new QGroupBox(confirmation ? tr("Apply to") : tr("Pages"), this);
   layout->addWidget(scopeBox);
   auto* scopeLayout = new QVBoxLayout(scopeBox);
   const std::array<QString, 7> labels{
@@ -74,7 +78,7 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     m_scopeButtons.at(EveryOtherSelectedPage)->setEnabled(false);
   }
 
-  if (purpose == Purpose::Confirmation) {
+  if (confirmation) {
     m_confirmed = new QCheckBox(tr("Confirmed page"), this);
     m_confirmed->setObjectName(QStringLiteral("documentOcrConfirmationValue"));
     m_confirmed->setChecked(currentConfirmation);
@@ -82,7 +86,10 @@ ApplyDialog::ApplyDialog(QWidget* parent,
   }
 
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-  buttons->button(QDialogButtonBox::Ok)->setText(purpose == Purpose::Recognition ? tr("Recognize") : tr("Apply"));
+  buttons->button(QDialogButtonBox::Ok)
+      ->setText(recognition    ? tr("Recognize")
+                : confirmation ? tr("Apply")
+                               : tr("Export"));
   layout->addWidget(buttons);
   connect(buttons, &QDialogButtonBox::accepted, this, &ApplyDialog::submit);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

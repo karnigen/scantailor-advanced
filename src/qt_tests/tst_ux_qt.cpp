@@ -6,10 +6,11 @@
 
 #include <CollapsibleGroupBox.h>
 #include <ConfigurationDialog.h>
-#include <DpiPresets.h>
 #include <ErrorWidget.h>
+#include <ProcessedPagesExporter.h>
 #include <SettingsDialog.h>
 #include <ThumbnailViewMode.h>
+#include <TiffWriter.h>
 #include <core/ApplicationSettings.h>
 #include <core/FilterData.h>
 #include <core/ImageTransformation.h>
@@ -461,32 +462,78 @@ void TestUxQt::testSettingsDialogDiscoversOllamaModels() {
   QVERIFY(modelBox->findData(QStringLiteral("beam:cloud")) >= 0);
 }
 
-void TestUxQt::testDocumentOcrPdfResolutionPresetsAndCustom() {
+void TestUxQt::testDocumentOcrRasterExportControl() {
   document_ocr::OptionsWidget options;
-  auto* dpi = options.findChild<QComboBox*>(QStringLiteral("documentOcrPdfResolution"));
-  QVERIFY(dpi);
-  QCOMPARE(dpi->count(), int(constants::COMMON_DPI_PRESETS.size()) + 1);
-  for (int i = 0; i < int(constants::COMMON_DPI_PRESETS.size()); ++i) {
-    QCOMPARE(dpi->itemText(i), QString::number(constants::COMMON_DPI_PRESETS[i]));
-  }
-  const int customIndex = int(constants::COMMON_DPI_PRESETS.size());
-  QCOMPARE(dpi->itemText(customIndex), QStringLiteral("Custom"));
-  QCOMPARE(dpi->currentText(), QStringLiteral("300"));
+  auto* exportButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrExportRasters"));
+  QVERIFY(exportButton);
+  QVERIFY(!options.findChild<QComboBox*>(QStringLiteral("documentOcrPdfResolution")));
 
-  dpi->setCurrentIndex(customIndex);
-  QVERIFY(QMetaObject::invokeMethod(dpi, "activated", Qt::DirectConnection, Q_ARG(int, customIndex)));
-  QVERIFY(dpi->isEditable());
-  QCOMPARE(dpi->currentText(), QStringLiteral("300"));
-  QTest::keyClicks(dpi->lineEdit(), QStringLiteral("450"));
-  QCOMPARE(dpi->currentText(), QStringLiteral("450"));
+  options.setPageContext({}, QStringLiteral("ces"), {}, -1, true, {});
+  QVERIFY(exportButton->isEnabled());
+  QSignalSpy exportRequested(&options, &document_ocr::OptionsWidget::rasterExportRequested);
+  QTest::mouseClick(exportButton, Qt::LeftButton);
+  QCOMPARE(exportRequested.size(), 1);
+}
 
-  dpi->setCurrentIndex(0);
-  QVERIFY(QMetaObject::invokeMethod(dpi, "activated", Qt::DirectConnection, Q_ARG(int, 0)));
-  QVERIFY(!dpi->isEditable());
-  QCOMPARE(dpi->currentText(), QStringLiteral("120"));
-  dpi->setCurrentIndex(customIndex);
-  QVERIFY(QMetaObject::invokeMethod(dpi, "activated", Qt::DirectConnection, Q_ARG(int, customIndex)));
-  QCOMPARE(dpi->currentText(), QStringLiteral("450"));
+void TestUxQt::testDocumentOcrRasterExportWritesPngAtProjectDpi() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage input(40, 30, QImage::Format_RGB32);
+  input.fill(Qt::white);
+  input.setDotsPerMeterX(qRound(300 / 0.0254));
+  input.setDotsPerMeterY(qRound(300 / 0.0254));
+  const QString outputPath = QDir(directory.path()).filePath(QStringLiteral("page.png"));
+
+  auto filter = std::make_shared<document_ocr::Filter>();
+  const auto task = filter->createTask(PageId(), {}, false, false, outputPath);
+  const FilterData data(input);
+  NullTaskStatus status;
+  const auto result = task->process(status, data, {});
+  QVERIFY(result);
+  QVERIFY2(result->failureDescription().isEmpty(), qPrintable(result->failureDescription()));
+
+  const QImage exported(outputPath);
+  QVERIFY(!exported.isNull());
+  QCOMPARE(exported.size(), input.size());
+  QCOMPARE(exported.dotsPerMeterX(), input.dotsPerMeterX());
+  QCOMPARE(exported.dotsPerMeterY(), input.dotsPerMeterY());
+}
+
+void TestUxQt::testOutputPdfIncludesOcrTextLayer() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString outputDirectory = QDir(directory.path()).filePath(QStringLiteral("processed"));
+  QVERIFY(QDir().mkpath(outputDirectory));
+  const OutputFileNameGenerator generator(std::make_shared<FileNameDisambiguator>(),
+                                          core::toFileSystemPath(outputDirectory), Qt::LeftToRight);
+  const QString sourcePath = QDir(directory.path()).filePath(QStringLiteral("page1.tif"));
+  QImage image(20, 30, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  image.setDotsPerMeterX(qRound(150 / 0.0254));
+  image.setDotsPerMeterY(qRound(150 / 0.0254));
+  const PageInfo page(PageId(ImageId(core::toFileSystemPath(sourcePath)), PageId::SINGLE_PAGE),
+                      ImageMetadata(image.size(), Dpi(150, 150)), 1, false, false);
+  QVERIFY(TiffWriter::writeImage(core::toQString(generator.filePathFor(page.id())), image));
+  PageSequence pages;
+  pages.append(page);
+
+  document_ocr::Page ocrPage;
+  document_ocr::Paragraph paragraph;
+  paragraph.box = QRect(2, 3, 12, 8);
+  paragraph.lines.append(document_ocr::Line{paragraph.box, 0, 0, {{QStringLiteral("searchable"), QRect(2, 3, 12, 8)}}});
+  ocrPage.paragraphs.append(paragraph);
+  const ProcessedPagesExporter::OcrPageProvider pageProvider
+      = [id = page.id(), ocrPage](const PageId& requestedId) -> std::optional<document_ocr::Page> {
+    return requestedId == id ? std::optional<document_ocr::Page>(ocrPage) : std::nullopt;
+  };
+  const QString pdfPath = QDir(directory.path()).filePath(QStringLiteral("searchable.pdf"));
+  QString errorMessage;
+
+  QVERIFY2(ProcessedPagesExporter::exportPdf(pages, generator, pdfPath, pageProvider, {}, &errorMessage),
+           qPrintable(errorMessage));
+  QFile pdfFile(pdfPath);
+  QVERIFY(pdfFile.open(QIODevice::ReadOnly));
+  QVERIFY(pdfFile.readAll().contains("/Font"));
 }
 
 void TestUxQt::testDocumentOcrOnlyUsesTesseract() {
