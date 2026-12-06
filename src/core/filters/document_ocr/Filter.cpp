@@ -414,6 +414,10 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     result->changed = true;
   }
   result->languages = installedLanguages(result->message);
+  if (m_request && page.confirmed) {
+    result->message = Filter::tr("Confirmed page is locked. Unconfirm it before running OCR.");
+    return result;
+  }
   if (m_request || m_forceRecognition) {
     const int index = m_request ? m_request->paragraph : -1;
     const QString& languages = m_request ? m_request->languages : m_forceLanguages;

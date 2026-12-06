@@ -982,6 +982,9 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   }
 
   if (m_optionsWidget == widget) {
+    if (qobject_cast<document_ocr::OptionsWidget*>(widget)) {
+      updateDocumentOcrConfirmationStats();
+    }
     return;
   }
 
@@ -1010,6 +1013,7 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   }
   if (auto* documentOcrOptions = qobject_cast<document_ocr::OptionsWidget*>(widget)) {
     documentOcrOptions->setRecognitionActive(!m_documentOcrRecognitionPages.empty());
+    updateDocumentOcrConfirmationStats();
     connect(documentOcrOptions, &document_ocr::OptionsWidget::recognitionDialogRequested, this,
             &MainWindow::showDocumentOcrRecognitionDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::confirmationDialogRequested, this,
@@ -1666,6 +1670,7 @@ void MainWindow::reloadRequested() {
 void MainWindow::projectSettingsChanged() {
   if (isProjectLoaded()) {
     m_projectModifiedTimer.start(300);
+    updateDocumentOcrConfirmationStats();
   }
 }
 
@@ -1950,6 +1955,23 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
             ? tr("Processed %1 of %2 pages.").arg(m_documentOcrRecognitionCompleted).arg(m_documentOcrRecognitionTotal)
             : tr("OCR finished for %1 page(s).").arg(m_documentOcrRecognitionCompleted);
   options->setProgress(progress, m_documentOcrRecognitionCompleted, m_documentOcrRecognitionTotal);
+}
+
+void MainWindow::updateDocumentOcrConfirmationStats() {
+  auto* options = qobject_cast<document_ocr::OptionsWidget*>(m_optionsWidget.data());
+  if (!options || !m_stages || !m_thumbSequence) {
+    return;
+  }
+
+  const PageSequence pages = m_thumbSequence->toPageSequence();
+  std::size_t unconfirmedPages = 0;
+  const auto filter = m_stages->documentOcrFilter();
+  for (const PageInfo& page : pages) {
+    if (!filter->pageConfirmed(page.id())) {
+      ++unconfirmedPages;
+    }
+  }
+  options->setConfirmationStats(unconfirmedPages, pages.numPages());
 }
 
 void MainWindow::startBatchProcessing() {

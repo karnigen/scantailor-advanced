@@ -6,6 +6,8 @@
 #include <QMetaObject>
 #include <QStringList>
 
+#include <cstddef>
+
 #include "FilterOptionsWidget.h"
 #include "Model.h"
 
@@ -28,6 +30,7 @@ class OptionsWidget : public FilterOptionsWidget {
   bool recognitionActive() const { return m_recognitionActive; }
   void setProgress(const QString& text, int completed = -1, int total = -1);
   void clearProgress();
+  void setConfirmationStats(std::size_t unconfirmedPages, std::size_t totalPages);
   void setPageContext(Page page,
                       QString projectLanguages,
                       QStringList installedLanguages,
@@ -62,6 +65,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QPushButton* m_textLanguage;
   QPushButton* m_recognizeParagraph;
   QPushButton* m_export;
+  QLabel* m_confirmationStats;
   QCheckBox* m_confirm;
   QComboBox* m_dpi;
   QLabel* m_status;

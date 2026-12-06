@@ -176,6 +176,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   void feedDocumentOcrRecognitionQueue();
 
   void updateDocumentOcrRecognitionControls();
+  void updateDocumentOcrConfirmationStats();
 
   void startBatchProcessing();
 

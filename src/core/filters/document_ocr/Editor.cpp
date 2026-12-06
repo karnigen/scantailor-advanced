@@ -273,7 +273,9 @@ class Editor::Impl {
     words->setAccessibleName(tr("Recognized text"));
     words->setMinimumHeight(120);
     editWord = button(section, tr("Correct word…"), [this] { correctWord(); });
+    editWord->setObjectName(QStringLiteral("documentOcrCorrectWord"));
     splitParagraph = button(section, tr("Split before selection"), [this] { splitAtSelection(); });
+    splitParagraph->setObjectName(QStringLiteral("documentOcrSplitParagraph"));
     controls->addStretch();
     connect(paragraphs, &QComboBox::currentIndexChanged, &owner, [this](int p) { select(p); });
     connect(words, &QTreeWidget::currentItemChanged, &owner, [this](QTreeWidgetItem* item) {
@@ -340,20 +342,29 @@ class Editor::Impl {
   }
 
   void recognizePageFromOptions() {
+    if (page.confirmed) {
+      return;
+    }
     if (page.paragraphs.isEmpty() && !page.stale) {
       emit owner.recognizePage(project);
     } else {
-      overwrite(tr("Recognizing this page replaces all its OCR paragraphs, splits and manual corrections."),
-                [this] { emit owner.recognizePage(project); });
+      overwrite(tr("Recognizing this page replaces all its OCR paragraphs, splits and manual corrections."), [this] {
+        if (!page.confirmed) {
+          emit owner.recognizePage(project);
+        }
+      });
     }
   }
 
   void editSelectedParagraphLanguages() {
-    if (view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
+    if (page.confirmed || view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
       return;
     }
     open(languageDialog(&owner, installed, page.paragraphs[view->paragraph].languageOverride, true,
                         [this](const QString& result) {
+                          if (page.confirmed) {
+                            return;
+                          }
                           auto& para = page.paragraphs[view->paragraph];
                           if (result != para.languageOverride) {
                             para.languageOverride = result;
@@ -363,11 +374,14 @@ class Editor::Impl {
   }
 
   void setSelectedParagraphTextLanguage() {
-    if (view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
+    if (page.confirmed || view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
       return;
     }
     input(tr("Text language"), tr("Language tag for the text (e.g. cs or en-US); leave blank if unknown:"),
           page.paragraphs[view->paragraph].textLanguage, [this](const QString& value) {
+            if (page.confirmed) {
+              return;
+            }
             auto& para = page.paragraphs[view->paragraph];
             if (value.trimmed() != para.textLanguage) {
               para.textLanguage = value.trimmed();
@@ -377,12 +391,16 @@ class Editor::Impl {
   }
 
   void recognizeSelectedParagraph() {
-    if (view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
+    if (page.confirmed || view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
       return;
     }
     overwrite(tr("Recognizing this paragraph replaces its text, including manual corrections. Other paragraphs are "
                  "kept."),
-              [this] { emit owner.recognizeParagraph(view->paragraph, effective()); });
+              [this] {
+                if (!page.confirmed) {
+                  emit owner.recognizeParagraph(view->paragraph, effective());
+                }
+              });
   }
 
   void setPageConfirmed(const bool confirmed) {
@@ -433,8 +451,8 @@ class Editor::Impl {
   void refresh() {
     const bool selected = view->paragraph >= 0;
     paragraphs->setEnabled(selected);
-    editWord->setEnabled(view->word >= 0);
-    splitParagraph->setEnabled(view->line > 0 || view->word > 0);
+    editWord->setEnabled(!page.confirmed && view->word >= 0);
+    splitParagraph->setEnabled(!page.confirmed && (view->line > 0 || view->word > 0));
     emit owner.pageControlsChanged(page, project, installed, view->paragraph, hasImage, statusMessage);
     view->viewport()->update();
   }
@@ -470,11 +488,14 @@ class Editor::Impl {
   }
 
   void correctWord() {
-    if (view->word < 0) {
+    if (page.confirmed || view->word < 0) {
       return;
     }
     input(tr("Correct word"), tr("Text:"), page.paragraphs[view->paragraph].lines[view->line].words[view->word].text,
           [this](const QString& value) {
+            if (page.confirmed) {
+              return;
+            }
             Line& line = page.paragraphs[view->paragraph].lines[view->line];
             QString& old = line.words[view->word].text;
             if (old != value) {
@@ -492,6 +513,9 @@ class Editor::Impl {
   }
 
   void splitAtSelection() {
+    if (page.confirmed) {
+      return;
+    }
     const int p = view->paragraph;
     const int l = view->line;
     const int w = view->word;

@@ -33,6 +33,7 @@ OptionsWidget::OptionsWidget()
       m_textLanguage(new QPushButton(tr("Set text language…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
       m_export(new QPushButton(tr("Export current page as PDF…"), this)),
+      m_confirmationStats(new QLabel(this)),
       m_confirm(new QCheckBox(tr("Confirmed page"), this)),
       m_dpi(new QComboBox(this)),
       m_status(new QLabel(this)),
@@ -84,7 +85,12 @@ OptionsWidget::OptionsWidget()
 
   m_reviewGroup->setObjectName(QStringLiteral("documentOcrReviewGroup"));
   auto* reviewLayout = new QVBoxLayout(m_reviewGroup);
+  m_confirmationStats->setObjectName(QStringLiteral("documentOcrConfirmationStats"));
+  m_confirmationStats->setAccessibleName(tr("Unconfirmed page count"));
+  m_confirmationStats->setWordWrap(true);
+  reviewLayout->addWidget(m_confirmationStats);
   m_confirm->setObjectName(QStringLiteral("documentOcrConfirmed"));
+  m_confirm->setToolTip(tr("Confirmed pages are locked against OCR and text edits. Uncheck to unlock this page."));
   reviewLayout->addWidget(m_confirm);
   m_applyConfirmation->setObjectName(QStringLiteral("documentOcrApplyConfirmation"));
   reviewLayout->addWidget(m_applyConfirmation);
@@ -181,6 +187,13 @@ void OptionsWidget::clearProgress() {
   setProgress(QString());
 }
 
+void OptionsWidget::setConfirmationStats(const std::size_t unconfirmedPages, const std::size_t totalPages) {
+  m_confirmationStats->setText(tr("Unconfirmed pages: %1 / %2")
+                                   .arg(static_cast<qulonglong>(unconfirmedPages))
+                                   .arg(static_cast<qulonglong>(totalPages)));
+  m_confirmationStats->setVisible(totalPages > 0);
+}
+
 void OptionsWidget::setPageContext(Page page,
                                    QString projectLanguages,
                                    QStringList installedLanguages,
@@ -223,15 +236,19 @@ void OptionsWidget::refreshPageControls() {
   m_projectLanguagesButton->setText(
       tr("Project OCR languages: %1…").arg(m_projectLanguages.isEmpty() ? tr("not set") : m_projectLanguages));
   m_projectLanguagesButton->setEnabled(m_hasPageContext && !m_recognitionActive && !m_installedLanguages.isEmpty());
-  m_recognizePage->setEnabled(m_hasPageContext && m_hasImage && !m_recognitionActive && available(m_projectLanguages));
-  m_recognizePage->setToolTip(available(m_projectLanguages) ? QString()
-                                                            : tr("Select installed project OCR languages first."));
-  m_paragraphLanguages->setEnabled(selected && !m_recognitionActive);
-  m_textLanguage->setEnabled(selected && !m_recognitionActive);
-  m_recognizeParagraph->setEnabled(selected && m_hasImage && !m_page.stale && !m_recognitionActive
+  const bool locked = m_hasPageContext && m_page.confirmed;
+  m_recognizePage->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive
+                              && available(m_projectLanguages));
+  m_recognizePage->setToolTip(locked                          ? tr("Unconfirm this page before rerunning OCR.")
+                              : available(m_projectLanguages) ? QString()
+                                                              : tr("Select installed project OCR languages first."));
+  m_paragraphLanguages->setEnabled(selected && !locked && !m_recognitionActive);
+  m_textLanguage->setEnabled(selected && !locked && !m_recognitionActive);
+  m_recognizeParagraph->setEnabled(selected && m_hasImage && !m_page.stale && !m_recognitionActive && !locked
                                    && m_page.model == QStringLiteral("tesseract") && available(languages));
-  m_confirm->setEnabled(m_hasPageContext && m_hasImage && !m_page.stale && !m_page.paragraphs.isEmpty()
-                        && !m_recognitionActive);
+  m_recognizeParagraph->setToolTip(locked ? tr("Unconfirm this page before rerunning OCR.") : QString());
+  m_confirm->setEnabled(m_hasPageContext && m_hasImage && !m_recognitionActive
+                        && (locked || (!m_page.stale && !m_page.paragraphs.isEmpty())));
   {
     const QSignalBlocker blocker(m_confirm);
     m_confirm->setChecked(m_hasPageContext && m_page.confirmed);
