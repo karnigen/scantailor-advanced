@@ -7,6 +7,7 @@
 #include <QDomDocument>
 #include <QList>
 #include <QRect>
+#include <QSize>
 #include <QString>
 
 #include <map>
@@ -61,6 +62,9 @@ struct OcrModelResult {
   QByteArray geometryKey;
   QString model;
   QString markdown;
+  QSize rasterSize;
+  int rasterDpiX = 0;
+  int rasterDpiY = 0;
   QList<Word> words;
   QList<UncertainReading> uncertain;
   QString usageError;
@@ -80,6 +84,9 @@ struct Page {
   QList<Paragraph> paragraphs;
   QByteArray geometryKey;
   QString model{QStringLiteral("tesseract")};
+  QSize rasterSize;
+  int rasterDpiX = 0;
+  int rasterDpiY = 0;
   RecognitionStatistics recognitionStatistics;
   std::map<QString, OcrModelResult> modelResults;
   bool confirmed = false;
@@ -90,6 +97,8 @@ struct Page {
 void preserveCurrentModelResult(Page& page);
 bool hasOcrResult(const Page& page);
 void updateOcrStaleness(Page& page, const QByteArray& geometryKey);
+QRect scaleRectForRaster(const QRect& rect, const QSize& sourceSize, const QSize& targetSize);
+void scalePageForRaster(Page& page, const QSize& targetSize);
 
 QDomElement toXml(const Page& page, QDomDocument& doc);
 std::optional<Page> fromXml(const QDomElement& element);

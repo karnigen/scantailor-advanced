@@ -7,6 +7,7 @@
 #include <limits>
 
 #include <QStringList>
+#include <QtGlobal>
 
 namespace document_ocr {
 namespace {
@@ -105,6 +106,14 @@ QDomElement modelResultElement(const OcrModelResult& result, QDomDocument& doc) 
   auto element = doc.createElement("result");
   element.setAttribute("geometry", QString::fromLatin1(result.geometryKey));
   element.setAttribute("model", result.model);
+  if (!result.rasterSize.isEmpty()) {
+    element.setAttribute("raster-width", result.rasterSize.width());
+    element.setAttribute("raster-height", result.rasterSize.height());
+  }
+  if (result.rasterDpiX > 0 && result.rasterDpiY > 0) {
+    element.setAttribute("raster-dpi-x", result.rasterDpiX);
+    element.setAttribute("raster-dpi-y", result.rasterDpiY);
+  }
   element.setAttribute("usage-available", result.usageAvailable ? 1 : 0);
   element.setAttribute("usage-error", result.usageError);
   element.setAttribute("elapsed-ms", QString::number(result.elapsedMilliseconds));
@@ -149,6 +158,20 @@ bool readOptionalInt(const QDomElement& element, const QString& name, int& value
 bool readModelResult(const QDomElement& element, OcrModelResult& result) {
   result.geometryKey = element.attribute("geometry").toLatin1();
   result.model = element.attribute("model");
+  bool rasterWidthOk = true;
+  bool rasterHeightOk = true;
+  bool rasterDpiXOk = true;
+  bool rasterDpiYOk = true;
+  result.rasterSize.setWidth(element.attribute("raster-width").toInt(&rasterWidthOk));
+  result.rasterSize.setHeight(element.attribute("raster-height").toInt(&rasterHeightOk));
+  result.rasterDpiX = element.attribute("raster-dpi-x").toInt(&rasterDpiXOk);
+  result.rasterDpiY = element.attribute("raster-dpi-y").toInt(&rasterDpiYOk);
+  if ((element.hasAttribute("raster-width") && (!rasterWidthOk || result.rasterSize.width() < 0))
+      || (element.hasAttribute("raster-height") && (!rasterHeightOk || result.rasterSize.height() < 0))
+      || (element.hasAttribute("raster-dpi-x") && (!rasterDpiXOk || result.rasterDpiX < 0))
+      || (element.hasAttribute("raster-dpi-y") && (!rasterDpiYOk || result.rasterDpiY < 0))) {
+    return false;
+  }
   if (result.model.isEmpty()
       || (element.hasAttribute("usage-available")
           && !readBoolAttribute(element, "usage-available", result.usageAvailable))
@@ -195,6 +218,9 @@ void preserveCurrentModelResult(Page& page) {
   OcrModelResult result;
   result.model = page.model;
   result.geometryKey = page.geometryKey;
+  result.rasterSize = page.rasterSize;
+  result.rasterDpiX = page.rasterDpiX;
+  result.rasterDpiY = page.rasterDpiY;
   result.elapsedMilliseconds = page.recognitionStatistics.totalMilliseconds;
   QStringList paragraphs;
   for (const Paragraph& paragraph : page.paragraphs) {
@@ -225,11 +251,59 @@ void updateOcrStaleness(Page& page, const QByteArray& geometryKey) {
   }
 }
 
+QRect scaleRectForRaster(const QRect& rect, const QSize& sourceSize, const QSize& targetSize) {
+  if (sourceSize.isEmpty() || targetSize.isEmpty() || sourceSize == targetSize) {
+    return rect;
+  }
+  const double sx = double(targetSize.width()) / sourceSize.width();
+  const double sy = double(targetSize.height()) / sourceSize.height();
+  const int left = qRound(rect.left() * sx);
+  const int top = qRound(rect.top() * sy);
+  const int right = qRound((rect.right() + 1) * sx);
+  const int bottom = qRound((rect.bottom() + 1) * sy);
+  return QRect(left, top, std::max(1, right - left), std::max(1, bottom - top));
+}
+
+void scalePageForRaster(Page& page, const QSize& targetSize) {
+  const QSize sourceSize = page.rasterSize;
+  if (sourceSize.isEmpty() || targetSize.isEmpty() || sourceSize == targetSize) {
+    return;
+  }
+  const double sx = double(targetSize.width()) / sourceSize.width();
+  const double sy = double(targetSize.height()) / sourceSize.height();
+  for (Paragraph& paragraph : page.paragraphs) {
+    paragraph.box = scaleRectForRaster(paragraph.box, sourceSize, targetSize);
+    for (Line& line : paragraph.lines) {
+      line.box = scaleRectForRaster(line.box, sourceSize, targetSize);
+      line.intercept *= sy;
+      line.slope *= sy / sx;
+      for (Word& word : line.words) {
+        word.box = scaleRectForRaster(word.box, sourceSize, targetSize);
+      }
+    }
+  }
+  for (auto& entry : page.modelResults) {
+    OcrModelResult& result = entry.second;
+    for (Word& word : result.words) {
+      word.box = scaleRectForRaster(word.box, sourceSize, targetSize);
+    }
+  }
+  page.rasterSize = targetSize;
+}
+
 QDomElement toXml(const Page& page, QDomDocument& doc) {
   auto root = doc.createElement("page");
   root.setAttribute("geometry", QString::fromLatin1(page.geometryKey));
   root.setAttribute("model", page.model);
   root.setAttribute("confirmed", page.confirmed ? 1 : 0);
+  if (!page.rasterSize.isEmpty()) {
+    root.setAttribute("raster-width", page.rasterSize.width());
+    root.setAttribute("raster-height", page.rasterSize.height());
+  }
+  if (page.rasterDpiX > 0 && page.rasterDpiY > 0) {
+    root.setAttribute("raster-dpi-x", page.rasterDpiX);
+    root.setAttribute("raster-dpi-y", page.rasterDpiY);
+  }
   for (const Paragraph& p : page.paragraphs) {
     auto par = boxElement(doc, "paragraph", p.box);
     par.setAttribute("block", p.block);
@@ -271,6 +345,20 @@ std::optional<Page> fromXml(const QDomElement& root) {
   page.geometryKey = root.attribute("geometry").toLatin1();
   page.model = root.attribute("model", QStringLiteral("tesseract"));
   if (page.geometryKey.isEmpty() || page.model.isEmpty()) {
+    return std::nullopt;
+  }
+  bool rasterWidthOk = true;
+  bool rasterHeightOk = true;
+  bool rasterDpiXOk = true;
+  bool rasterDpiYOk = true;
+  page.rasterSize.setWidth(root.attribute("raster-width").toInt(&rasterWidthOk));
+  page.rasterSize.setHeight(root.attribute("raster-height").toInt(&rasterHeightOk));
+  page.rasterDpiX = root.attribute("raster-dpi-x").toInt(&rasterDpiXOk);
+  page.rasterDpiY = root.attribute("raster-dpi-y").toInt(&rasterDpiYOk);
+  if ((root.hasAttribute("raster-width") && (!rasterWidthOk || page.rasterSize.width() < 0))
+      || (root.hasAttribute("raster-height") && (!rasterHeightOk || page.rasterSize.height() < 0))
+      || (root.hasAttribute("raster-dpi-x") && (!rasterDpiXOk || page.rasterDpiX < 0))
+      || (root.hasAttribute("raster-dpi-y") && (!rasterDpiYOk || page.rasterDpiY < 0))) {
     return std::nullopt;
   }
   page.confirmed = root.attribute("confirmed") == "1";

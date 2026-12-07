@@ -91,6 +91,43 @@ TEST_CASE("Document OCR keeps confirmed geometry locked", "[document-ocr]") {
   CHECK(unconfirmed.stale);
 }
 
+TEST_CASE("Document OCR scales saved boxes to the current Output raster", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.rasterSize = QSize(300, 600);
+  page.rasterDpiX = 300;
+  page.rasterDpiY = 300;
+  page.geometryKey = "ocr-raster";
+  Paragraph paragraph;
+  paragraph.box = QRect(30, 60, 150, 300);
+  Line line;
+  line.box = QRect(30, 60, 150, 300);
+  line.slope = 0.25;
+  line.intercept = 12.0;
+  line.words.append(Word{QStringLiteral("text"), QRect(30, 60, 75, 150)});
+  paragraph.lines.append(line);
+  page.paragraphs.append(paragraph);
+
+  const QRect scaled = scaleRectForRaster(paragraph.box, QSize(300, 600), QSize(150, 300));
+  CHECK(scaled == QRect(15, 30, 75, 150));
+
+  scalePageForRaster(page, QSize(150, 300));
+  CHECK(page.rasterSize == QSize(150, 300));
+  CHECK(page.paragraphs.first().box == QRect(15, 30, 75, 150));
+  CHECK(page.paragraphs.first().lines.first().words.first().box == QRect(15, 30, 38, 75));
+  CHECK(page.paragraphs.first().lines.first().slope == 0.25);
+  CHECK(page.paragraphs.first().lines.first().intercept == 6.0);
+
+  QDomDocument doc;
+  auto saved = toXml(page, doc);
+  doc.appendChild(saved);
+  const auto restored = fromXml(saved);
+  REQUIRE(restored);
+  CHECK(restored->rasterSize == QSize(150, 300));
+  CHECK(restored->rasterDpiX == 300);
+  CHECK(restored->rasterDpiY == 300);
+}
+
 TEST_CASE("Document OCR loads legacy Ovis pages and GPT output as named models", "[document-ocr]") {
   using namespace document_ocr;
   Page page;

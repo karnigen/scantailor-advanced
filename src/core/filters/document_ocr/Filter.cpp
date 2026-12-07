@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "AbstractRelinker.h"
+#include "Dpi.h"
 #include "Dpm.h"
 #include "Editor.h"
 #include "Engine.h"
@@ -448,6 +449,23 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   }
   auto& page = result->page;
   updateOcrStaleness(page, result->key);
+  if (!page.rasterSize.isEmpty()) {
+    const Dpi currentDpi(Dpm(result->image));
+    const bool sizeChanged = page.rasterSize != result->image.size();
+    const bool dpiChanged = page.rasterDpiX > 0 && page.rasterDpiY > 0
+                            && (page.rasterDpiX != currentDpi.horizontal() || page.rasterDpiY != currentDpi.vertical());
+    if (sizeChanged || dpiChanged) {
+      const QString storedDpi = page.rasterDpiX > 0
+                                    ? Filter::tr("%1 x %2 DPI").arg(page.rasterDpiX).arg(page.rasterDpiY)
+                                    : Filter::tr("unknown DPI");
+      const QString currentDpiText = Filter::tr("%1 x %2 DPI").arg(currentDpi.horizontal()).arg(currentDpi.vertical());
+      result->message = Filter::tr(
+                            "OCR resolution differs: OCR raster was %1, current Output raster is %2. Stored OCR boxes "
+                            "are scaled for "
+                            "preview, but rerun OCR before relying on them.")
+                            .arg(storedDpi, currentDpiText);
+    }
+  }
   result->languages = installedLanguages(result->message);
   if (m_request && page.confirmed) {
     result->message = Filter::tr("Confirmed page is locked. Unconfirm it before running OCR.");
@@ -476,6 +494,10 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           result->message = Filter::tr("No text was found. Existing text was kept.");
           result->failed = m_forceRecognition;
         } else {
+          const Dpi recognizedDpi(Dpm(result->image));
+          page.rasterSize = result->image.size();
+          page.rasterDpiX = recognizedDpi.horizontal();
+          page.rasterDpiY = recognizedDpi.vertical();
           if (index < 0) {
             preserveCurrentModelResult(page);
             page.paragraphs = std::move(recognized);

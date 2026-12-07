@@ -31,6 +31,8 @@
 #include <cmath>
 #include <functional>
 
+#include "Model.h"
+
 namespace document_ocr {
 namespace {
 class PageView : public QGraphicsView {
@@ -46,6 +48,7 @@ class PageView : public QGraphicsView {
   }
 
   bool setImage(const QImage& image) {
+    m_currentRasterSize = image.size();
     if (image.cacheKey() == m_imageKey) {
       return false;
     }
@@ -58,6 +61,10 @@ class PageView : public QGraphicsView {
     fit();
     return true;
   }
+
+  void setOcrRasterSize(const QSize& rasterSize) { m_ocrRasterSize = rasterSize; }
+
+  QRect scaledBox(const QRect& box) const { return scaleRectForRaster(box, m_ocrRasterSize, m_currentRasterSize); }
 
   void fit() {
     m_fit = true;
@@ -86,17 +93,18 @@ class PageView : public QGraphicsView {
     painter->setBrush(Qt::NoBrush);
     for (int p = 0; p < m_page.paragraphs.size(); ++p) {
       const auto& para = m_page.paragraphs[p];
-      if (!exposed.intersects(para.box)) {
+      const QRect paragraphBox = scaledBox(para.box);
+      if (!exposed.intersects(paragraphBox)) {
         continue;
       }
       QPen pen(p == paragraph ? QColor(20, 118, 210) : QColor(0, 130, 100));
       pen.setCosmetic(true);
       pen.setWidth(p == paragraph ? 2 : 1);
       painter->setPen(pen);
-      painter->drawRect(QRectF(para.box));
+      painter->drawRect(QRectF(paragraphBox));
       if (p == paragraph && line >= 0 && line < para.lines.size()) {
         const auto& active = para.lines[line];
-        const QRect box = word >= 0 && word < active.words.size() ? active.words[word].box : active.box;
+        const QRect box = scaledBox(word >= 0 && word < active.words.size() ? active.words[word].box : active.box);
         painter->fillRect(box, QColor(255, 162, 0, 65));
         painter->drawRect(QRectF(box));
       }
@@ -127,13 +135,13 @@ class PageView : public QGraphicsView {
     int hit = -1;
     for (int p = 0; p < m_page.paragraphs.size(); ++p) {
       const auto& para = m_page.paragraphs[p];
-      if (!QRectF(para.box).contains(point)) {
+      if (!QRectF(scaledBox(para.box)).contains(point)) {
         continue;
       }
       hit = p;
       for (int l = 0; l < para.lines.size(); ++l) {
         for (int w = 0; w < para.lines[l].words.size(); ++w) {
-          if (QRectF(para.lines[l].words[w].box).contains(point)) {
+          if (QRectF(scaledBox(para.lines[l].words[w].box)).contains(point)) {
             selected(p, l, w);
             return;
           }
@@ -164,6 +172,8 @@ class PageView : public QGraphicsView {
  private:
   const Page& m_page;
   qint64 m_imageKey = 0;
+  QSize m_ocrRasterSize;
+  QSize m_currentRasterSize;
   QPoint m_press;
   bool m_fit = true;
   bool m_dragged = false;
@@ -330,6 +340,7 @@ class Editor::Impl {
       activeDialog->reject();
     }
     const bool newImage = view->setImage(image);
+    view->setOcrRasterSize(data.rasterSize);
     geometryKey = geometry;
     hasImage = !image.isNull();
     page = data;

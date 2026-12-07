@@ -108,7 +108,9 @@ bool exportPagePdf(const QString& path, const QImage& raster, const Page& page, 
     painter.setRenderHint(QPainter::LosslessImageRendering);
     painter.scale(double(writer.width()) / raster.width(), double(writer.height()) / raster.height());
     painter.drawImage(QRectF(0, 0, raster.width(), raster.height()), image);
-    drawTextLayer(painter, page);
+    Page textPage = page;
+    scalePageForRaster(textPage, raster.size());
+    drawTextLayer(painter, textPage);
     if (!painter.end()) {
       error = QStringLiteral("Could not finish writing the PDF.");
       return false;
