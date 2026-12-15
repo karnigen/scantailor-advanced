@@ -941,8 +941,10 @@ void MainWindow::resetThumbSequence(const std::shared_ptr<const PageOrderProvide
   if (m_thumbnailCache) {
     const std::shared_ptr<CompositeCacheDrivenTask> task(createCompositeCacheDrivenTask(m_curFilter));
     const auto documentOcrFilter = m_stages->documentOcrFilter();
-    const auto thumbnailStatus
-        = [documentOcrFilter](const PageId& id) { return documentOcrFilter->thumbnailStatus(id); };
+    const bool showDocumentOcrStatus = m_curFilter == m_stages->documentOcrFilterIdx();
+    const auto thumbnailStatus = [documentOcrFilter, showDocumentOcrStatus](const PageId& id) {
+      return showDocumentOcrStatus ? documentOcrFilter->thumbnailStatus(id) : ThumbnailStatus::None;
+    };
     m_thumbSequence->setThumbnailFactory(
         std::make_shared<ThumbnailFactory>(m_thumbnailCache, m_maxLogicalThumbSize, task, thumbnailStatus));
   }

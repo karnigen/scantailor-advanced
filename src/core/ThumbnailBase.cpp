@@ -193,7 +193,7 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
 
   const bool confirmed = m_status == ThumbnailStatus::Confirmed;
   const qreal height = std::min<qreal>(16.0, displayRect.height() * 0.16);
-  const qreal width = std::min<qreal>(confirmed ? 24.0 : 30.0, displayRect.width() * 0.45);
+  const qreal width = std::min<qreal>(30.0, displayRect.width() * 0.45);
   const QRectF badge(displayRect.right() - width - 2.0, displayRect.top() + 2.0, width, height);
   painter.save();
   painter.setWorldTransform(QTransform());
@@ -206,7 +206,7 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   font.setBold(true);
   font.setPixelSize(std::max(7, qRound(height * 0.68)));
   painter.setFont(font);
-  painter.drawText(badge, Qt::AlignCenter, confirmed ? QStringLiteral("OK") : QStringLiteral("OCR"));
+  painter.drawText(badge, Qt::AlignCenter, QStringLiteral("OCR"));
   painter.restore();
 }
 

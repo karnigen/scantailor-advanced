@@ -810,7 +810,7 @@ Higher limits can exhaust memory.</string>
           <item row="4" column="1">
            <widget class="QLabel" name="pageNumberOcrHelpLabel">
             <property name="text">
-             <string>Recommended models: OvisOCR3 (recommended), PaddleOCR-VL-1.6 (alternative), qwen3-vl:2b (slowest).</string>
+             <string>Recommended models: OvisOCR3 (recommended), PaddleOCR-VL-1.6 (alternative), qwen3-vl:2b (slowest). Review page-number gaps manually.</string>
             </property>
             <property name="wordWrap">
              <bool>true</bool>
