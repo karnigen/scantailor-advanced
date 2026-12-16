@@ -178,6 +178,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void restoreSavedSelectContentSettings(const std::set<PageId>& pages);
 
+  void restoreSavedPageLayoutSettings(const std::set<PageId>& pages);
+
   void savePageNumberRegions(const std::set<PageId>& pages, bool clearOutputDirectory);
 
   void requestPageNumberRecognition(const PageId& pageId);
@@ -363,6 +365,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   void updateSavedSettingsIndicators(const ProjectSettingsSnapshot& currentSettings);
 
   void updateSelectContentRestoreState(const std::set<PageId>& changedPages);
+
+  void updatePageLayoutRestoreState(const std::set<PageId>& changedPages);
 
   bool isBelowSelectContent() const;
 

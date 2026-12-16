@@ -2097,6 +2097,64 @@ void TestMainWindowAsync::applyDialogsDefaultToSelectedPages() {
   }
 }
 
+void TestMainWindowAsync::restoreSavedMarginsMenuTargets() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage image(100, 120, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  std::vector<ImageInfo> images;
+  for (int i = 0; i < 2; ++i) {
+    const QString path = directory.filePath(QStringLiteral("%1.png").arg(i));
+    QVERIFY(image.save(path));
+    images.emplace_back(ImageId(core::toFileSystemPath(path)), ImageMetadata(image.size(), Dpi(300, 300)), 1, false,
+                        false);
+  }
+  const auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  MainWindow window;
+  window.switchToNewProject(pages, core::toFileSystemPath(directory.path()));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  const int pageLayoutFilterIdx = window.m_stages->pageLayoutFilterIdx();
+  window.filterList->selectRow(pageLayoutFilterIdx);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, pageLayoutFilterIdx, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  const PageSequence sequence = window.m_thumbSequence->toPageSequence();
+  const PageId first = sequence.pageAt(0).id();
+  const PageId second = sequence.pageAt(1).id();
+  QVERIFY(window.m_thumbSequence->setSelection(first));
+  QVERIFY(window.m_thumbSequence->setSelection(second, ThumbnailSequence::KEEP_SELECTION));
+  QVERIFY(window.m_thumbSequence->setSelection(first, ThumbnailSequence::KEEP_SELECTION));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  auto* options = window.m_optionsWidget.data();
+  QVERIFY(options);
+  disconnect(options, &FilterOptionsWidget::restoreSavedRequested, &window,
+             &MainWindow::restoreSavedPageLayoutSettings);
+  window.m_stages->pageLayoutFilter()->setRestoreSavedPageIds({first, second}, {second});
+
+  std::set<PageId> restoredPages;
+  int restoreRequestCount = 0;
+  connect(options, &FilterOptionsWidget::restoreSavedRequested, options,
+          [&restoredPages, &restoreRequestCount](const std::set<PageId>& requestedPages) {
+            restoredPages = requestedPages;
+            ++restoreRequestCount;
+          });
+  auto* restoreButton = options->findChild<QToolButton*>(QStringLiteral("restoreSavedBtn"));
+  QVERIFY(restoreButton);
+  QVERIFY(restoreButton->isEnabled());
+  QMenu* restoreMenu = restoreButton->menu();
+  QVERIFY(restoreMenu);
+  QCOMPARE(restoreMenu->actions().size(), 3);
+
+  restoreMenu->actions().at(0)->trigger();
+  QCOMPARE(restoredPages, std::set<PageId>{first});
+  restoreMenu->actions().at(1)->trigger();
+  QCOMPARE(restoredPages, std::set<PageId>({first, second}));
+  restoreMenu->actions().at(2)->trigger();
+  QCOMPARE(restoredPages, std::set<PageId>{second});
+  QCOMPARE(restoreRequestCount, 3);
+}
+
 void TestMainWindowAsync::applySourceDpiCopiesSelectedAxesIndependently() {
   QTemporaryDir directory;
   QVERIFY(directory.isValid());

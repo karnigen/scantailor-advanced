@@ -828,6 +828,28 @@ void TestCoreQt::testStoredContentIsConstrainedToPage() {
   }
 }
 
+void TestCoreQt::testPageLayoutRestoreSavedSettings() {
+  const ImageMetadata metadata(QSize(200, 300), Dpi(300, 300));
+  const ImageId imageId("/page.tif", 0);
+  const PageId pageId(imageId, PageId::SINGLE_PAGE);
+  const auto pages = std::make_shared<ProjectPages>(
+      std::vector<ImageInfo>{ImageInfo(imageId, metadata, 1, false, false)}, Qt::LeftToRight);
+  page_layout::Filter filter(pages, PageSelectionAccessor(nullptr));
+  const page_layout::Filter::SavedPageSettings expected{
+      Margins(1.0, 2.0, 3.0, 4.0), page_layout::Alignment(page_layout::Alignment::TOP, page_layout::Alignment::LEFT),
+      true};
+
+  filter.restorePageSettings(pageId, expected);
+  const auto actual = filter.savedPageSettings(pageId);
+
+  QCOMPARE(actual.hardMargins.left(), expected.hardMargins.left());
+  QCOMPARE(actual.hardMargins.top(), expected.hardMargins.top());
+  QCOMPARE(actual.hardMargins.right(), expected.hardMargins.right());
+  QCOMPARE(actual.hardMargins.bottom(), expected.hardMargins.bottom());
+  QVERIFY(actual.alignment == expected.alignment);
+  QCOMPARE(actual.autoMargins, expected.autoMargins);
+}
+
 void TestCoreQt::testEnablingPageBoundaryConstrainsContent() {
   const Dpi dpi(300, 300);
   const PageId pageId(ImageId("/page.tif", 0), PageId::SINGLE_PAGE);

@@ -12,7 +12,6 @@
 #include <QSize>
 #include <QWidget>
 #include <memory>
-#include <optional>
 #include <set>
 #include <unordered_map>
 
@@ -24,6 +23,7 @@
 #include "PageSelectionAccessor.h"
 #include "ui_OptionsWidget.h"
 
+class QAction;
 class QToolButton;
 class ProjectPages;
 class QLineEdit;
@@ -34,12 +34,6 @@ class Settings;
 class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private Ui::OptionsWidget {
   Q_OBJECT
  public:
-  struct SavedSettings {
-    Margins hardMargins;
-    Alignment alignment;
-    bool autoMargins;
-  };
-
   OptionsWidget(std::shared_ptr<Settings> settings,
                 std::shared_ptr<ProjectPages> pages,
                 const PageSelectionAccessor& pageSelectionAccessor);
@@ -52,7 +46,7 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
 
   PageId pageId() const { return m_pageId; }
 
-  void setSavedSettings(std::optional<SavedSettings> settings);
+  void setRestoreSavedPageIds(const std::set<PageId>& savedPageIds, const std::set<PageId>& changedPageIds);
 
   bool leftRightLinked() const;
 
@@ -106,7 +100,13 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
 
   void showApplyAlignmentDialog();
 
-  void restoreSavedSettings();
+  void restoreCurrentPage();
+
+  void restoreSelectedPages();
+
+  void restoreChangedPages();
+
+  void updateRestoreSavedActions();
 
   void freezeAggregateHardSizeToggled(bool checked);
 
@@ -173,7 +173,11 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
   QWidget* m_sourceDpiFocusWidget;
   Margins m_marginsMM;
   Alignment m_alignment;
-  std::optional<SavedSettings> m_savedSettings;
+  std::set<PageId> m_savedPageIds;
+  std::set<PageId> m_changedPageIds;
+  QAction* m_restoreCurrentPageAction;
+  QAction* m_restoreSelectedPagesAction;
+  QAction* m_restoreChangedPagesAction;
   bool m_leftRightLinked;
   bool m_topBottomLinked;
   QButtonGroup* m_alignmentButtonGroup;

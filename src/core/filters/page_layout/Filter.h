@@ -6,7 +6,7 @@
 
 #include <QCoreApplication>
 #include <memory>
-#include <optional>
+#include <set>
 #include <vector>
 
 #include "AbstractFilter.h"
@@ -100,7 +100,9 @@ class Filter : public AbstractFilter {
 
   SavedPageSettings savedPageSettings(const PageId& pageId) const;
 
-  void setSavedPageSettings(const PageId& pageId, std::optional<SavedPageSettings> settings);
+  void restorePageSettings(const PageId& pageId, const SavedPageSettings& settings);
+
+  void setRestoreSavedPageIds(const std::set<PageId>& savedPageIds, const std::set<PageId>& changedPageIds);
 
  private:
   void writePageSettings(QDomDocument& doc, QDomElement& filterEl, const PageId& pageId, int numericId) const;

@@ -8,13 +8,17 @@
 #include <UnitsProvider.h>
 #include <core/IconProvider.h>
 
+#include <QAction>
 #include <QFont>
 #include <QGridLayout>
 #include <QIntValidator>
 #include <QLineEdit>
+#include <QMenu>
 #include <QTextDocument>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 #include <utility>
 
 #include "../../Utils.h"
@@ -34,6 +38,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_pages(std::move(pages)),
       m_pageSelectionAccessor(pageSelectionAccessor),
       m_sourceDpiFocusWidget(nullptr),
+      m_restoreCurrentPageAction(nullptr),
+      m_restoreSelectedPagesAction(nullptr),
+      m_restoreChangedPagesAction(nullptr),
       m_leftRightLinked(true),
       m_topBottomLinked(true),
       m_alignmentButtonGroup(nullptr),
@@ -46,6 +53,17 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   }
 
   setupUi(this);
+  auto* restoreMenu = new QMenu(restoreSavedBtn);
+  m_restoreCurrentPageAction = restoreMenu->addAction(tr("Current Page"));
+  m_restoreSelectedPagesAction = restoreMenu->addAction(tr("Selected Pages"));
+  m_restoreChangedPagesAction = restoreMenu->addAction(tr("All Changed Pages"));
+  restoreSavedBtn->setMenu(restoreMenu);
+  restoreSavedBtn->setPopupMode(QToolButton::InstantPopup);
+  connect(m_restoreCurrentPageAction, &QAction::triggered, this, &OptionsWidget::restoreCurrentPage);
+  connect(m_restoreSelectedPagesAction, &QAction::triggered, this, &OptionsWidget::restoreSelectedPages);
+  connect(m_restoreChangedPagesAction, &QAction::triggered, this, &OptionsWidget::restoreChangedPages);
+  connect(restoreMenu, &QMenu::aboutToShow, this, &OptionsWidget::updateRestoreSavedActions);
+
   m_zeroMarginsBtn = new QToolButton(this);
   m_zeroMarginsBtn->setText(QStringLiteral("0"));
   m_zeroMarginsBtn->setToolTip(tr("Set all four margins to zero."));
@@ -93,13 +111,16 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   }
 
   setupUiConnections();
+  updateRestoreSavedActions();
 }
 
 OptionsWidget::~OptionsWidget() = default;
 
-void OptionsWidget::setSavedSettings(std::optional<SavedSettings> settings) {
-  m_savedSettings = std::move(settings);
-  restoreSavedBtn->setEnabled(m_savedSettings.has_value() && !m_pageId.isNull());
+void OptionsWidget::setRestoreSavedPageIds(const std::set<PageId>& savedPageIds,
+                                           const std::set<PageId>& changedPageIds) {
+  m_savedPageIds = savedPageIds;
+  m_changedPageIds = changedPageIds;
+  updateRestoreSavedActions();
 }
 
 void OptionsWidget::preUpdateUI(const PageInfo& pageInfo, const Margins& marginsMm, const Alignment& alignment) {
@@ -109,7 +130,7 @@ void OptionsWidget::preUpdateUI(const PageInfo& pageInfo, const Margins& margins
   auto block = m_connectionManager.getScopedBlock();
 
   m_pageId = pageInfo.id();
-  restoreSavedBtn->setEnabled(false);
+  updateRestoreSavedActions();
   m_dpi = pageInfo.metadata().dpi();
   m_sourceImagePixelSize = pageInfo.metadata().size();
   m_marginsMM = marginsMm;
@@ -486,62 +507,59 @@ void OptionsWidget::applyAlignment(const std::set<PageId>& pages, const bool cop
   emit invalidateAllThumbnails();
 }
 
-void OptionsWidget::restoreSavedSettings() {
-  if (!m_savedSettings || m_pageId.isNull()) {
+void OptionsWidget::restoreCurrentPage() {
+  if (m_savedPageIds.find(m_pageId) != m_savedPageIds.end()) {
+    emit restoreSavedRequested({m_pageId});
+  }
+}
+
+void OptionsWidget::restoreSelectedPages() {
+  std::set<PageId> pages;
+  for (const PageId& pageId : m_pageSelectionAccessor.selectedPages()) {
+    if (m_savedPageIds.find(pageId) != m_savedPageIds.end()) {
+      pages.insert(pageId);
+    }
+  }
+  if (!pages.empty()) {
+    emit restoreSavedRequested(pages);
+  }
+}
+
+void OptionsWidget::restoreChangedPages() {
+  std::set<PageId> pages;
+  for (const PageId& pageId : m_changedPageIds) {
+    if (m_savedPageIds.find(pageId) != m_savedPageIds.end()) {
+      pages.insert(pageId);
+    }
+  }
+  if (!pages.empty()) {
+    emit restoreSavedRequested(pages);
+  }
+}
+
+void OptionsWidget::updateRestoreSavedActions() {
+  if (!m_restoreCurrentPageAction) {
     return;
   }
 
-  const SavedSettings saved = *m_savedSettings;
-  {
-    auto block = m_connectionManager.getScopedBlock();
-    m_marginsMM = saved.hardMargins;
-    m_alignment = saved.alignment;
+  const bool currentPageCanBeRestored = m_savedPageIds.find(m_pageId) != m_savedPageIds.end();
+  m_restoreCurrentPageAction->setEnabled(currentPageCanBeRestored);
 
-    autoMargins->setChecked(false);
-    m_settings->setPageAutoMarginsEnabled(m_pageId, false);
-
-    for (const auto& [button, btnAlignment] : m_alignmentByButton) {
-      if (saved.alignment.isAutoVertical()) {
-        if ((btnAlignment.vertical() == Alignment::VCENTER)
-            && (btnAlignment.horizontal() == saved.alignment.horizontal())) {
-          button->setChecked(true);
-          break;
-        }
-      } else if (saved.alignment.isAutoHorizontal()) {
-        if ((btnAlignment.horizontal() == Alignment::HCENTER)
-            && (btnAlignment.vertical() == saved.alignment.vertical())) {
-          button->setChecked(true);
-          break;
-        }
-      } else if (btnAlignment == saved.alignment) {
-        button->setChecked(true);
-        break;
-      }
-    }
-
-    alignWithOthersCB->setChecked(!saved.alignment.isNull());
-    hAlignmentModeCB->setCurrentIndex(saved.alignment.horizontal() == Alignment::HAUTO
-                                          ? 0
-                                          : (saved.alignment.horizontal() == Alignment::HORIGINAL ? 2 : 1));
-    vAlignmentModeCB->setCurrentIndex(saved.alignment.vertical() == Alignment::VAUTO
-                                          ? 0
-                                          : (saved.alignment.vertical() == Alignment::VORIGINAL ? 2 : 1));
-    updateAlignmentModeEnabled();
-    updateAutoModeButtons();
-    updateAlignmentButtonsEnabled();
-
-    updateMarginsDisplay();
-    emit marginsSetLocally(m_marginsMM);
-    emit alignmentChanged(m_alignment);
-
-    m_settings->setPageAutoMarginsEnabled(m_pageId, saved.autoMargins);
-    autoMargins->setChecked(saved.autoMargins);
-    updateMarginsControlsEnabled();
+  bool selectedPagesCanBeRestored = false;
+  if (!m_savedPageIds.empty()) {
+    const std::set<PageId> selectedPages = m_pageSelectionAccessor.selectedPages();
+    selectedPagesCanBeRestored = std::any_of(selectedPages.begin(), selectedPages.end(), [this](const PageId& pageId) {
+      return m_savedPageIds.find(pageId) != m_savedPageIds.end();
+    });
   }
+  m_restoreSelectedPagesAction->setEnabled(selectedPagesCanBeRestored);
 
-  emit aggregateHardSizeChanged();
-  emit reloadRequested();
-  emit projectSettingsChanged();
+  const bool changedPagesCanBeRestored
+      = std::any_of(m_changedPageIds.begin(), m_changedPageIds.end(),
+                    [this](const PageId& pageId) { return m_savedPageIds.find(pageId) != m_savedPageIds.end(); });
+  m_restoreChangedPagesAction->setEnabled(changedPagesCanBeRestored);
+
+  restoreSavedBtn->setEnabled(currentPageCanBeRestored || selectedPagesCanBeRestored || changedPagesCanBeRestored);
 }
 
 void OptionsWidget::freezeAggregateHardSizeToggled(const bool checked) {
@@ -615,7 +633,6 @@ void OptionsWidget::setupUiConnections() {
   CONNECT(leftRightLink, SIGNAL(clicked()), this, SLOT(leftRightLinkClicked()));
   CONNECT(m_zeroMarginsBtn, SIGNAL(clicked()), this, SLOT(zeroMarginsClicked()));
   CONNECT(applySettingsBtn, SIGNAL(clicked()), this, SLOT(showApplySettingsDialog()));
-  CONNECT(restoreSavedBtn, SIGNAL(clicked()), this, SLOT(restoreSavedSettings()));
   CONNECT(sourceDpiCombo, SIGNAL(activated(int)), this, SLOT(sourceDpiComboActivated(int)));
   CONNECT(sourceXDpi, SIGNAL(editingFinished()), this, SLOT(sourceDpiEditingFinished()));
   CONNECT(sourceYDpi, SIGNAL(editingFinished()), this, SLOT(sourceDpiEditingFinished()));

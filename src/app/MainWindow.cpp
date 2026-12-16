@@ -1027,17 +1027,7 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   }
 
   updateSelectContentRestoreState(m_projectSettingsChangedPages);
-
-  if (m_stages) {
-    const PageId pageId = m_thumbSequence->selectionLeader().id();
-    const auto values = m_savedProjectSettings ? m_savedProjectSettings->pageLayoutValues(pageId) : std::nullopt;
-    if (values) {
-      m_stages->pageLayoutFilter()->setSavedPageSettings(
-          pageId, page_layout::Filter::SavedPageSettings{values->hardMargins, values->alignment, values->autoMargins});
-    } else {
-      m_stages->pageLayoutFilter()->setSavedPageSettings(pageId, std::nullopt);
-    }
-  }
+  updatePageLayoutRestoreState(m_projectSettingsChangedPages);
 
   if (m_optionsWidget && m_optionsWidget != widget) {
     disconnectFilterOptionsWidget();
@@ -1086,6 +1076,9 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   }
   if (m_stages && m_curFilter == m_stages->selectContentFilterIdx()) {
     connect(widget, &FilterOptionsWidget::restoreSavedRequested, this, &MainWindow::restoreSavedSelectContentSettings);
+  }
+  if (m_stages && m_curFilter == m_stages->pageLayoutFilterIdx()) {
+    connect(widget, &FilterOptionsWidget::restoreSavedRequested, this, &MainWindow::restoreSavedPageLayoutSettings);
   }
   if (auto* documentOcrOptions = qobject_cast<document_ocr::OptionsWidget*>(widget)) {
     documentOcrOptions->setRecognitionActive(!m_documentOcrRecognitionPages.empty());
@@ -3864,6 +3857,8 @@ void MainWindow::disconnectFilterOptionsWidget() {
   }
   disconnect(m_optionsWidget, &FilterOptionsWidget::restoreSavedRequested, this,
              &MainWindow::restoreSavedSelectContentSettings);
+  disconnect(m_optionsWidget, &FilterOptionsWidget::restoreSavedRequested, this,
+             &MainWindow::restoreSavedPageLayoutSettings);
   if (auto* documentOcrOptions = qobject_cast<document_ocr::OptionsWidget*>(m_optionsWidget)) {
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::recognitionDialogRequested, this,
                &MainWindow::showDocumentOcrRecognitionDialog);
@@ -4596,6 +4591,7 @@ void MainWindow::updateSavedSettingsIndicators(const ProjectSettingsSnapshot& cu
   const std::set<PageId> previouslyChangedPages(m_projectSettingsChangedPages);
   m_projectSettingsChangedPages = changedPages;
   updateSelectContentRestoreState(changedPages);
+  updatePageLayoutRestoreState(changedPages);
 
   for (const PageId& pageId : previouslyChangedPages) {
     if (changedPages.find(pageId) == changedPages.end()) {
@@ -4610,17 +4606,6 @@ void MainWindow::updateSavedSettingsIndicators(const ProjectSettingsSnapshot& cu
 
   m_changedFilterSettings = std::move(difference.changedFilters);
   filterList->setFilterSettingsChanged(m_changedFilterSettings);
-
-  if (m_stages) {
-    const PageId pageId = m_thumbSequence->selectionLeader().id();
-    const auto values = m_savedProjectSettings ? m_savedProjectSettings->pageLayoutValues(pageId) : std::nullopt;
-    if (values) {
-      m_stages->pageLayoutFilter()->setSavedPageSettings(
-          pageId, page_layout::Filter::SavedPageSettings{values->hardMargins, values->alignment, values->autoMargins});
-    } else {
-      m_stages->pageLayoutFilter()->setSavedPageSettings(pageId, std::nullopt);
-    }
-  }
 }
 
 void MainWindow::updateSelectContentRestoreState(const std::set<PageId>& changedPages) {
@@ -4634,6 +4619,22 @@ void MainWindow::updateSelectContentRestoreState(const std::set<PageId>& changed
     savedPageIds.insert(pageIds.begin(), pageIds.end());
   }
   m_stages->selectContentFilter()->setRestoreSavedPageIds(savedPageIds, changedPages);
+}
+
+void MainWindow::updatePageLayoutRestoreState(const std::set<PageId>& changedPages) {
+  if (!m_stages) {
+    return;
+  }
+
+  std::set<PageId> savedPageIds;
+  if (m_savedProjectSettings) {
+    for (const PageId& pageId : m_savedProjectSettings->pageIds()) {
+      if (m_savedProjectSettings->pageLayoutValues(pageId)) {
+        savedPageIds.insert(pageId);
+      }
+    }
+  }
+  m_stages->pageLayoutFilter()->setRestoreSavedPageIds(savedPageIds, changedPages);
 }
 
 void MainWindow::restoreSavedSelectContentSettings(const std::set<PageId>& pages) {
@@ -4662,6 +4663,31 @@ void MainWindow::restoreSavedSelectContentSettings(const std::set<PageId>& pages
   if (restoredPages.find(m_thumbSequence->selectionLeader().id()) != restoredPages.end()) {
     reloadRequested();
   }
+  projectSettingsChanged();
+}
+
+void MainWindow::restoreSavedPageLayoutSettings(const std::set<PageId>& pages) {
+  if (!m_stages || !m_savedProjectSettings || pages.empty()) {
+    return;
+  }
+
+  std::set<PageId> restoredPages;
+  const auto& filter = m_stages->pageLayoutFilter();
+  for (const PageId& pageId : pages) {
+    const auto values = m_savedProjectSettings->pageLayoutValues(pageId);
+    if (!values) {
+      continue;
+    }
+    filter->restorePageSettings(
+        pageId, page_layout::Filter::SavedPageSettings{values->hardMargins, values->alignment, values->autoMargins});
+    restoredPages.insert(pageId);
+  }
+  if (restoredPages.empty()) {
+    return;
+  }
+
+  m_thumbSequence->invalidateAllThumbnails();
+  reloadRequested();
   projectSettingsChanged();
 }
 

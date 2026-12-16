@@ -395,12 +395,15 @@ QToolButton:pressed {
          </widget>
         </item>
         <item>
-         <widget class="QPushButton" name="restoreSavedBtn">
+         <widget class="QToolButton" name="restoreSavedBtn">
+          <property name="toolButtonStyle">
+           <enum>Qt::ToolButtonTextOnly</enum>
+          </property>
           <property name="text">
            <string>Restore Saved</string>
           </property>
           <property name="toolTip">
-           <string>Restore the saved margins, alignment, and Auto Margins for this page.</string>
+           <string>Restore saved Margins settings for the current, selected, or changed pages.</string>
           </property>
           <property name="enabled">
            <bool>false</bool>

@@ -25,6 +25,7 @@ class TestMainWindowAsync : public QObject {
   void pdfToImagesMenuRequiresNoLoadedProject();
   void splitModeDialogOptionsFollowSelectedLayout();
   void applyDialogsDefaultToSelectedPages();
+  void restoreSavedMarginsMenuTargets();
   void applyAlignmentCopiesSelectedSettingsIndependently();
   void applySourceDpiCopiesSelectedAxesIndependently();
   void filterDockWidthRestoresFromConfiguration();
