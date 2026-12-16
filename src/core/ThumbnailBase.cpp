@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QFont>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmapCache>
 #include <QStyleOptionGraphicsItem>
 #include <algorithm>
@@ -89,9 +90,11 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
     painter->fillRect(rect, QColor(0xff, 0xff, 0xff));
 
     paintOverImage(*painter, imageToDisplay, thumbToDisplay);
-    paintStatus(*painter,
-                thumbToDisplay.map(QRectF(0.0, 0.0, m_boundingRect.width(), m_boundingRect.height() - m_captionHeight))
-                    .boundingRect());
+    const QRectF displayRect(
+        thumbToDisplay.map(QRectF(0.0, 0.0, m_boundingRect.width(), m_boundingRect.height() - m_captionHeight))
+            .boundingRect());
+    paintStatus(*painter, displayRect);
+    paintUnsavedSettings(*painter, displayRect);
     paintCaption(*painter, thumbToDisplay);
     return;
   }
@@ -183,6 +186,7 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
   painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
   painter->drawPixmap(displayRect.topLeft(), tempPixmap);
   paintStatus(*painter, displayRect);
+  paintUnsavedSettings(*painter, displayRect);
   paintCaption(*painter, thumbToDisplay);
 }  // ThumbnailBase::paint
 
@@ -217,6 +221,35 @@ void ThumbnailBase::setThumbnailStatus(const ThumbnailStatus status) {
   }
 }
 
+void ThumbnailBase::setUnsavedSettings(const bool unsaved) {
+  if (m_unsavedSettings != unsaved) {
+    m_unsavedSettings = unsaved;
+    update();
+  }
+}
+
+void ThumbnailBase::paintUnsavedSettings(QPainter& painter, const QRectF& displayRect) const {
+  if (!m_unsavedSettings || displayRect.width() < 12.0 || displayRect.height() < 12.0) {
+    return;
+  }
+
+  const qreal size = std::min<qreal>(14.0, displayRect.height() * 0.18);
+  const QRectF badge(displayRect.left() + 2.0, displayRect.top() + 2.0, size, size);
+  painter.save();
+  painter.setWorldTransform(QTransform());
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(QPen(QColor(0x6d, 0x4c, 0x00), 1.0));
+  painter.setBrush(QColor(0xff, 0xc1, 0x07));
+  painter.drawEllipse(badge);
+  QFont font = painter.font();
+  font.setBold(true);
+  font.setPixelSize(std::max(7, qRound(size * 0.9)));
+  painter.setFont(font);
+  painter.setPen(QColor(0x3e, 0x2d, 0x00));
+  painter.drawText(badge, Qt::AlignCenter, QStringLiteral("*"));
+  painter.restore();
+}
+
 void ThumbnailBase::paintCaption(QPainter& painter, const QTransform& thumbToDisplay) const {
   if (m_caption.isEmpty()) {
     return;
@@ -241,17 +274,27 @@ void ThumbnailBase::paintDeviant(QPainter& painter) {
     return;
   }
 
-  QPen pen(QColor(0xdd, 0x00, 0x00, 0xcc));
-  pen.setWidth(5);
-  pen.setCosmetic(true);
-  painter.setPen(pen);
+  const qreal size = std::min(boundingRect().width(), boundingRect().height()) * 0.42;
+  QRectF marker(0.0, 0.0, size, size);
+  marker.moveCenter(boundingRect().center());
 
-  QFont font("Serif");
-  font.setWeight(QFont::Bold);
-  font.setPixelSize(static_cast<int>(boundingRect().width() / 2));
-  painter.setFont(font);
+  QPainterPath warning;
+  warning.moveTo(marker.center().x(), marker.top());
+  warning.lineTo(marker.right(), marker.bottom());
+  warning.lineTo(marker.left(), marker.bottom());
+  warning.closeSubpath();
 
-  painter.drawText(boundingRect(), Qt::AlignCenter, "*");
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(QPen(QColor(0x6d, 0x4c, 0x00), 2.0));
+  painter.setBrush(QColor(0xff, 0xc1, 0x07, 0xf2));
+  painter.drawPath(warning);
+  painter.setPen(QPen(QColor(0x3e, 0x2d, 0x00), 2.0));
+  const qreal stemTop = marker.top() + size * 0.34;
+  painter.drawLine(QPointF(marker.center().x(), stemTop), QPointF(marker.center().x(), marker.top() + size * 0.64));
+  painter.setBrush(QColor(0x3e, 0x2d, 0x00));
+  painter.drawEllipse(QPointF(marker.center().x(), marker.top() + size * 0.78), size * 0.035, size * 0.035);
+  painter.restore();
 }
 
 void ThumbnailBase::setImageXform(const ImageTransformation& imageXform) {

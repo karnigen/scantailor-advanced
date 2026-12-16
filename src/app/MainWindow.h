@@ -32,6 +32,7 @@
 #include "PageInfo.h"
 #include "PageRange.h"
 #include "PageView.h"
+#include "ProjectSettingsSnapshot.h"
 #include "SelectedPage.h"
 #include "StatusBarPanel.h"
 #include "ThumbnailSequence.h"
@@ -357,6 +358,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void updateProjectModifiedState();
 
+  void updateSavedSettingsIndicators(const ProjectSettingsSnapshot& currentSettings);
+
   bool isBelowSelectContent() const;
 
   bool isBelowSelectContent(int filterIdx) const;
@@ -441,6 +444,9 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   QSizeF m_maxLogicalThumbSize;
   std::shared_ptr<ProjectPages> m_pages;
   std::shared_ptr<StageSequence> m_stages;
+  std::optional<ProjectSettingsSnapshot> m_savedProjectSettings;
+  std::set<PageId> m_projectSettingsChangedPages;
+  std::vector<bool> m_changedFilterSettings;
   std::filesystem::path m_projectFile;
   OutputFileNameGenerator m_outFileNameGen;
   std::shared_ptr<ThumbnailPixmapCache> m_thumbnailCache;

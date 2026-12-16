@@ -24,6 +24,8 @@ class StageListView : public QTableView {
 
   void setFilterStatuses(const FilterStatusCollector::Summaries& statuses);
 
+  void setFilterSettingsChanged(const std::vector<bool>& changedFilters);
+
   QSize sizeHint() const override { return m_sizeHint; }
 
  signals:

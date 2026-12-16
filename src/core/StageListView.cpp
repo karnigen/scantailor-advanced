@@ -32,6 +32,8 @@ class StageListView::Model : public QAbstractTableModel {
 
   void setStatusSummaries(const FilterStatusCollector::Summaries& statuses);
 
+  void setFilterSettingsChanged(const std::vector<bool>& changedFilters);
+
   int columnCount(const QModelIndex& parent) const override;
 
   int rowCount(const QModelIndex& parent) const override;
@@ -43,6 +45,7 @@ class StageListView::Model : public QAbstractTableModel {
   QPixmap m_curAnimationFrame;
   int m_curSelectedRow;
   FilterStatusCollector::Summaries m_statusSummaries;
+  std::vector<bool> m_filterSettingsChanged;
 };
 
 
@@ -241,6 +244,12 @@ void StageListView::setFilterStatuses(const FilterStatusCollector::Summaries& st
   }
 }
 
+void StageListView::setFilterSettingsChanged(const std::vector<bool>& changedFilters) {
+  if (m_model) {
+    m_model->setFilterSettingsChanged(changedFilters);
+  }
+}
+
 void StageListView::setBatchProcessingPossible(const bool possible) {
   if (m_batchProcessingPossible == possible) {
     return;
@@ -419,6 +428,13 @@ void StageListView::Model::setStatusSummaries(const FilterStatusCollector::Summa
   }
 }
 
+void StageListView::Model::setFilterSettingsChanged(const std::vector<bool>& changedFilters) {
+  m_filterSettingsChanged = changedFilters;
+  if (rowCount(QModelIndex()) > 0) {
+    emit dataChanged(index(0, 0), index(rowCount(QModelIndex()) - 1, 0), {Qt::DisplayRole, Qt::ToolTipRole});
+  }
+}
+
 int StageListView::Model::columnCount(const QModelIndex& parent) const {
   return 2;
 }
@@ -428,18 +444,32 @@ int StageListView::Model::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant StageListView::Model::data(const QModelIndex& index, const int role) const {
+  const bool settingsChanged = index.row() >= 0 && index.row() < static_cast<int>(m_filterSettingsChanged.size())
+                               && m_filterSettingsChanged[static_cast<std::size_t>(index.row())];
   if (index.column() == 0 && index.row() >= 0 && index.row() < static_cast<int>(m_statusSummaries.size())) {
     const FilterStatusCollector::Summary& summary = m_statusSummaries[static_cast<std::size_t>(index.row())];
     if (role == Qt::DecorationRole && summary.totalPages > 0) {
       return statusIcon(summary.level);
     }
     if (role == Qt::ToolTipRole && summary.totalPages > 0) {
-      return statusToolTip(summary);
+      QString tooltip = statusToolTip(summary);
+      if (settingsChanged) {
+        tooltip += QStringLiteral("\n")
+                   + QCoreApplication::translate("StageListView", "Filter settings have unsaved changes.");
+      }
+      return tooltip;
     }
+  }
+  if (index.column() == 0 && role == Qt::ToolTipRole && settingsChanged) {
+    return QCoreApplication::translate("StageListView", "Filter settings have unsaved changes.");
   }
   if (role == Qt::DisplayRole) {
     if (index.column() == 0) {
-      return m_stages->filterAt(index.row())->getName();
+      QString name = m_stages->filterAt(index.row())->getName();
+      if (settingsChanged) {
+        name += QStringLiteral(" *");
+      }
+      return name;
     }
   }
   if (role == Qt::UserRole) {

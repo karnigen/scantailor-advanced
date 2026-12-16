@@ -97,6 +97,11 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 
 OptionsWidget::~OptionsWidget() = default;
 
+void OptionsWidget::setSavedSettings(std::optional<SavedSettings> settings) {
+  m_savedSettings = std::move(settings);
+  restoreSavedBtn->setEnabled(m_savedSettings.has_value() && !m_pageId.isNull());
+}
+
 void OptionsWidget::preUpdateUI(const PageInfo& pageInfo, const Margins& marginsMm, const Alignment& alignment) {
   commitSourceDpiIfValid();
   m_sourceDpiFocusWidget = isSourceDpiFieldFocused() ? focusWidget() : nullptr;
@@ -104,6 +109,7 @@ void OptionsWidget::preUpdateUI(const PageInfo& pageInfo, const Margins& margins
   auto block = m_connectionManager.getScopedBlock();
 
   m_pageId = pageInfo.id();
+  restoreSavedBtn->setEnabled(false);
   m_dpi = pageInfo.metadata().dpi();
   m_sourceImagePixelSize = pageInfo.metadata().size();
   m_marginsMM = marginsMm;
@@ -480,6 +486,64 @@ void OptionsWidget::applyAlignment(const std::set<PageId>& pages, const bool cop
   emit invalidateAllThumbnails();
 }
 
+void OptionsWidget::restoreSavedSettings() {
+  if (!m_savedSettings || m_pageId.isNull()) {
+    return;
+  }
+
+  const SavedSettings saved = *m_savedSettings;
+  {
+    auto block = m_connectionManager.getScopedBlock();
+    m_marginsMM = saved.hardMargins;
+    m_alignment = saved.alignment;
+
+    autoMargins->setChecked(false);
+    m_settings->setPageAutoMarginsEnabled(m_pageId, false);
+
+    for (const auto& [button, btnAlignment] : m_alignmentByButton) {
+      if (saved.alignment.isAutoVertical()) {
+        if ((btnAlignment.vertical() == Alignment::VCENTER)
+            && (btnAlignment.horizontal() == saved.alignment.horizontal())) {
+          button->setChecked(true);
+          break;
+        }
+      } else if (saved.alignment.isAutoHorizontal()) {
+        if ((btnAlignment.horizontal() == Alignment::HCENTER)
+            && (btnAlignment.vertical() == saved.alignment.vertical())) {
+          button->setChecked(true);
+          break;
+        }
+      } else if (btnAlignment == saved.alignment) {
+        button->setChecked(true);
+        break;
+      }
+    }
+
+    alignWithOthersCB->setChecked(!saved.alignment.isNull());
+    hAlignmentModeCB->setCurrentIndex(saved.alignment.horizontal() == Alignment::HAUTO
+                                          ? 0
+                                          : (saved.alignment.horizontal() == Alignment::HORIGINAL ? 2 : 1));
+    vAlignmentModeCB->setCurrentIndex(saved.alignment.vertical() == Alignment::VAUTO
+                                          ? 0
+                                          : (saved.alignment.vertical() == Alignment::VORIGINAL ? 2 : 1));
+    updateAlignmentModeEnabled();
+    updateAutoModeButtons();
+    updateAlignmentButtonsEnabled();
+
+    updateMarginsDisplay();
+    emit marginsSetLocally(m_marginsMM);
+    emit alignmentChanged(m_alignment);
+
+    m_settings->setPageAutoMarginsEnabled(m_pageId, saved.autoMargins);
+    autoMargins->setChecked(saved.autoMargins);
+    updateMarginsControlsEnabled();
+  }
+
+  emit aggregateHardSizeChanged();
+  emit reloadRequested();
+  emit projectSettingsChanged();
+}
+
 void OptionsWidget::freezeAggregateHardSizeToggled(const bool checked) {
   m_settings->setAggregateHardSizeFrozen(checked);
   emit aggregateHardSizeChanged();
@@ -551,6 +615,7 @@ void OptionsWidget::setupUiConnections() {
   CONNECT(leftRightLink, SIGNAL(clicked()), this, SLOT(leftRightLinkClicked()));
   CONNECT(m_zeroMarginsBtn, SIGNAL(clicked()), this, SLOT(zeroMarginsClicked()));
   CONNECT(applySettingsBtn, SIGNAL(clicked()), this, SLOT(showApplySettingsDialog()));
+  CONNECT(restoreSavedBtn, SIGNAL(clicked()), this, SLOT(restoreSavedSettings()));
   CONNECT(sourceDpiCombo, SIGNAL(activated(int)), this, SLOT(sourceDpiComboActivated(int)));
   CONNECT(sourceXDpi, SIGNAL(editingFinished()), this, SLOT(sourceDpiEditingFinished()));
   CONNECT(sourceYDpi, SIGNAL(editingFinished()), this, SLOT(sourceDpiEditingFinished()));

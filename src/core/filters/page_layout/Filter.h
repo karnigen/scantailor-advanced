@@ -6,14 +6,17 @@
 
 #include <QCoreApplication>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "AbstractFilter.h"
+#include "Alignment.h"
 #include "FilterResult.h"
 #include "NonCopyable.h"
 #include "PageOrderOption.h"
 #include "PageView.h"
 #include "SafeDeletingQObjectPtr.h"
+#include "Settings.h"
 
 class ProjectPages;
 class PageSelectionAccessor;
@@ -34,7 +37,6 @@ namespace page_layout {
 class OptionsWidget;
 class Task;
 class CacheDrivenTask;
-class Settings;
 
 class Filter : public AbstractFilter {
   DECLARE_NON_COPYABLE(Filter)
@@ -89,6 +91,16 @@ class Filter : public AbstractFilter {
                                                          std::vector<PageId> orderedPageIds = {});
 
   OptionsWidget* optionsWidget();
+
+  struct SavedPageSettings {
+    Margins hardMargins;
+    Alignment alignment;
+    bool autoMargins;
+  };
+
+  SavedPageSettings savedPageSettings(const PageId& pageId) const;
+
+  void setSavedPageSettings(const PageId& pageId, std::optional<SavedPageSettings> settings);
 
  private:
   void writePageSettings(QDomDocument& doc, QDomElement& filterEl, const PageId& pageId, int numericId) const;

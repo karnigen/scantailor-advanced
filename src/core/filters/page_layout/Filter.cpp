@@ -206,4 +206,22 @@ void Filter::loadDefaultSettings(const PageInfo& pageInfo) {
 OptionsWidget* Filter::optionsWidget() {
   return m_optionsWidget.get();
 }
+
+Filter::SavedPageSettings Filter::savedPageSettings(const PageId& pageId) const {
+  return {m_settings->getHardMarginsMM(pageId), m_settings->getPageAlignment(pageId),
+          m_settings->isPageAutoMarginsEnabled(pageId)};
+}
+
+void Filter::setSavedPageSettings(const PageId& pageId, std::optional<SavedPageSettings> settings) {
+  OptionsWidget* const optionsWidget = m_optionsWidget.get();
+  if (!optionsWidget || optionsWidget->pageId() != pageId) {
+    return;
+  }
+  if (settings) {
+    optionsWidget->setSavedSettings(
+        OptionsWidget::SavedSettings{settings->hardMargins, settings->alignment, settings->autoMargins});
+  } else {
+    optionsWidget->setSavedSettings(std::nullopt);
+  }
+}
 }  // namespace page_layout

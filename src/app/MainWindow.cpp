@@ -142,6 +142,7 @@
 #include "filters/output/TabbedImageView.h"
 #include "filters/output/Task.h"
 #include "filters/page_layout/CacheDrivenTask.h"
+#include "filters/page_layout/Filter.h"
 #include "filters/page_layout/Task.h"
 #include "filters/page_number/OptionsWidget.h"
 #include "filters/page_number/Settings.h"
@@ -635,6 +636,9 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
   }
   m_pages = pages;
   m_projectFile = projectFilePath;
+  m_savedProjectSettings.reset();
+  m_projectSettingsChangedPages.clear();
+  m_changedFilterSettings.clear();
 
   if (projectReader) {
     m_selectedPage = projectReader->selectedPage();
@@ -655,6 +659,10 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
   m_stages = std::make_shared<StageSequence>(pages, newPageSelectionAccessor());
   if (projectReader) {
     projectReader->readFilterSettings(m_stages->filters());
+    if (!m_projectFile.empty()) {
+      ProjectWriter writer(m_pages, m_selectedPage, m_outFileNameGen);
+      m_savedProjectSettings = ProjectSettingsSnapshot::capture(writer, m_stages->filters());
+    }
   }
 
   // Connect the filter list model to the view and select
@@ -973,8 +981,11 @@ void MainWindow::resetThumbSequence(const std::shared_ptr<const PageOrderProvide
     const auto thumbnailStatus = [documentOcrFilter, showDocumentOcrStatus](const PageId& id) {
       return showDocumentOcrStatus ? documentOcrFilter->thumbnailStatus(id) : ThumbnailStatus::None;
     };
-    m_thumbSequence->setThumbnailFactory(
-        std::make_shared<ThumbnailFactory>(m_thumbnailCache, m_maxLogicalThumbSize, task, thumbnailStatus));
+    const auto settingsChanged = [this](const PageId& id) {
+      return m_projectSettingsChangedPages.find(id) != m_projectSettingsChangedPages.end();
+    };
+    m_thumbSequence->setThumbnailFactory(std::make_shared<ThumbnailFactory>(m_thumbnailCache, m_maxLogicalThumbSize,
+                                                                            task, thumbnailStatus, settingsChanged));
   }
 
   m_thumbSequence->reset(currentPageSequence(), selectionAction, pageOrderProvider);
@@ -1013,6 +1024,17 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(widget)) {
     pageNumberOptions->setOutputDirectory(core::toQString(m_outFileNameGen.outDir()),
                                           core::toQString(m_projectFile.parent_path()));
+  }
+
+  if (m_stages) {
+    const PageId pageId = m_thumbSequence->selectionLeader().id();
+    const auto values = m_savedProjectSettings ? m_savedProjectSettings->pageLayoutValues(pageId) : std::nullopt;
+    if (values) {
+      m_stages->pageLayoutFilter()->setSavedPageSettings(
+          pageId, page_layout::Filter::SavedPageSettings{values->hardMargins, values->alignment, values->autoMargins});
+    } else {
+      m_stages->pageLayoutFilter()->setSavedPageSettings(pageId, std::nullopt);
+    }
   }
 
   if (m_optionsWidget && m_optionsWidget != widget) {
@@ -4519,6 +4541,10 @@ void MainWindow::updateWindowTitle() {
 void MainWindow::updateProjectModifiedState() {
   bool modified = false;
   if (isProjectLoaded()) {
+    ProjectWriter writer(m_pages, m_selectedPage, m_outFileNameGen);
+    const ProjectSettingsSnapshot currentSettings = ProjectSettingsSnapshot::capture(writer, m_stages->filters());
+    updateSavedSettingsIndicators(currentSettings);
+
     if (m_projectFile.empty() || !QFileInfo::exists(core::toQString(m_projectFile))) {
       modified = true;
     } else {
@@ -4532,7 +4558,6 @@ void MainWindow::updateProjectModifiedState() {
         const QString snapshotPath(snapshot.fileName());
         snapshot.close();
 
-        ProjectWriter writer(m_pages, m_selectedPage, m_outFileNameGen);
         QString errorMessage;
         if (!writer.write(core::toFileSystemPath(snapshotPath), m_stages->filters(), &errorMessage)) {
           qWarning().noquote() << "Unable to check whether the project has unsaved changes:" << errorMessage;
@@ -4542,10 +4567,50 @@ void MainWindow::updateProjectModifiedState() {
         }
       }
     }
+  } else {
+    m_projectSettingsChangedPages.clear();
+    m_changedFilterSettings.clear();
+    filterList->setFilterSettingsChanged(m_changedFilterSettings);
   }
 
   m_projectModified = modified;
   setWindowModified(m_projectModified);
+}
+
+void MainWindow::updateSavedSettingsIndicators(const ProjectSettingsSnapshot& currentSettings) {
+  ProjectSettingsSnapshot::Difference difference;
+  if (m_savedProjectSettings) {
+    difference = currentSettings.differenceFrom(*m_savedProjectSettings);
+  } else {
+    difference.changedFilters.assign(m_stages->filters().size(), false);
+  }
+
+  const std::set<PageId> changedPages(difference.changedPages.begin(), difference.changedPages.end());
+  for (const PageId& pageId : m_projectSettingsChangedPages) {
+    if (changedPages.find(pageId) == changedPages.end()) {
+      m_thumbSequence->invalidateThumbnail(pageId);
+    }
+  }
+  for (const PageId& pageId : changedPages) {
+    if (m_projectSettingsChangedPages.find(pageId) == m_projectSettingsChangedPages.end()) {
+      m_thumbSequence->invalidateThumbnail(pageId);
+    }
+  }
+
+  m_projectSettingsChangedPages = changedPages;
+  m_changedFilterSettings = std::move(difference.changedFilters);
+  filterList->setFilterSettingsChanged(m_changedFilterSettings);
+
+  if (m_stages) {
+    const PageId pageId = m_thumbSequence->selectionLeader().id();
+    const auto values = m_savedProjectSettings ? m_savedProjectSettings->pageLayoutValues(pageId) : std::nullopt;
+    if (values) {
+      m_stages->pageLayoutFilter()->setSavedPageSettings(
+          pageId, page_layout::Filter::SavedPageSettings{values->hardMargins, values->alignment, values->autoMargins});
+    } else {
+      m_stages->pageLayoutFilter()->setSavedPageSettings(pageId, std::nullopt);
+    }
+  }
 }
 
 /**
@@ -4661,6 +4726,8 @@ bool MainWindow::saveProjectWithFeedback(const std::filesystem::path& projectFil
     QMessageBox::warning(this, tr("Error"), message);
     return false;
   }
+  m_savedProjectSettings = ProjectSettingsSnapshot::capture(writer, m_stages->filters());
+  updateSavedSettingsIndicators(*m_savedProjectSettings);
   m_projectModified = false;
   setWindowModified(false);
   return true;

@@ -24,6 +24,7 @@ set(gui_only_sources
     OutOfMemoryDialog.cpp OutOfMemoryDialog.h
     ThumbnailSequence.cpp ThumbnailSequence.h
     ProjectFilesDialog.cpp ProjectFilesDialog.h
+    ProjectSettingsSnapshot.cpp ProjectSettingsSnapshot.h
     NewOpenProjectPanel.cpp NewOpenProjectPanel.h
     SystemLoadWidget.cpp SystemLoadWidget.h
     MainWindow.cpp MainWindow.h

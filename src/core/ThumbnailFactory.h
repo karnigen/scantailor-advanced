@@ -24,7 +24,8 @@ class ThumbnailFactory {
   ThumbnailFactory(std::shared_ptr<ThumbnailPixmapCache> pixmapCache,
                    const QSizeF& maxSize,
                    std::shared_ptr<CompositeCacheDrivenTask> task,
-                   std::function<ThumbnailStatus(const PageId&)> statusProvider = {});
+                   std::function<ThumbnailStatus(const PageId&)> statusProvider = {},
+                   std::function<bool(const PageId&)> settingsChangedProvider = {});
 
   virtual ~ThumbnailFactory();
 
@@ -37,4 +38,5 @@ class ThumbnailFactory {
   QSizeF m_maxSize;
   std::shared_ptr<CompositeCacheDrivenTask> m_task;
   std::function<ThumbnailStatus(const PageId&)> m_statusProvider;
+  std::function<bool(const PageId&)> m_settingsChangedProvider;
 };

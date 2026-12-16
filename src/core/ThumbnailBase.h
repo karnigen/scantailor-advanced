@@ -42,6 +42,7 @@ class ThumbnailBase : public QGraphicsItem {
 
   void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
   void setThumbnailStatus(ThumbnailStatus status);
+  void setUnsavedSettings(bool unsaved);
 
  protected:
   virtual QPixmap preparePixmap(const QPixmap& pixmap) const { return pixmap; }
@@ -93,6 +94,7 @@ class ThumbnailBase : public QGraphicsItem {
   void handleLoadResult(const ThumbnailLoadResult& result);
   void paintCaption(QPainter& painter, const QTransform& thumbToDisplay) const;
   void paintStatus(QPainter& painter, const QRectF& displayRect) const;
+  void paintUnsavedSettings(QPainter& painter, const QRectF& displayRect) const;
 
   std::shared_ptr<ThumbnailPixmapCache> m_thumbnailCache;
   QSizeF m_maxSize;
@@ -103,6 +105,7 @@ class ThumbnailBase : public QGraphicsItem {
   QString m_caption;
   double m_captionHeight;
   ThumbnailStatus m_status = ThumbnailStatus::None;
+  bool m_unsavedSettings = false;
 
   /**
    * Transforms virtual image coordinates into thumbnail coordinates.
