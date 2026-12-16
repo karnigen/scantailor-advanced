@@ -169,11 +169,6 @@ Filter::Filter() : m_options(new OptionsWidget) {
       m_editor->editSelectedParagraphLanguages();
     }
   });
-  QObject::connect(m_options.get(), &OptionsWidget::textLanguageRequested, m_options.get(), [this] {
-    if (m_editor) {
-      m_editor->setSelectedParagraphTextLanguage();
-    }
-  });
   QObject::connect(m_options.get(), &OptionsWidget::paragraphRecognitionRequested, m_options.get(), [this] {
     if (m_editor) {
       m_editor->recognizeSelectedParagraph();

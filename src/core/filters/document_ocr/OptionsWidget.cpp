@@ -25,7 +25,6 @@ OptionsWidget::OptionsWidget()
       m_projectLanguagesButton(new QPushButton(this)),
       m_recognizePage(new QPushButton(tr("OCR this page"), this)),
       m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
-      m_textLanguage(new QPushButton(tr("Set text language…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
       m_exportRasters(new QPushButton(tr("Export OCR input PNGs…"), this)),
       m_confirmationStats(new QLabel(this)),
@@ -72,20 +71,17 @@ OptionsWidget::OptionsWidget()
   layout->addWidget(m_pageGroup);
 
   m_paragraphGroup->setObjectName(QStringLiteral("documentOcrParagraphGroup"));
-  m_paragraphGroup->setToolTip(tr("Set paragraph language metadata or rerun OCR for the selected paragraph."));
+  m_paragraphGroup->setToolTip(tr("Choose OCR languages or rerun OCR for the selected paragraph."));
   auto* paragraphLayout = new QVBoxLayout(m_paragraphGroup);
   m_paragraphInfo->setTextFormat(Qt::PlainText);
   m_paragraphInfo->setWordWrap(true);
-  m_paragraphInfo->setToolTip(tr("Language and model metadata for the selected paragraph."));
+  m_paragraphInfo->setToolTip(tr("OCR languages and model used for the selected paragraph."));
   paragraphLayout->addWidget(m_paragraphInfo);
   m_paragraphLanguages->setObjectName(QStringLiteral("documentOcrParagraphLanguages"));
   m_paragraphLanguages->setToolTip(tr("Choose a language override for the selected paragraph."));
-  m_textLanguage->setObjectName(QStringLiteral("documentOcrTextLanguage"));
-  m_textLanguage->setToolTip(tr("Set the language tag for the selected paragraph's text."));
   m_recognizeParagraph->setObjectName(QStringLiteral("documentOcrRecognizeParagraph"));
   m_recognizeParagraph->setToolTip(tr("Rerun OCR for this paragraph; other paragraphs are preserved."));
   paragraphLayout->addWidget(m_paragraphLanguages);
-  paragraphLayout->addWidget(m_textLanguage);
   paragraphLayout->addWidget(m_recognizeParagraph);
   layout->addWidget(m_paragraphGroup);
 
@@ -130,7 +126,6 @@ OptionsWidget::OptionsWidget()
   connect(m_projectLanguagesButton, &QPushButton::clicked, this, &OptionsWidget::projectLanguagesRequested);
   connect(m_recognizePage, &QPushButton::clicked, this, &OptionsWidget::pageRecognitionRequested);
   connect(m_paragraphLanguages, &QPushButton::clicked, this, &OptionsWidget::paragraphLanguagesRequested);
-  connect(m_textLanguage, &QPushButton::clicked, this, &OptionsWidget::textLanguageRequested);
   connect(m_recognizeParagraph, &QPushButton::clicked, this, &OptionsWidget::paragraphRecognitionRequested);
   connect(m_confirm, &QCheckBox::toggled, this, &OptionsWidget::confirmationChanged);
   connect(m_exportRasters, &QPushButton::clicked, this, &OptionsWidget::rasterExportRequested);
@@ -231,7 +226,6 @@ void OptionsWidget::refreshPageControls() {
                               : available(m_projectLanguages) ? tr("Run full-page OCR on the current page.")
                                                               : tr("Select installed project OCR languages first."));
   m_paragraphLanguages->setEnabled(selected && !locked && !m_recognitionActive);
-  m_textLanguage->setEnabled(selected && !locked && !m_recognitionActive);
   m_recognizeParagraph->setEnabled(selected && m_hasImage && !m_page.stale && !m_recognitionActive && !locked
                                    && m_page.model == QStringLiteral("tesseract") && available(languages));
   m_recognizeParagraph->setToolTip(locked ? tr("Unconfirm this page before rerunning OCR.")
@@ -270,9 +264,9 @@ void OptionsWidget::refreshPageControls() {
   if (selected) {
     const Paragraph& paragraph = m_page.paragraphs[m_selectedParagraph];
     m_paragraphInfo->setText(
-        tr("OCR: %1\nRecognized with: %2\nText language: %3")
+        tr("OCR languages: %1\nRecognized with: %2")
             .arg(paragraph.languageOverride.isEmpty() ? tr("project (%1)").arg(m_projectLanguages) : languages,
-                 paragraph.recognizedWith, paragraph.textLanguage));
+                 paragraph.recognizedWith));
   } else {
     m_paragraphInfo->clear();
   }

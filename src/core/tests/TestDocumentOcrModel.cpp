@@ -14,7 +14,6 @@ TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific re
   Paragraph paragraph;
   paragraph.box = QRect(50, 80, 320, 130);
   paragraph.recognizedWith = "ces+deu";
-  paragraph.textLanguage = "cs";
   paragraph.block = 2;
   const QRect box(55, 85, 180, 34);
   paragraph.lines.append(Line{box, 0.02, -4.1, {{QStringLiteral("číslo"), box}}});
@@ -32,6 +31,7 @@ TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific re
 
   QDomDocument doc;
   doc.appendChild(toXml(page, doc));
+  doc.elementsByTagName("paragraph").at(0).toElement().setAttribute("text-language", "cs");
   QDomDocument parsed;
   REQUIRE(parsed.setContent(doc.toByteArray()));
   const auto restored = fromXml(parsed.documentElement());
@@ -43,6 +43,9 @@ TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific re
   CHECK(restored->lastOcrAttempt == OcrAttemptStatus::NotAttempted);
   CHECK(restored->paragraphs.first().recognizedWith == "ces+deu");
   CHECK(restored->paragraphs.first().lines.first().words.first().text == QStringLiteral("číslo"));
+  QDomDocument saved;
+  saved.appendChild(toXml(*restored, saved));
+  CHECK_FALSE(saved.elementsByTagName("paragraph").at(0).toElement().hasAttribute("text-language"));
 
   REQUIRE(restored->modelResults.size() == 2);
   const auto markdownResult = restored->modelResults.find(QStringLiteral("python-markdown-model"));

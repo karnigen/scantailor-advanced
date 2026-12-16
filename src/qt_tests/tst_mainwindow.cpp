@@ -1381,7 +1381,6 @@ void TestMainWindowAsync::documentOcrRetainsOtherParagraphs() {
   auto& correction = page->paragraphs.first().lines.first().words.first().text;
   correction = QStringLiteral("Opravené");
   page->paragraphs.last().languageOverride = "deu";
-  page->paragraphs.last().textLanguage = "de";
   editor()->edited(*page);
   old = editor();
   editor()->recognizeParagraph(page->paragraphs.size() - 1, "deu");
@@ -1394,7 +1393,6 @@ void TestMainWindowAsync::documentOcrRetainsOtherParagraphs() {
   QCOMPARE(after->paragraphs.size(), page->paragraphs.size());
   QCOMPARE(after->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
   QCOMPARE(after->paragraphs.last().recognizedWith, QString("deu"));
-  QCOMPARE(after->paragraphs.last().textLanguage, QString("de"));
   QCOMPARE(after->paragraphs.last().languageOverride, QString("deu"));
 
   old = editor();

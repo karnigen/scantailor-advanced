@@ -397,23 +397,6 @@ class Editor::Impl {
                         }));
   }
 
-  void setSelectedParagraphTextLanguage() {
-    if (page.confirmed || view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
-      return;
-    }
-    input(tr("Text language"), tr("Language tag for the text (e.g. cs or en-US); leave blank if unknown:"),
-          page.paragraphs[view->paragraph].textLanguage, [this](const QString& value) {
-            if (page.confirmed) {
-              return;
-            }
-            auto& para = page.paragraphs[view->paragraph];
-            if (value.trimmed() != para.textLanguage) {
-              para.textLanguage = value.trimmed();
-              changed();
-            }
-          });
-  }
-
   void recognizeSelectedParagraph() {
     if (page.confirmed || view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
       return;
@@ -614,10 +597,6 @@ void Editor::recognizePageFromOptions() {
 
 void Editor::editSelectedParagraphLanguages() {
   m_impl->editSelectedParagraphLanguages();
-}
-
-void Editor::setSelectedParagraphTextLanguage() {
-  m_impl->setSelectedParagraphTextLanguage();
 }
 
 void Editor::recognizeSelectedParagraph() {

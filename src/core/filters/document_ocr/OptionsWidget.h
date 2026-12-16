@@ -55,7 +55,6 @@ class OptionsWidget : public FilterOptionsWidget {
   void projectLanguagesRequested();
   void pageRecognitionRequested();
   void paragraphLanguagesRequested();
-  void textLanguageRequested();
   void paragraphRecognitionRequested();
   void confirmationChanged(bool confirmed);
   void rasterExportRequested();
@@ -72,7 +71,6 @@ class OptionsWidget : public FilterOptionsWidget {
   QPushButton* m_projectLanguagesButton;
   QPushButton* m_recognizePage;
   QPushButton* m_paragraphLanguages;
-  QPushButton* m_textLanguage;
   QPushButton* m_recognizeParagraph;
   QPushButton* m_exportRasters;
   QLabel* m_confirmationStats;

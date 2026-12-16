@@ -41,11 +41,7 @@ QRect readBox(const QDomElement& element, const QRect& region) {
   return QRect(coord[0], coord[1], coord[2] - coord[0], coord[3] - coord[1]).translated(region.topLeft());
 }
 
-bool readLine(const QDomElement& element,
-              const QRect& region,
-              Line& line,
-              const QString& paragraphLang,
-              bool& mixedLanguage) {
+bool readLine(const QDomElement& element, const QRect& region, Line& line) {
   line.box = readBox(element, region);
   if (!line.box.isValid()) {
     return false;
@@ -60,7 +56,6 @@ bool readLine(const QDomElement& element,
       return false;
     }
   }
-  const QString lineLang = element.attribute(QStringLiteral("lang"), paragraphLang);
   for (auto el = element.firstChildElement(); !el.isNull(); el = el.nextSiblingElement()) {
     if (!hasClass(el, QStringLiteral("ocrx_word"))) {
       continue;
@@ -73,7 +68,6 @@ bool readLine(const QDomElement& element,
     if (!box.isValid()) {
       return false;
     }
-    mixedLanguage |= el.attribute(QStringLiteral("lang"), lineLang) != paragraphLang;
     line.words.append(Word{text, box});
   }
   return true;
@@ -205,24 +199,19 @@ bool parseHocr(const QByteArray& hocr,
       }
       par.block = block;
       par.recognizedWith = languages;
-      par.textLanguage = el.attribute(QStringLiteral("lang"));
-      bool mixedLanguage = false;
       for (auto row = el.firstChildElement(); !row.isNull(); row = row.nextSiblingElement()) {
         if (!hasClass(row, QStringLiteral("ocr_line")) && !hasClass(row, QStringLiteral("ocr_header"))
             && !hasClass(row, QStringLiteral("ocr_caption")) && !hasClass(row, QStringLiteral("ocr_textfloat"))) {
           continue;
         }
         Line line;
-        if (!readLine(row, region, line, par.textLanguage, mixedLanguage)) {
+        if (!readLine(row, region, line)) {
           error = QStringLiteral("Invalid hOCR line or word geometry.");
           return false;
         }
         if (!line.words.isEmpty()) {
           par.lines.append(std::move(line));
         }
-      }
-      if (mixedLanguage) {
-        par.textLanguage.clear();
       }
       if (!par.lines.isEmpty()) {
         parsed.append(std::move(par));

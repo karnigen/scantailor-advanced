@@ -318,9 +318,6 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
     if (!p.languageOverride.isEmpty()) {
       par.setAttribute("language-override", p.languageOverride);
     }
-    if (!p.textLanguage.isEmpty()) {
-      par.setAttribute("text-language", p.textLanguage);
-    }
     for (const Line& l : p.lines) {
       auto line = boxElement(doc, "line", l.box);
       line.setAttribute("slope", QString::number(l.slope, 'g', 17));
@@ -388,7 +385,6 @@ std::optional<Page> fromXml(const QDomElement& root) {
     p.block = par.attribute("block").toInt();
     p.recognizedWith = par.attribute("ocr-language");
     p.languageOverride = par.attribute("language-override");
-    p.textLanguage = par.attribute("text-language");
     for (auto line = par.firstChildElement("line"); !line.isNull(); line = line.nextSiblingElement("line")) {
       Line l;
       l.box = readBox(line);

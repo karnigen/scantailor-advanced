@@ -37,7 +37,6 @@ TEST_CASE("Document OCR preserves reading order, block identity and crop geometr
   CHECK(result[0].block != result[2].block);
   CHECK(result[0].recognizedWith == models);
   CHECK(result[0].languageOverride.isEmpty());
-  CHECK(result[0].textLanguage == "ces");
   CHECK(result[0].box == QRect(130, 85, 80, 35));
   REQUIRE(result[0].lines.size() == 2);
   const auto& line = result[0].lines.first();
@@ -49,13 +48,11 @@ TEST_CASE("Document OCR preserves reading order, block identity and crop geometr
   CHECK(line.words[1].text == QStringLiteral("žluťoučký"));
   CHECK(line.words[1].box == QRect(162, 85, 48, 15));
   CHECK(result[0].lines[1].words.first().text == QStringLiteral("kůň."));
-  CHECK(result[1].textLanguage == "deu");
   CHECK(result[1].lines.first().words.first().text == QStringLiteral("Grüße!"));
-  CHECK(result[2].textLanguage.isEmpty());
   CHECK(result[2].lines.first().words.first().text == "&");
 }
 
-TEST_CASE("Document OCR does not label mixed text as monolingual or accept out-of-crop geometry") {
+TEST_CASE("Document OCR ignores language tags and rejects out-of-crop geometry") {
   const QByteArray hocr = R"(<div class="ocr_page"><div class="ocr_carea">
     <p class="ocr_par" lang="ces" title="bbox 0 0 100 20"><span class="ocr_line" title="bbox 0 0 100 20">
     <span class="ocrx_word" title="bbox 0 0 40 20">Praha</span>
@@ -64,7 +61,6 @@ TEST_CASE("Document OCR does not label mixed text as monolingual or accept out-o
   QString error;
   REQUIRE(document_ocr::parseHocr(hocr, QRect(50, 90, 100, 20), QStringLiteral("ces+deu"), result, error));
   REQUIRE(result.size() == 1);
-  CHECK(result.first().textLanguage.isEmpty());
   REQUIRE_FALSE(document_ocr::parseHocr(hocr, QRect(50, 90, 80, 20), QStringLiteral("ces+deu"), result, error));
   CHECK(result.isEmpty());
   CHECK_FALSE(error.isEmpty());

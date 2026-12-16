@@ -28,7 +28,6 @@ struct Paragraph {
   QRect box;
   QString languageOverride;
   QString recognizedWith;
-  QString textLanguage;
   QList<Line> lines;
   int block = 0;
 };

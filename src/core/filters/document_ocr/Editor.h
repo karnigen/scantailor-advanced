@@ -29,7 +29,6 @@ class Editor : public QWidget {
   void editProjectLanguages();
   void recognizePageFromOptions();
   void editSelectedParagraphLanguages();
-  void setSelectedParagraphTextLanguage();
   void recognizeSelectedParagraph();
   void setPageConfirmed(bool confirmed);
 
