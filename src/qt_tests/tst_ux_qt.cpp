@@ -1026,6 +1026,19 @@ void TestUxQt::testPageNumberOllamaUnavailableShowsError() {
   QVERIFY(!engineMessage->font().bold());
   QCOMPARE(engineMessage->frameShape(), QFrame::NoFrame);
 
+  const QString fullModelName = QStringLiteral("hf.co/michalland/OvisOCR3-GGUF:Q8_0");
+  QVERIFY(settings->setOllamaModel(fullModelName));
+  settings->setOcrResult(pageId, QStringLiteral("1"), 90.0, QRectF(0.1, 0.1, 0.1, 0.1), QString(),
+                         settings->configurationRevision(), settings->regionRevision(pageId));
+  widget->postUpdateUI();
+  QVERIFY(engineMessage->text().contains(QStringLiteral("OvisOCR3")));
+  QVERIFY(!engineMessage->text().startsWith(QStringLiteral("Ollama")));
+  QCOMPARE(engineMessage->toolTip(), QStringLiteral("Using local Ollama model %1").arg(fullModelName));
+  auto* recognizeButton = widget->findChild<QPushButton*>(QStringLiteral("recognizePages"));
+  QVERIFY(recognizeButton);
+  QVERIFY(engineMessage->geometry().right() < recognizeButton->geometry().left());
+  QVERIFY(recognizeButton->width() < recognitionGroup->width());
+
   const QString unsafeError = QStringLiteral("<b>server error</b>");
   settings->setOcrResult(pageId, QString(), -1.0, QRectF(), unsafeError, settings->configurationRevision(),
                          settings->regionRevision(pageId));

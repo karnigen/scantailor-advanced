@@ -29,6 +29,7 @@ class ProjectPages;
 
 namespace page_number {
 class Settings;
+class ElidedLabel;
 
 class OptionsWidget : public FilterOptionsWidget {
   Q_OBJECT
@@ -105,7 +106,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QDoubleSpinBox* m_widthSpin;
   QDoubleSpinBox* m_heightSpin;
   QPushButton* m_applyToButton;
-  QLabel* m_engineMessage;
+  ElidedLabel* m_engineMessage;
   QLabel* m_resultMessage;
   QTimer* m_resultMessageTimer;
   QLabel* m_warningMessage;

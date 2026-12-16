@@ -8,8 +8,10 @@
 #include <QComboBox>
 #include <QCursor>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFont>
+#include <QFontMetrics>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -21,7 +23,9 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
+#include <QResizeEvent>
 #include <QSignalBlocker>
+#include <QSizePolicy>
 #include <QTimer>
 #include <QToolTip>
 #include <QVBoxLayout>
@@ -42,6 +46,43 @@
 
 namespace page_number {
 
+class ElidedLabel final : public QLabel {
+ public:
+  explicit ElidedLabel(QWidget* parent) : QLabel(parent) {}
+
+  void setFullText(const QString& text, const bool elide) {
+    m_fullText = text;
+    m_elide = elide;
+    setWordWrap(!elide);
+    updateDisplayedText();
+  }
+
+ protected:
+  void resizeEvent(QResizeEvent* event) override {
+    QLabel::resizeEvent(event);
+    updateDisplayedText();
+  }
+
+  void changeEvent(QEvent* event) override {
+    QLabel::changeEvent(event);
+    if (event->type() == QEvent::FontChange) {
+      updateDisplayedText();
+    }
+  }
+
+ private:
+  void updateDisplayedText() {
+    const QString displayedText
+        = m_elide ? fontMetrics().elidedText(m_fullText, Qt::ElideMiddle, contentsRect().width()) : m_fullText;
+    if (QLabel::text() != displayedText) {
+      QLabel::setText(displayedText);
+    }
+  }
+
+  QString m_fullText;
+  bool m_elide = false;
+};
+
 OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
                              std::shared_ptr<ProjectPages> pages,
                              const PageSelectionAccessor& pageSelectionAccessor)
@@ -59,7 +100,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_widthSpin(new QDoubleSpinBox(this)),
       m_heightSpin(new QDoubleSpinBox(this)),
       m_applyToButton(new QPushButton(tr("Apply to ..."), this)),
-      m_engineMessage(new QLabel(this)),
+      m_engineMessage(new ElidedLabel(this)),
       m_resultMessage(new QLabel(this)),
       m_resultMessageTimer(new QTimer(this)),
       m_warningMessage(new QLabel(this)),
@@ -122,10 +163,13 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   updateOcrControls();
   m_engineMessage->setObjectName(QStringLiteral("pageNumberEngineMessage"));
   m_engineMessage->setTextFormat(Qt::PlainText);
-  m_engineMessage->setWordWrap(true);
-  recognitionLayout->addWidget(m_engineMessage);
+  m_engineMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_engineMessage->setMinimumWidth(0);
   auto* recognitionActionsLayout = new QHBoxLayout;
-  recognitionActionsLayout->addWidget(m_recognizeButton, 1);
+  recognitionActionsLayout->setContentsMargins(0, 0, 0, 0);
+  recognitionActionsLayout->setSpacing(6);
+  recognitionActionsLayout->addWidget(m_engineMessage, 1);
+  recognitionActionsLayout->addWidget(m_recognizeButton);
   recognitionActionsLayout->addWidget(m_cancelRecognitionButton);
   recognitionLayout->addLayout(recognitionActionsLayout);
   layout->addWidget(recognitionGroup);
@@ -501,17 +545,20 @@ void OptionsWidget::updateResultMessage() {
   m_engineMessage->setFrameShape(ocrFailed ? QFrame::StyledPanel : QFrame::NoFrame);
   m_engineMessage->setMargin(ocrFailed ? 6 : 0);
   if (ocrFailed) {
-    m_engineMessage->setText(tr("OCR failed: %1").arg(result.errorMessage));
+    m_engineMessage->setFullText(tr("OCR failed: %1").arg(result.errorMessage), false);
     m_engineMessage->setToolTip(
         QStringLiteral("<p>%1</p>").arg(tr("OCR could not run: %1").arg(result.errorMessage).toHtmlEscaped()));
   } else if (m_settings->ocrBackend() == OcrBackend::Tesseract && !m_languageDiscoveryError.isEmpty()) {
-    m_engineMessage->setText(tr("Tesseract unavailable"));
+    m_engineMessage->setFullText(tr("Tesseract unavailable"), false);
     m_engineMessage->setToolTip(tr("Tesseract OCR is unavailable: %1").arg(m_languageDiscoveryError));
   } else if (m_settings->ocrBackend() == OcrBackend::Ollama) {
-    m_engineMessage->setText(tr("Ollama: %1").arg(m_settings->ollamaModel()));
-    m_engineMessage->setToolTip(tr("Using local Ollama model %1").arg(m_settings->ollamaModel()));
+    const QString model = m_settings->ollamaModel();
+    const QString modelName = model.section(QLatin1Char('/'), -1);
+    const QString displayName = model.contains(QLatin1Char('/')) ? QStringLiteral(".../%1").arg(modelName) : modelName;
+    m_engineMessage->setFullText(displayName, true);
+    m_engineMessage->setToolTip(tr("Using local Ollama model %1").arg(model));
   } else {
-    m_engineMessage->clear();
+    m_engineMessage->setFullText(QString(), false);
     m_engineMessage->setToolTip(QString());
   }
   const bool manuallySet = !result.manualNumber.isEmpty();
