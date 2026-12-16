@@ -1716,6 +1716,7 @@ void MainWindow::pageOrderingChanged(int idx) {
 
 void MainWindow::reloadRequested() {
   // Start loading / processing the current page.
+  m_filterStatusRefreshAfterInteractiveTask = true;
   scheduleFilterStatusRefresh();
   updateMainArea();
 }
@@ -2829,8 +2830,10 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
     }
   }
 
-  if (!isBatchProcessingInProgress() && result && result->filter()
-      && m_stages->findFilter(result->filter()) >= m_stages->outputFilterIdx()) {
+  const bool outputResult
+      = result && result->filter() && m_stages->findFilter(result->filter()) >= m_stages->outputFilterIdx();
+  if (!isBatchProcessingInProgress() && (m_filterStatusRefreshAfterInteractiveTask || outputResult)) {
+    m_filterStatusRefreshAfterInteractiveTask = false;
     scheduleFilterStatusRefresh();
   }
 

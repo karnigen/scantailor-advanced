@@ -54,6 +54,7 @@ class TestMainWindowAsync : public QObject {
   void saveRegionSignalDoesNotDuplicateAfterOptionsWidgetReinstall();
   void pageNumberOcrIndicatorIgnoresPageProcessing();
   void pageNumberStatisticsNavigateMainWindow();
+  void deskewModeSwitchRefreshesStageStatus();
   void dewarpPersistsAndInvalidatesOutput();
   void documentOcrRetainsOtherParagraphs();
   void documentOcrRasterExportUsesCancelableModalDialog();

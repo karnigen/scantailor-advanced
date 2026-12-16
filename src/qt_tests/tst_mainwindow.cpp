@@ -2723,6 +2723,68 @@ void TestMainWindowAsync::pageNumberStatisticsNavigateMainWindow() {
   QTRY_VERIFY_WITH_TIMEOUT(pageNumberStatus().startsWith(QStringLiteral("1 of 2 pages need attention.")), 10000);
 }
 
+void TestMainWindowAsync::deskewModeSwitchRefreshesStageStatus() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage image(480, 560, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  {
+    QPainter painter(&image);
+    for (int y = 60; y <= 490; y += 28) {
+      for (int x = 40; x <= 440; x += 8) {
+        painter.fillRect(QRect(x, y, 5, 9 + x % 4), Qt::black);
+      }
+    }
+  }
+  const QString imagePath = directory.filePath(QStringLiteral("deskew.png"));
+  QVERIFY(image.save(imagePath));
+  const ImageMetadata metadata(image.size(), Dpi(300, 300));
+  const ImageInfo page(ImageId(core::toFileSystemPath(imagePath)), metadata, 1, false, false);
+
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(std::vector<ImageInfo>{page}, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  const int deskewFilterIdx = window.m_stages->deskewFilterIdx();
+  window.filterList->selectRow(deskewFilterIdx);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, deskewFilterIdx, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(!window.m_optionsWidget.isNull(), 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  auto* autoButton = window.m_optionsWidget->findChild<QPushButton*>(QStringLiteral("autoBtn"));
+  auto* manualButton = window.m_optionsWidget->findChild<QPushButton*>(QStringLiteral("manualBtn"));
+  QVERIFY(autoButton);
+  QVERIFY(manualButton);
+  QVERIFY(autoButton->isChecked());
+
+  const QModelIndex deskewStatusIndex = window.filterList->model()->index(deskewFilterIdx, 0);
+  const QModelIndex selectContentStatusIndex
+      = window.filterList->model()->index(window.m_stages->selectContentFilterIdx(), 0);
+  const auto deskewStatus
+      = [&] { return window.filterList->model()->data(deskewStatusIndex, Qt::ToolTipRole).toString(); };
+  const auto selectContentStatus
+      = [&] { return window.filterList->model()->data(selectContentStatusIndex, Qt::ToolTipRole).toString(); };
+  window.refreshFilterStatuses();
+  QVERIFY(deskewStatus().startsWith(QStringLiteral("Ready for all 1 pages.")));
+
+  int resultCount = 0;
+  connect(window.m_workerThreadPool.get(), &WorkerThreadPool::taskResult, &window,
+          [&resultCount](const BackgroundTaskPtr&, const FilterResultPtr&, const QString&) { ++resultCount; });
+  int previousResultCount = resultCount;
+  manualButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(resultCount > previousResultCount, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(deskewStatus().startsWith(QStringLiteral("Ready for all 1 pages.")), 10000);
+
+  previousResultCount = resultCount;
+  autoButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(resultCount > previousResultCount, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(deskewStatus().startsWith(QStringLiteral("Ready for all 1 pages.")), 10000);
+  QVERIFY(selectContentStatus().startsWith(QStringLiteral("1 of 1 pages need attention.")));
+}
+
 void TestMainWindowAsync::stageSwitchBenchmark() {
   const QString projectPath = qEnvironmentVariable("SCANTAILOR_BATCH_BENCH_PROJECT");
   if (projectPath.isEmpty()) {
