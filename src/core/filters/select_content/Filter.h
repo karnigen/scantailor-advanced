@@ -16,6 +16,9 @@
 #include "SafeDeletingQObjectPtr.h"
 #include "Settings.h"
 
+#include <optional>
+#include <set>
+
 class PageSelectionAccessor;
 class QString;
 
@@ -67,6 +70,12 @@ class Filter : public AbstractFilter {
   std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(std::shared_ptr<page_layout::CacheDrivenTask> nextTask);
 
   OptionsWidget* optionsWidget();
+
+  std::optional<Params> pageParams(const PageId& pageId) const;
+
+  void restorePageParams(const PageId& pageId, const std::optional<Params>& params);
+
+  void setRestoreSavedPageIds(const std::set<PageId>& savedPageIds, const std::set<PageId>& changedPageIds);
 
  private:
   void writePageSettings(QDomDocument& doc, QDomElement& filterEl, const PageId& pageId, int numericId) const;

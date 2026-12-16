@@ -27,6 +27,11 @@ QToolButton {
   text-align: center;
 }
 
+QToolButton#restoreSavedBtn {
+  padding: 1px 24px 1px 8px;
+  text-align: left;
+}
+
 QPushButton:disabled, QLineEdit:disabled, QListView:disabled, QToolButton:disabled {
   border: 1px solid #dedede;
   background-color: #fafafa;

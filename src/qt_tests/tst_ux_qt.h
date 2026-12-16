@@ -10,6 +10,7 @@ class TestUxQt : public QObject {
   Q_OBJECT
  private slots:
   void testButtonClickEmitsSignal();
+  void testSelectContentRestoreSavedTargets();
   void testCheckBoxToggleChangesState();
   void testLineEditAcceptsInput();
   void testCollapsibleGroupBoxStateAndSignal();

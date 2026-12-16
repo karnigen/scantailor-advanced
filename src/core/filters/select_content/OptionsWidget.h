@@ -12,6 +12,7 @@
 #include <QSizeF>
 #include <list>
 #include <memory>
+#include <set>
 
 #include "Dependencies.h"
 #include "FilterOptionsWidget.h"
@@ -20,6 +21,8 @@
 #include "Params.h"
 #include "PhysSizeCalc.h"
 #include "ui_OptionsWidget.h"
+
+class QAction;
 
 namespace select_content {
 class Settings;
@@ -88,6 +91,8 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
 
   void onUnitsChanged(Units units) override;
 
+  void setRestoreSavedPageIds(const std::set<PageId>& savedPageIds, const std::set<PageId>& changedPageIds);
+
  public slots:
 
   void manualContentRectSet(const QRectF& contentRect);
@@ -111,6 +116,14 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
   void showApplyToDialog();
 
   void applySelection(const std::set<PageId>& pages, bool applyContentBox, bool applyPageBox);
+
+  void restoreCurrentPage();
+
+  void restoreSelectedPages();
+
+  void restoreChangedPages();
+
+  void updateRestoreSavedActions();
 
   void contentDetectToggled(AutoManualMode mode);
 
@@ -146,6 +159,11 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
   PageSelectionAccessor m_pageSelectionAccessor;
   PageId m_pageId;
   Dpi m_dpi;
+  std::set<PageId> m_savedPageIds;
+  std::set<PageId> m_changedPageIds;
+  QAction* m_restoreCurrentPageAction;
+  QAction* m_restoreSelectedPagesAction;
+  QAction* m_restoreChangedPagesAction;
 
   ConnectionManager m_connectionManager;
 };

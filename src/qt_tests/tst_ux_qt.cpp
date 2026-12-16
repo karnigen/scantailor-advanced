@@ -32,6 +32,8 @@
 #include <filters/page_number/RegionCoordinates.h>
 #include <filters/page_number/Settings.h>
 #include <filters/page_number/Task.h>
+#include <filters/select_content/OptionsWidget.h>
+#include <filters/select_content/Settings.h>
 #include <imageproc/Dpi.h>
 
 #include <QAction>
@@ -128,6 +130,50 @@ void TestUxQt::testButtonClickEmitsSignal() {
 
   QTest::mouseClick(&button, Qt::LeftButton);
   QCOMPARE(spy.count(), 2);
+}
+
+void TestUxQt::testSelectContentRestoreSavedTargets() {
+  const QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const ImageMetadata metadata(QSize(100, 100), Dpi(300, 300));
+  std::vector<ImageInfo> images;
+  for (int i = 0; i < 3; ++i) {
+    images.emplace_back(ImageId(core::toFileSystemPath(directory.filePath(QStringLiteral("%1.png").arg(i)))), metadata,
+                        1, false, false);
+  }
+  const auto projectPages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  const PageSequence pages = projectPages->toPageSequence(PAGE_VIEW);
+  const PageId first = pages.pageAt(0).id();
+  const PageId second = pages.pageAt(1).id();
+  const PageId third = pages.pageAt(2).id();
+  const std::set<PageId> selected{first, second, third};
+  const PageSelectionAccessor selection(std::make_shared<FixedPageSelectionProvider>(pages, selected));
+  select_content::OptionsWidget widget(std::make_shared<select_content::Settings>(), selection);
+  widget.preUpdateUI(pages.pageAt(0));
+  widget.setRestoreSavedPageIds({first, second}, {second, third});
+
+  std::set<PageId> restoredPages;
+  int restoreRequestCount = 0;
+  connect(&widget, &FilterOptionsWidget::restoreSavedRequested, &widget,
+          [&restoredPages, &restoreRequestCount](const std::set<PageId>& requestedPages) {
+            restoredPages = requestedPages;
+            ++restoreRequestCount;
+          });
+
+  auto* restoreButton = widget.findChild<QToolButton*>(QStringLiteral("restoreSavedBtn"));
+  QVERIFY(restoreButton);
+  QVERIFY(restoreButton->isEnabled());
+  QMenu* restoreMenu = restoreButton->menu();
+  QVERIFY(restoreMenu);
+  QCOMPARE(restoreMenu->actions().size(), 3);
+
+  restoreMenu->actions().at(0)->trigger();
+  QCOMPARE(restoredPages, std::set<PageId>{first});
+  restoreMenu->actions().at(1)->trigger();
+  QCOMPARE(restoredPages, std::set<PageId>({first, second}));
+  restoreMenu->actions().at(2)->trigger();
+  QCOMPARE(restoredPages, std::set<PageId>{second});
+  QCOMPARE(restoreRequestCount, 3);
 }
 
 void TestUxQt::testPageNumberThumbnailColorsAndMarkers() {

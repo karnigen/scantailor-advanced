@@ -9,7 +9,10 @@
 #include <UnitsProvider.h>
 
 #include <QComboBox>
+#include <QMenu>
+#include <QToolButton>
 
+#include <algorithm>
 #include <functional>
 #include <utility>
 
@@ -28,8 +31,20 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
       m_connectionManager(std::bind(&OptionsWidget::setupUiConnections, this)) {
   setupUi(this);
 
+  auto* restoreMenu = new QMenu(restoreSavedBtn);
+  m_restoreCurrentPageAction = restoreMenu->addAction(tr("Current Page"));
+  m_restoreSelectedPagesAction = restoreMenu->addAction(tr("Selected Pages"));
+  m_restoreChangedPagesAction = restoreMenu->addAction(tr("All Changed Pages"));
+  restoreSavedBtn->setMenu(restoreMenu);
+  restoreSavedBtn->setPopupMode(QToolButton::InstantPopup);
+  connect(m_restoreCurrentPageAction, &QAction::triggered, this, &OptionsWidget::restoreCurrentPage);
+  connect(m_restoreSelectedPagesAction, &QAction::triggered, this, &OptionsWidget::restoreSelectedPages);
+  connect(m_restoreChangedPagesAction, &QAction::triggered, this, &OptionsWidget::restoreChangedPages);
+  connect(restoreMenu, &QMenu::aboutToShow, this, &OptionsWidget::updateRestoreSavedActions);
+
   populatePageSizePresets();
   setupUiConnections();
+  updateRestoreSavedActions();
 }
 
 OptionsWidget::~OptionsWidget() = default;
@@ -38,6 +53,7 @@ void OptionsWidget::preUpdateUI(const PageInfo& pageInfo) {
   auto block = m_connectionManager.getScopedBlock();
 
   m_pageId = pageInfo.id();
+  updateRestoreSavedActions();
   m_dpi = pageInfo.metadata().dpi();
 
   contentBoxGroup->setEnabled(false);
@@ -391,6 +407,64 @@ void OptionsWidget::onUnitsChanged(Units units) {
   heightSpinBox->setSingleStep(step);
 
   updatePageRectSize(m_uiData.pageRect().size());
+}
+
+void OptionsWidget::setRestoreSavedPageIds(const std::set<PageId>& savedPageIds,
+                                           const std::set<PageId>& changedPageIds) {
+  m_savedPageIds = savedPageIds;
+  m_changedPageIds = changedPageIds;
+  updateRestoreSavedActions();
+}
+
+void OptionsWidget::restoreCurrentPage() {
+  if (m_savedPageIds.find(m_pageId) != m_savedPageIds.end()) {
+    emit restoreSavedRequested({m_pageId});
+  }
+}
+
+void OptionsWidget::restoreSelectedPages() {
+  std::set<PageId> pages;
+  for (const PageId& pageId : m_pageSelectionAccessor.selectedPages()) {
+    if (m_savedPageIds.find(pageId) != m_savedPageIds.end()) {
+      pages.insert(pageId);
+    }
+  }
+  if (!pages.empty()) {
+    emit restoreSavedRequested(pages);
+  }
+}
+
+void OptionsWidget::restoreChangedPages() {
+  std::set<PageId> pages;
+  for (const PageId& pageId : m_changedPageIds) {
+    if (m_savedPageIds.find(pageId) != m_savedPageIds.end()) {
+      pages.insert(pageId);
+    }
+  }
+  if (!pages.empty()) {
+    emit restoreSavedRequested(pages);
+  }
+}
+
+void OptionsWidget::updateRestoreSavedActions() {
+  const bool currentPageCanBeRestored = m_savedPageIds.find(m_pageId) != m_savedPageIds.end();
+  m_restoreCurrentPageAction->setEnabled(currentPageCanBeRestored);
+
+  bool selectedPagesCanBeRestored = false;
+  if (!m_savedPageIds.empty()) {
+    const std::set<PageId> selectedPages = m_pageSelectionAccessor.selectedPages();
+    selectedPagesCanBeRestored = std::any_of(selectedPages.begin(), selectedPages.end(), [this](const PageId& pageId) {
+      return m_savedPageIds.find(pageId) != m_savedPageIds.end();
+    });
+  }
+  m_restoreSelectedPagesAction->setEnabled(selectedPagesCanBeRestored);
+
+  const bool changedPagesCanBeRestored
+      = std::any_of(m_changedPageIds.begin(), m_changedPageIds.end(),
+                    [this](const PageId& pageId) { return m_savedPageIds.find(pageId) != m_savedPageIds.end(); });
+  m_restoreChangedPagesAction->setEnabled(changedPagesCanBeRestored);
+
+  restoreSavedBtn->setEnabled(currentPageCanBeRestored || selectedPagesCanBeRestored || changedPagesCanBeRestored);
 }
 
 #define CONNECT(...) m_connectionManager.addConnection(connect(__VA_ARGS__))

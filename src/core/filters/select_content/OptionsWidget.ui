@@ -330,6 +330,19 @@
          </spacer>
         </item>
         <item>
+         <widget class="QToolButton" name="restoreSavedBtn">
+          <property name="toolButtonStyle">
+           <enum>Qt::ToolButtonTextOnly</enum>
+          </property>
+          <property name="text">
+           <string>Restore Saved</string>
+          </property>
+          <property name="toolTip">
+           <string>Restore saved Select Content settings for the current, selected, or changed pages.</string>
+          </property>
+         </widget>
+        </item>
+        <item>
          <widget class="QPushButton" name="applyToBtn">
           <property name="text">
            <string>Apply to ...</string>

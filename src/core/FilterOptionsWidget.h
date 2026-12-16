@@ -6,6 +6,8 @@
 
 #include <QWidget>
 
+#include <set>
+
 #include "PageId.h"
 #include "PageInfo.h"
 
@@ -29,6 +31,8 @@ class FilterOptionsWidget : public QWidget {
   void invalidateAllThumbnails();
 
   void projectSettingsChanged();
+
+  void restoreSavedRequested(const std::set<PageId>& pages);
 
   /**
    * After we've got rid of "Widest Page" / "Tallest Page" links,

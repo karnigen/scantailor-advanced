@@ -11,6 +11,7 @@
 
 #include "ProjectWriter.h"
 #include "filters/page_layout/Filter.h"
+#include "filters/select_content/Filter.h"
 
 namespace {
 QByteArray serializeElement(const QDomElement& element) {
@@ -105,6 +106,14 @@ ProjectSettingsSnapshot ProjectSettingsSnapshot::capture(const ProjectWriter& wr
         snapshot.m_pageLayoutValues[pageId] = {values.hardMargins, values.alignment, values.autoMargins};
       }
     }
+    if (const auto* selectContentFilter = dynamic_cast<const select_content::Filter*>(filter.get())) {
+      for (const PageId& pageId : snapshot.m_pages) {
+        const auto params = selectContentFilter->pageParams(pageId);
+        if (params) {
+          snapshot.m_selectContentPageParams.emplace(pageId, *params);
+        }
+      }
+    }
     snapshot.m_filters.push_back(std::move(values));
   }
   return snapshot;
@@ -159,4 +168,16 @@ std::optional<ProjectSettingsSnapshot::PageLayoutValues> ProjectSettingsSnapshot
     return std::nullopt;
   }
   return it->second;
+}
+
+std::optional<select_content::Params> ProjectSettingsSnapshot::selectContentPageParams(const PageId& pageId) const {
+  const auto it = m_selectContentPageParams.find(pageId);
+  if (it == m_selectContentPageParams.end()) {
+    return std::nullopt;
+  }
+  return it->second;
+}
+
+bool ProjectSettingsSnapshot::hasPage(const PageId& pageId) const {
+  return m_pages.find(pageId) != m_pages.end();
 }

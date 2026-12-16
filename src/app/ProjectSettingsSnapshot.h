@@ -5,6 +5,7 @@
 
 #include <Margins.h>
 #include <filters/page_layout/Alignment.h>
+#include <filters/select_content/Params.h>
 #include <QByteArray>
 
 #include <memory>
@@ -38,6 +39,12 @@ class ProjectSettingsSnapshot {
 
   std::optional<PageLayoutValues> pageLayoutValues(const PageId& pageId) const;
 
+  std::optional<select_content::Params> selectContentPageParams(const PageId& pageId) const;
+
+  bool hasPage(const PageId& pageId) const;
+
+  const std::unordered_set<PageId>& pageIds() const { return m_pages; }
+
  private:
   struct FilterValues {
     QByteArray global;
@@ -47,4 +54,5 @@ class ProjectSettingsSnapshot {
   std::vector<FilterValues> m_filters;
   std::unordered_set<PageId> m_pages;
   std::unordered_map<PageId, PageLayoutValues> m_pageLayoutValues;
+  std::unordered_map<PageId, select_content::Params> m_selectContentPageParams;
 };
