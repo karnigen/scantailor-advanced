@@ -35,6 +35,7 @@
 #include "ApplicationSettings.h"
 #include "ApplyDialog.h"
 #include "CollapsibleGroupBox.h"
+#include "OcrEngine.h"
 #include "PageSequence.h"
 #include "PathUtils.h"
 #include "ProjectPages.h"
@@ -149,9 +150,17 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 
   m_filteredCharacters->setObjectName(QStringLiteral("pageNumberFilteredCharacters"));
   m_filteredCharacters->setToolTip(
-      tr("Characters removed from OCR results, wherever they appear. Leave empty to "
+      tr("Project-wide filter: characters removed from OCR results wherever they appear on any page. Leave empty to "
          "keep all characters. Manual page numbers are not filtered."));
-  recognitionForm->addRow(tr("Filter"), m_filteredCharacters);
+  auto* filteredCharactersLayout = new QHBoxLayout;
+  filteredCharactersLayout->setContentsMargins(0, 0, 0, 0);
+  filteredCharactersLayout->setSpacing(6);
+  filteredCharactersLayout->addWidget(m_filteredCharacters, 1);
+  auto* defaultFilteredCharactersButton = new QPushButton(tr("Use default"), this);
+  defaultFilteredCharactersButton->setObjectName(QStringLiteral("pageNumberFilteredCharactersDefault"));
+  defaultFilteredCharactersButton->setToolTip(tr("Restore the default project-wide character filter."));
+  filteredCharactersLayout->addWidget(defaultFilteredCharactersButton);
+  recognitionForm->addRow(tr("Filter (all pages)"), filteredCharactersLayout);
   m_engineMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   m_engineMessage->setMinimumWidth(0);
   auto* recognitionActionsLayout = new QHBoxLayout;
@@ -273,15 +282,29 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 
   connect(m_statisticsMessage, &QLabel::linkActivated, this, &OptionsWidget::showStatisticsPages);
   connect(m_changeOcrModelButton, &QPushButton::clicked, this, &OptionsWidget::pageNumberOcrSettingsRequested);
-  connect(m_filteredCharacters, &QLineEdit::editingFinished, this, [this] {
-    if (m_settings->filteredCharacters() == m_filteredCharacters->text()) {
+  const auto finishFilteredCharactersChange = [this](const QString& previousValue) {
+    const QString currentValue = m_settings->filteredCharacters();
+    {
+      const QSignalBlocker blocker(m_filteredCharacters);
+      m_filteredCharacters->setText(currentValue);
+    }
+    if (previousValue == currentValue) {
       return;
     }
-    m_settings->setFilteredCharacters(m_filteredCharacters->text());
     updateResultMessage();
+    updateSummary();
     emit projectSettingsChanged();
-    emit reloadRequested();
     emit invalidateAllThumbnails();
+  };
+  connect(m_filteredCharacters, &QLineEdit::editingFinished, this, [this, finishFilteredCharactersChange] {
+    const QString previousValue = m_settings->filteredCharacters();
+    m_settings->setFilteredCharacters(m_filteredCharacters->text());
+    finishFilteredCharactersChange(previousValue);
+  });
+  connect(defaultFilteredCharactersButton, &QPushButton::clicked, this, [this, finishFilteredCharactersChange] {
+    const QString previousValue = m_settings->filteredCharacters();
+    m_settings->setFilteredCharacters(OcrEngine::defaultFilteredCharacters());
+    finishFilteredCharactersChange(previousValue);
   });
   connect(m_autoRecognitionCheckBox, &QCheckBox::toggled, this, [this](const bool enabled) {
     m_settings->setAutomaticRecognitionEnabled(enabled);

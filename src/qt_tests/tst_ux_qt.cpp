@@ -1743,7 +1743,23 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
   auto* widget = filter->optionsWidget();
   widget->preUpdateUI(first);
   auto* filteredCharacters = widget->findChild<QLineEdit*>(QStringLiteral("pageNumberFilteredCharacters"));
+  auto* defaultFilteredCharacters
+      = widget->findChild<QPushButton*>(QStringLiteral("pageNumberFilteredCharactersDefault"));
   QVERIFY(filteredCharacters);
+  QVERIFY(defaultFilteredCharacters);
+  QSignalSpy reloadSpy(widget, &FilterOptionsWidget::reloadRequested);
+  const QString defaultCharacters = filter->settings()->filteredCharacters();
+  filteredCharacters->setText(QStringLiteral("ab"));
+  QCOMPARE(filter->settings()->filteredCharacters(), defaultCharacters);
+  QVERIFY(QMetaObject::invokeMethod(filteredCharacters, "editingFinished"));
+  QCOMPARE(filter->settings()->filteredCharacters(), QStringLiteral("ab"));
+  QCOMPARE(reloadSpy.count(), 0);
+  widget->preUpdateUI(second);
+  QCOMPARE(filteredCharacters->text(), QStringLiteral("ab"));
+  defaultFilteredCharacters->click();
+  QCOMPARE(filter->settings()->filteredCharacters(), defaultCharacters);
+  QCOMPARE(reloadSpy.count(), 0);
+  widget->preUpdateUI(first);
   filteredCharacters->setText(QStringLiteral("-/"));
   QVERIFY(QMetaObject::invokeMethod(filteredCharacters, "editingFinished"));
   QCOMPARE(filter->settings()->filteredCharacters(), QStringLiteral("-/"));
