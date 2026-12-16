@@ -48,7 +48,8 @@ DefaultParamsDialog::DefaultParamsDialog(QWidget* parent)
   fillingColorBox->addItem(tr("White"), FILL_WHITE);
   fillingColorBox->addItem(tr("Black"), FILL_BLACK);
   fillingColorBox->setToolTip(
-      tr("Fill margins and other empty regions using the dominant background color detected from the page."));
+      tr("Fill margins and other empty regions.\n"
+         "Use the dominant background color detected from the page."));
 
   thresholdMethodBox->addItem(tr("Otsu"), T_OTSU);
   thresholdMethodBox->addItem(tr("Sauvola"), T_SAUVOLA);

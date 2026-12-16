@@ -499,12 +499,12 @@ void FixDpiDialog::decorateDpiInputField(QLineEdit* field, ImageMetadata::DpiSta
       break;
     case ImageMetadata::DPI_TOO_SMALL:
       field->setToolTip(
-          tr("DPI is too small. Even if it's correct, you are not going to get acceptable results with it."));
+          tr("DPI is too small.\nEven if it's correct, you are not going to get acceptable results with it."));
       break;
     case ImageMetadata::DPI_TOO_SMALL_FOR_THIS_PIXEL_SIZE:
       field->setToolTip(
-          tr("DPI is too small for this pixel size. Such combination would probably lead to out of "
-             "memory errors."));
+          tr("DPI is too small for this pixel size.\n"
+             "Such a combination would probably lead to out of memory errors."));
       break;
   }
 }

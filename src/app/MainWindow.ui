@@ -869,7 +869,7 @@ QToolButton:pressed {
           </size>
          </property>
          <property name="toolTip">
-          <string>Toggle highlighting of statistical outlier pages for the current filter. This does not indicate OCR confidence or page-number quality.</string>
+          <string>Toggle highlighting of statistical outlier pages for the current filter.&#10;This does not indicate OCR confidence or page-number quality.</string>
          </property>
          <property name="styleSheet">
           <string notr="true">QToolButton:!hover {
@@ -1454,7 +1454,7 @@ QToolButton:pressed {
     <bool>false</bool>
    </property>
    <property name="toolTip">
-    <string>Open the manual Fix Orientation stage. It does not automatically detect upside-down text. Shortcut: Ctrl+1.</string>
+    <string>Open the manual Fix Orientation stage.&#10;It does not automatically detect upside-down text.&#10;Shortcut: Ctrl+1.</string>
    </property>
   </action>
   <action name="actionSwitchFilter2">

@@ -96,8 +96,8 @@ OptionsWidget::OptionsWidget()
   m_confirmationStats->setAccessibleName(tr("Document OCR page statistics"));
   m_confirmationStats->setWordWrap(true);
   m_confirmationStats->setToolTip(
-      tr("Pages without saved Tesseract text are split into not run, no text found, and failed. A failed rerun can "
-         "leave previous Tesseract text available."));
+      tr("Pages without saved Tesseract text are split into not run, no text found, and failed.\n"
+         "A failed rerun can leave previous Tesseract text available."));
   reviewLayout->addWidget(m_confirmationStats);
   m_confirm->setObjectName(QStringLiteral("documentOcrConfirmed"));
   m_confirm->setToolTip(tr("Confirmed pages are locked against OCR and text edits. Uncheck to unlock this page."));

@@ -273,8 +273,8 @@ void RelinkingDialog::updateConfigPathButtonAppearance() {
                        "QPushButton:hover { background-color: %3; }")
             .arg(background, foreground, hoverBackground));
     ui.useConfigPathButton->setToolTip(
-        tr("The common image root is outside the folder containing this project. Use this to move it under the "
-           "project folder."));
+        tr("The common image root is outside the folder containing this project.\n"
+           "Use this to move it under the project folder."));
   } else {
     ui.useConfigPathButton->setStyleSheet(QString());
     ui.useConfigPathButton->setToolTip(tr("Use the folder containing this project as the selected path's base."));

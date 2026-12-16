@@ -75,7 +75,7 @@
            <item>
             <widget class="QSpinBox" name="projectBackupCountSB">
              <property name="toolTip">
-              <string>Keep this many previous versions when a project changes. Backups are stored beside the project. Set to 0 to disable.</string>
+              <string>Keep this many previous versions when a project changes.&#10;Backups are stored beside the project.&#10;Set to 0 to disable.</string>
              </property>
              <property name="minimum">
               <number>0</number>
@@ -441,7 +441,7 @@ Higher limits can exhaust memory.</string>
           <item>
            <widget class="QCheckBox" name="blackOnWhiteDetectionCB">
             <property name="toolTip">
-             <string>Detect pages with light content on a dark background and apply polarity corrections throughout processing.</string>
+             <string>Detect pages with light content on a dark background&#10;and apply polarity corrections throughout processing.</string>
             </property>
             <property name="text">
              <string>Detect reversed pages automatically</string>
@@ -451,7 +451,7 @@ Higher limits can exhaust memory.</string>
           <item>
            <widget class="QCheckBox" name="blackOnWhiteDetectionAtOutputCB">
             <property name="toolTip">
-             <string>Apply detected polarity at the Output stage. Manual polarity choices in the Output filter take precedence.</string>
+             <string>Apply detected polarity at the Output stage.&#10;Manual polarity choices in the Output filter take precedence.</string>
             </property>
             <property name="text">
              <string>Apply reversed-page detection at Output stage</string>
@@ -488,7 +488,7 @@ Higher limits can exhaust memory.</string>
                <item row="0" column="1">
                 <widget class="QLabel" name="deviationCoefHeaderLabel">
                  <property name="toolTip">
-                  <string>Multiplier applied to the sample standard deviation across pages. Higher values make highlighting less sensitive.</string>
+                  <string>Multiplier applied to the sample standard deviation across pages.&#10;Higher values make highlighting less sensitive.</string>
                  </property>
                  <property name="text">
                   <string>Std. dev. factor</string>
@@ -511,7 +511,7 @@ Higher limits can exhaust memory.</string>
                   <string>Deskew:</string>
                  </property>
                  <property name="toolTip">
-                  <string>Compares each page's deskew angle with the document's mean angle; it does not measure distance from zero.</string>
+                  <string>Compares each page's deskew angle with the document's mean angle;&#10;it does not measure distance from zero.</string>
                  </property>
                 </widget>
                </item>
@@ -521,14 +521,14 @@ Higher limits can exhaust memory.</string>
                   <string>Select content:</string>
                  </property>
                  <property name="toolTip">
-                  <string>Compares the diagonal size of each selected content area, in millimetres, with the document mean. It does not assess whether the selection is correct.</string>
+                  <string>Compares the diagonal size of each selected content area,&#10;in millimetres, with the document mean.&#10;It does not assess whether the selection is correct.</string>
                  </property>
                 </widget>
                </item>
                <item row="2" column="1">
                 <widget class="QDoubleSpinBox" name="selectContentDeviationCoefSB">
                  <property name="toolTip">
-                  <string>Multiplier applied to the sample standard deviation across pages. Higher values make highlighting less sensitive.</string>
+                  <string>Multiplier applied to the sample standard deviation across pages.&#10;Higher values make highlighting less sensitive.</string>
                  </property>
                  <property name="minimum">
                   <double>0.100000000000000</double>
@@ -547,14 +547,14 @@ Higher limits can exhaust memory.</string>
                   <string>Margins:</string>
                  </property>
                  <property name="toolTip">
-                  <string>Compares the combined horizontal and vertical hard margins with the document mean; it does not assess each side independently.</string>
+                  <string>Compares the combined horizontal and vertical hard margins with the document mean;&#10;it does not assess each side independently.</string>
                  </property>
                 </widget>
                </item>
                <item row="1" column="1">
                 <widget class="QDoubleSpinBox" name="deskewDeviationCoefSB">
                  <property name="toolTip">
-                  <string>Multiplier applied to the sample standard deviation across pages. Higher values make highlighting less sensitive.</string>
+                  <string>Multiplier applied to the sample standard deviation across pages.&#10;Higher values make highlighting less sensitive.</string>
                  </property>
                  <property name="minimum">
                   <double>0.100000000000000</double>
@@ -570,7 +570,7 @@ Higher limits can exhaust memory.</string>
                <item row="1" column="2">
                 <widget class="QDoubleSpinBox" name="deskewDeviationThresholdSB">
                  <property name="toolTip">
-                  <string>Minimum difference from the document mean, as a percentage of that mean. A page is highlighted only when its difference exceeds this and the standard-deviation cutoff.</string>
+                  <string>Minimum difference from the document mean, as a percentage of that mean.&#10;A page is highlighted only when its difference exceeds this&#10;and the standard-deviation cutoff.</string>
                  </property>
                  <property name="suffix">
                   <string>%</string>
@@ -589,7 +589,7 @@ Higher limits can exhaust memory.</string>
                <item row="2" column="2">
                 <widget class="QDoubleSpinBox" name="selectContentDeviationThresholdSB">
                  <property name="toolTip">
-                  <string>Minimum difference from the document mean, as a percentage of that mean. A page is highlighted only when its difference exceeds this and the standard-deviation cutoff.</string>
+                  <string>Minimum difference from the document mean, as a percentage of that mean.&#10;A page is highlighted only when its difference exceeds this&#10;and the standard-deviation cutoff.</string>
                  </property>
                  <property name="suffix">
                   <string>%</string>
@@ -608,7 +608,7 @@ Higher limits can exhaust memory.</string>
                <item row="3" column="1">
                 <widget class="QDoubleSpinBox" name="marginsDeviationCoefSB">
                  <property name="toolTip">
-                  <string>Multiplier applied to the sample standard deviation across pages. Higher values make highlighting less sensitive.</string>
+                  <string>Multiplier applied to the sample standard deviation across pages.&#10;Higher values make highlighting less sensitive.</string>
                  </property>
                  <property name="minimum">
                   <double>0.100000000000000</double>
@@ -624,7 +624,7 @@ Higher limits can exhaust memory.</string>
                <item row="3" column="2">
                 <widget class="QDoubleSpinBox" name="marginsDeviationThresholdSB">
                  <property name="toolTip">
-                  <string>Minimum difference from the document mean, as a percentage of that mean. A page is highlighted only when its difference exceeds this and the standard-deviation cutoff.</string>
+                  <string>Minimum difference from the document mean, as a percentage of that mean.&#10;A page is highlighted only when its difference exceeds this&#10;and the standard-deviation cutoff.</string>
                  </property>
                  <property name="suffix">
                   <string>%</string>
@@ -682,7 +682,7 @@ Higher limits can exhaust memory.</string>
             <item>
              <widget class="QLineEdit" name="externalAlarmCommandEdit">
               <property name="toolTip">
-               <string>Optional command to play a sound when batch processing finishes. Leave blank for the system sound.</string>
+               <string>Optional command to play a sound when batch processing finishes.&#10;Leave blank for the system sound.</string>
               </property>
               <property name="placeholderText">
                <string>e.g. paplay /path/to/sound.oga</string>

@@ -107,7 +107,8 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     m_clearExistingRasterPngs = new QCheckBox(tr("Delete existing PNG files in this folder before exporting"), this);
     m_clearExistingRasterPngs->setObjectName(QStringLiteral("documentOcrClearRasterExportPngs"));
     m_clearExistingRasterPngs->setToolTip(
-        tr("Remove existing .png files from out/ocr before exporting. Other file types and subfolders are kept."));
+        tr("Remove existing .png files from out/ocr before exporting.\n"
+           "Other file types and subfolders are kept."));
     layout->addWidget(m_clearExistingRasterPngs);
   }
 
@@ -116,7 +117,8 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     m_confirmed->setObjectName(QStringLiteral("documentOcrConfirmationValue"));
     m_confirmed->setChecked(currentConfirmation);
     m_confirmed->setToolTip(
-        tr("Only pages with current OCR text can be confirmed. Pages without current OCR text remain unconfirmed."));
+        tr("Only pages with current OCR text can be confirmed.\n"
+           "Pages without current OCR text remain unconfirmed."));
     layout->addWidget(m_confirmed);
   }
 

@@ -56,7 +56,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
   fillingColorBox->addItem(tr("White"), FILL_WHITE);
   fillingColorBox->addItem(tr("Black"), FILL_BLACK);
   fillingColorBox->setToolTip(
-      tr("Fill margins and other empty regions using the dominant background color detected from the page."));
+      tr("Fill margins and other empty regions.\n"
+         "Use the dominant background color detected from the page."));
 
   polarityModeBox->addItem(tr("Automatic"), static_cast<int>(OutputProcessingParams::POLARITY_AUTO));
   polarityModeBox->addItem(tr("Light background / dark content"),

@@ -234,7 +234,7 @@
            <item>
             <widget class="QCheckBox" name="fillOutsidePageBoxCB">
              <property name="toolTip">
-              <string>Fill the full output page rectangle with the background color outside the page content, instead of following offcut geometry.</string>
+              <string>Fill the full output page rectangle with the background color outside the page content,&#10;instead of following offcut geometry.</string>
              </property>
              <property name="text">
               <string>Fill outside page box</string>
@@ -583,7 +583,7 @@
                 <item>
                  <widget class="QSpinBox" name="redAdjustmentSB">
                   <property name="toolTip">
-                   <string>Red component adjustment. A negative value means the segmenter will be more sensitive to red and vice versa for a positive one.</string>
+                   <string>Red component adjustment.&#10;A negative value means the segmenter will be more sensitive to red.&#10;A positive value means the opposite.</string>
                   </property>
                   <property name="frame">
                    <bool>false</bool>
@@ -618,7 +618,7 @@
                 <item>
                  <widget class="QSpinBox" name="greenAdjustmentSB">
                   <property name="toolTip">
-                   <string>Green component adjustment. A negative value means the segmenter will be more sensitive to green and vice versa for a positive one.</string>
+                   <string>Green component adjustment.&#10;A negative value means the segmenter will be more sensitive to green.&#10;A positive value means the opposite.</string>
                   </property>
                   <property name="frame">
                    <bool>false</bool>
@@ -653,7 +653,7 @@
                 <item>
                  <widget class="QSpinBox" name="blueAdjustmentSB">
                   <property name="toolTip">
-                   <string>Blue component adjustment. A negative value means the segmenter will be more sensitive to blue and vice versa for a positive one.</string>
+                   <string>Blue component adjustment.&#10;A negative value means the segmenter will be more sensitive to blue.&#10;A positive value means the opposite.</string>
                   </property>
                   <property name="frame">
                    <bool>false</bool>
@@ -808,7 +808,7 @@
                 <item>
                  <widget class="QSpinBox" name="posterizeLevelSB">
                   <property name="toolTip">
-                   <string>Lower value means lower count of colors in the output image, values between 2 and 6 inclusive guarantee an indexed image.</string>
+                   <string>Lower value means lower count of colors in the output image.&#10;Values between 2 and 6 inclusive guarantee an indexed image.</string>
                   </property>
                   <property name="frame">
                    <bool>true</bool>

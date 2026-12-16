@@ -122,8 +122,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_cancelRecognitionButton->setObjectName(QStringLiteral("cancelPageNumberRecognition"));
   m_cancelRecognitionButton->setVisible(false);
   m_autoRecognitionCheckBox->setToolTip(
-      tr("Run OCR when opening pages with no current result. Batch processing still recognizes pages without a "
-         "current result. Leave this off while editing regions to keep page navigation responsive."));
+      tr("Run OCR when opening pages with no current result.\n"
+         "Batch processing still recognizes pages without a current result.\n"
+         "Leave this off while editing regions to keep page navigation responsive."));
   auto* recognitionForm = new QFormLayout;
   recognitionForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
   recognitionLayout->addLayout(recognitionForm);
@@ -150,8 +151,10 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 
   m_filteredCharacters->setObjectName(QStringLiteral("pageNumberFilteredCharacters"));
   m_filteredCharacters->setToolTip(
-      tr("Project-wide filter: characters removed from OCR results wherever they appear on any page. Leave empty to "
-         "keep all characters. Manual page numbers are not filtered."));
+      tr("Project-wide filter: characters removed from OCR results\n"
+         "wherever they appear on any page.\n"
+         "Leave empty to keep all characters.\n"
+         "Manual page numbers are not filtered."));
   auto* filteredCharactersLayout = new QHBoxLayout;
   filteredCharactersLayout->setContentsMargins(0, 0, 0, 0);
   filteredCharactersLayout->setSpacing(6);
@@ -179,9 +182,10 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   auto* regionLayout = new QVBoxLayout(regionGroup);
   auto* regionLabel = new QLabel(tr("Region (%):"), this);
   regionLabel->setToolTip(
-      tr("Coordinates are percentages of the displayed page after margins. Drag inside the region to move it. "
-         "Drag a corner or edge to resize. Focus the image and use arrow keys to "
-         "move the region; Shift+arrow resizes it and Ctrl uses finer steps."));
+      tr("Coordinates are percentages of the displayed page after margins.\n"
+         "Drag inside the region to move it; drag a corner or edge to resize it.\n"
+         "Focus the image and use arrow keys to move the region.\n"
+         "Shift+arrow resizes it; Ctrl uses finer steps."));
   regionLayout->addWidget(regionLabel);
   auto* regionForm = new QFormLayout;
   regionForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -230,8 +234,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   auto* verificationGroup = new CollapsibleGroupBox(tr("Verify"), this);
   verificationGroup->setObjectName(QStringLiteral("pageNumberVerificationGroup"));
   verificationGroup->setToolTip(
-      tr("Thumbnail colors: green = confirmed, blue = current OCR, gray = old OCR, "
-         "red = unconfirmed manual number, purple = no OCR result.\n"
+      tr("Thumbnail colors: green = confirmed, blue = current OCR, gray = old OCR.\n"
+         "Red = unconfirmed manual number; purple = no OCR result.\n"
          "! = warning."));
   auto* verificationLayout = new QVBoxLayout(verificationGroup);
   m_resultMessage->setWordWrap(true);
@@ -242,9 +246,10 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_resultMessageTimer->setInterval(1500);
   connect(m_resultMessageTimer, &QTimer::timeout, this, &OptionsWidget::updateResultMessage);
   m_resultMessage->setToolTip(
-      tr("Tesseract confidence is an OCR score from 0 to 100, not a calibrated probability. Ollama does not provide "
-         "a confidence score. Low-confidence results are reported as text warnings. The toolbar's six-spoked icon "
-         "separately highlights statistical outliers."));
+      tr("Tesseract confidence is an OCR score from 0 to 100, not a calibrated probability.\n"
+         "Ollama does not provide a confidence score.\n"
+         "Low-confidence results are reported as text warnings.\n"
+         "The toolbar's six-spoked icon separately highlights statistical outliers."));
   verificationLayout->addWidget(m_resultMessage);
   m_manualNumber->setObjectName(QStringLiteral("confirmedPageNumberEdit"));
   m_manualNumber->setValidator(new QRegularExpressionValidator(
@@ -255,14 +260,16 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_manualNumber->setToolTip(tr("Confirm or manually enter this page's printed number."));
   m_validNumber->setObjectName(QStringLiteral("validPageNumber"));
   m_validNumber->setToolTip(
-      tr("Confirm this page's number. Confirmed numbers are not replaced by OCR, even if the "
-         "search region or OCR settings change."));
+      tr("Confirm this page's number.\n"
+         "Confirmed numbers are not replaced by OCR,\n"
+         "even if the search region or OCR settings change."));
   verificationLayout->addWidget(m_validNumber);
   m_confirmNoNumber->setObjectName(QStringLiteral("confirmedNoPageNumber"));
   verificationLayout->addWidget(m_confirmNoNumber);
   m_sectionStart->setToolTip(
-      tr("Treat this page as the beginning of a new numbering section. This suppresses a sequence warning here and "
-         "checks following page numbers from this number."));
+      tr("Treat this page as the beginning of a new numbering section.\n"
+         "This suppresses a sequence warning here\n"
+         "and checks following page numbers from this number."));
   m_confirmNoNumber->setToolTip(tr("Confirm that this page intentionally has no printed page number. OCR skips it."));
   verificationLayout->addWidget(m_sectionStart);
   m_warningMessage->setObjectName(QStringLiteral("pageNumberWarningMessage"));
@@ -738,7 +745,8 @@ void OptionsWidget::updateSummary() {
   m_statisticsMessage->setToolTip(
       tr("OCR recognized: %1\nManually set: %2\nUndetermined: %3\nOCR errors: %4\nPages with warnings: %5\n"
          "Missing pages (estimated from numbering gaps): %6\n"
-         "Click a category to choose a page. Missing-pages entries open the first page after each gap.")
+         "Click a category to choose a page.\n"
+         "Missing-pages entries open the first page after each gap.")
           .arg(recognizedCount)
           .arg(manualCount)
           .arg(undeterminedCount)
