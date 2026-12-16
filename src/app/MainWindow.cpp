@@ -2441,29 +2441,34 @@ void MainWindow::updateDocumentOcrConfirmationStats() {
   document_ocr::ProjectStatistics statistics;
   statistics.totalPages = static_cast<std::size_t>(pages.numPages());
   const auto filter = m_stages->documentOcrFilter();
+  std::size_t pageNumber = 0;
   for (const PageInfo& page : pages) {
+    const document_ocr::StatisticsPage statisticsPage{page.id(), ++pageNumber};
     const auto pageData = filter->pageData(page.id());
     if (pageData && !pageData->paragraphs.isEmpty()) {
-      ++statistics.pagesWithText;
+      statistics.pagesWithText.push_back(statisticsPage);
       if (pageData->confirmed) {
-        ++statistics.confirmedPages;
+        statistics.confirmedPages.push_back(statisticsPage);
       } else {
-        ++statistics.pagesAwaitingReview;
+        statistics.pagesAwaitingReview.push_back(statisticsPage);
       }
       if (pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NoText) {
-        ++statistics.noTextAttemptsWithText;
+        statistics.noTextAttemptsWithText.push_back(statisticsPage);
       } else if (pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::Failed) {
-        ++statistics.failedAttemptsWithText;
+        statistics.failedAttemptsWithText.push_back(statisticsPage);
       }
-    } else if (!pageData || pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NotAttempted) {
-      ++statistics.pagesNotRun;
-    } else if (pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NoText) {
-      ++statistics.pagesWithoutText;
     } else {
-      ++statistics.failedPagesWithoutText;
+      statistics.pagesWithoutTesseractText.push_back(statisticsPage);
+      if (!pageData || pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NotAttempted) {
+        statistics.pagesNotRun.push_back(statisticsPage);
+      } else if (pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NoText) {
+        statistics.pagesWithoutText.push_back(statisticsPage);
+      } else {
+        statistics.failedPagesWithoutText.push_back(statisticsPage);
+      }
     }
   }
-  options->setProjectStatistics(statistics);
+  options->setProjectStatistics(std::move(statistics));
 }
 
 void MainWindow::startBatchProcessing() {

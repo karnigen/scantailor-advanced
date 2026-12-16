@@ -7,6 +7,7 @@
 #include <QStringList>
 
 #include <cstddef>
+#include <vector>
 
 #include "FilterOptionsWidget.h"
 #include "Model.h"
@@ -18,16 +19,22 @@ class QPushButton;
 class CollapsibleGroupBox;
 
 namespace document_ocr {
+struct StatisticsPage {
+  PageId id;
+  std::size_t pageNumber = 0;
+};
+
 struct ProjectStatistics {
   std::size_t totalPages = 0;
-  std::size_t pagesWithText = 0;
-  std::size_t confirmedPages = 0;
-  std::size_t pagesAwaitingReview = 0;
-  std::size_t pagesNotRun = 0;
-  std::size_t pagesWithoutText = 0;
-  std::size_t failedPagesWithoutText = 0;
-  std::size_t noTextAttemptsWithText = 0;
-  std::size_t failedAttemptsWithText = 0;
+  std::vector<StatisticsPage> pagesWithText;
+  std::vector<StatisticsPage> confirmedPages;
+  std::vector<StatisticsPage> pagesAwaitingReview;
+  std::vector<StatisticsPage> pagesWithoutTesseractText;
+  std::vector<StatisticsPage> pagesNotRun;
+  std::vector<StatisticsPage> pagesWithoutText;
+  std::vector<StatisticsPage> failedPagesWithoutText;
+  std::vector<StatisticsPage> noTextAttemptsWithText;
+  std::vector<StatisticsPage> failedAttemptsWithText;
 };
 
 class OptionsWidget : public FilterOptionsWidget {
@@ -40,7 +47,7 @@ class OptionsWidget : public FilterOptionsWidget {
   bool recognitionActive() const { return m_recognitionActive; }
   void setProgress(const QString& text, int completed = -1, int total = -1);
   void clearProgress();
-  void setProjectStatistics(const ProjectStatistics& statistics);
+  void setProjectStatistics(ProjectStatistics statistics);
   void setPageContext(Page page,
                       QString projectLanguages,
                       QStringList installedLanguages,
@@ -62,10 +69,12 @@ class OptionsWidget : public FilterOptionsWidget {
  private:
   void refreshPageControls();
   bool available(const QString& languages) const;
+  void showStatisticsPages(const QString& category);
 
   CollapsibleGroupBox* m_pageGroup;
   CollapsibleGroupBox* m_paragraphGroup;
   CollapsibleGroupBox* m_reviewGroup;
+  CollapsibleGroupBox* m_statisticsGroup;
   QPushButton* m_recognize;
   QPushButton* m_applyConfirmation;
   QPushButton* m_projectLanguagesButton;
@@ -85,6 +94,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QString m_projectLanguages;
   QStringList m_installedLanguages;
   QString m_statusMessage;
+  ProjectStatistics m_projectStatistics;
   int m_selectedParagraph = -1;
   bool m_hasImage = false;
   bool m_hasPageContext = false;

@@ -596,6 +596,8 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   auto* checkbox = options.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed"));
   auto* reviewStatus = options.findChild<QLabel*>(QStringLiteral("documentOcrReviewStatus"));
   auto* confirmationStats = options.findChild<QLabel*>(QStringLiteral("documentOcrConfirmationStats"));
+  auto* reviewGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrReviewGroup"));
+  auto* statisticsGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrStatisticsGroup"));
   auto* recognizePage = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage"));
   auto* recognizeParagraph = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph"));
   auto* words = editor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
@@ -604,6 +606,9 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   words->setCurrentItem(words->topLevelItem(0)->child(0));
   QVERIFY(checkbox && checkbox->isEnabled());
   QVERIFY(confirmationStats);
+  QVERIFY(reviewGroup && statisticsGroup);
+  QVERIFY(options.layout()->indexOf(statisticsGroup) > options.layout()->indexOf(reviewGroup));
+  QCOMPARE(options.layout()->indexOf(statisticsGroup), options.layout()->count() - 2);
   QVERIFY(reviewStatus && reviewStatus->text().isEmpty());
   QVERIFY(recognizePage && recognizePage->isEnabled());
   QVERIFY(recognizeParagraph && recognizeParagraph->isEnabled());
@@ -611,17 +616,48 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QVERIFY(!checkbox->isChecked());
   document_ocr::ProjectStatistics statistics;
   statistics.totalPages = 5;
-  statistics.pagesWithText = 3;
-  statistics.confirmedPages = 1;
-  statistics.pagesAwaitingReview = 2;
-  statistics.pagesNotRun = 1;
-  statistics.pagesWithoutText = 1;
-  statistics.noTextAttemptsWithText = 1;
+  const PageId confirmedPage(ImageId("ocr/confirmed.tif"));
+  const PageId reviewPage(ImageId("ocr/review.tif"));
+  const PageId retainedTextPage(ImageId("ocr/retained-text.tif"));
+  const PageId notRunPage(ImageId("ocr/not-run.tif"));
+  const PageId noTextPage(ImageId("ocr/no-text.tif"));
+  statistics.pagesWithText = {{confirmedPage, 1}, {reviewPage, 2}, {retainedTextPage, 5}};
+  statistics.confirmedPages = {{confirmedPage, 1}};
+  statistics.pagesAwaitingReview = {{reviewPage, 2}, {retainedTextPage, 5}};
+  statistics.pagesWithoutTesseractText = {{notRunPage, 3}, {noTextPage, 4}};
+  statistics.pagesNotRun = {{notRunPage, 3}};
+  statistics.pagesWithoutText = {{noTextPage, 4}};
+  statistics.noTextAttemptsWithText = {{retainedTextPage, 5}};
   options.setProjectStatistics(statistics);
-  QCOMPARE(confirmationStats->text(), QStringLiteral("Tesseract text: 3 page(s) (1 confirmed, 2 to review).\n"
-                                                     "No Tesseract text: 1 not run, 1 found none, 0 failed.\n"
-                                                     "Tesseract returned no text on 1 page(s) with earlier text "
-                                                     "retained."));
+  QVERIFY(!statisticsGroup->isHidden());
+  const QString statisticsHtml = confirmationStats->text();
+  QVERIFY(statisticsHtml.startsWith(QStringLiteral("<table")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"left\">Category</th>")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"right\">Count</th>")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"review\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"no-text\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("No-text rerun; earlier text retained")));
+  QVERIFY(!statisticsHtml.contains(QStringLiteral("href=\"failed\"")));
+
+  std::vector<PageId> navigatedPages;
+  connect(&options, &FilterOptionsWidget::goToPage, &options,
+          [&navigatedPages](const PageId& pageId) { navigatedPages.push_back(pageId); });
+  options.show();
+  const auto openCategory = [&options](const char* category) {
+    QMetaObject::invokeMethod(options.findChild<QLabel*>(QStringLiteral("documentOcrConfirmationStats")),
+                              "linkActivated", Qt::DirectConnection, Q_ARG(QString, QString::fromLatin1(category)));
+    return options.findChild<QMenu*>(QStringLiteral("documentOcrStatisticsPages"));
+  };
+  QMenu* menu = openCategory("review");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 2);
+  QVERIFY(menu->actions().front()->text().contains(QStringLiteral("review.tif")));
+  QCOMPARE(menu->actions().front()->toolTip(), QStringLiteral("ocr/review.tif"));
+  menu->actions().front()->trigger();
+  QCOMPARE(navigatedPages.size(), std::size_t(1));
+  QVERIFY(navigatedPages.back() == reviewPage);
+  delete menu;
+
   checkbox->setChecked(true);
   QVERIFY(confirmed);
   QVERIFY(checkbox->isChecked());

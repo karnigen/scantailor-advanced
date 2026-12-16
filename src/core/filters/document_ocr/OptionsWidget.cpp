@@ -3,8 +3,15 @@
 
 #include "OptionsWidget.h"
 
+#include <QAction>
+#include <QApplication>
 #include <QCheckBox>
+#include <QCursor>
+#include <QDebug>
+#include <QFileInfo>
 #include <QLabel>
+#include <QMenu>
+#include <QPalette>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -13,6 +20,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <core/PathUtils.h>
 #include "CollapsibleGroupBox.h"
 
 namespace document_ocr {
@@ -20,6 +28,7 @@ OptionsWidget::OptionsWidget()
     : m_pageGroup(new CollapsibleGroupBox(tr("Page OCR"), this)),
       m_paragraphGroup(new CollapsibleGroupBox(tr("Paragraph OCR"), this)),
       m_reviewGroup(new CollapsibleGroupBox(tr("Confirmation and export"), this)),
+      m_statisticsGroup(new CollapsibleGroupBox(tr("Statistics"), this)),
       m_recognize(new QPushButton(tr("Run OCR on pages…"), this)),
       m_applyConfirmation(new QPushButton(tr("Apply confirmation to…"), this)),
       m_projectLanguagesButton(new QPushButton(this)),
@@ -88,13 +97,22 @@ OptionsWidget::OptionsWidget()
   m_reviewGroup->setObjectName(QStringLiteral("documentOcrReviewGroup"));
   m_reviewGroup->setToolTip(tr("Confirm pages to lock their OCR text, or export OCR input images."));
   auto* reviewLayout = new QVBoxLayout(m_reviewGroup);
+
+  m_statisticsGroup->setObjectName(QStringLiteral("documentOcrStatisticsGroup"));
+  m_statisticsGroup->setToolTip(tr("Project-wide Document OCR statistics."));
+  auto* statisticsLayout = new QVBoxLayout(m_statisticsGroup);
   m_confirmationStats->setObjectName(QStringLiteral("documentOcrConfirmationStats"));
   m_confirmationStats->setAccessibleName(tr("Document OCR page statistics"));
+  m_confirmationStats->setTextFormat(Qt::RichText);
+  m_confirmationStats->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
   m_confirmationStats->setWordWrap(true);
   m_confirmationStats->setToolTip(
       tr("Pages without saved Tesseract text are split into not run, no text found, and failed.\n"
-         "A failed rerun can leave previous Tesseract text available."));
-  reviewLayout->addWidget(m_confirmationStats);
+         "A failed rerun can leave previous Tesseract text available.\n"
+         "Click a category or count to choose a page."));
+  statisticsLayout->addWidget(m_confirmationStats);
+  m_statisticsGroup->hide();
+
   m_confirm->setObjectName(QStringLiteral("documentOcrConfirmed"));
   m_confirm->setToolTip(tr("Confirmed pages are locked against OCR and text edits. Uncheck to unlock this page."));
   reviewLayout->addWidget(m_confirm);
@@ -119,6 +137,7 @@ OptionsWidget::OptionsWidget()
   m_progressBar->setToolTip(tr("Progress of the current OCR operation."));
   m_progressBar->hide();
   layout->addWidget(m_progressBar);
+  layout->addWidget(m_statisticsGroup);
   layout->addStretch();
 
   connect(m_recognize, &QPushButton::clicked, this, &OptionsWidget::recognitionDialogRequested);
@@ -129,6 +148,7 @@ OptionsWidget::OptionsWidget()
   connect(m_recognizeParagraph, &QPushButton::clicked, this, &OptionsWidget::paragraphRecognitionRequested);
   connect(m_confirm, &QCheckBox::toggled, this, &OptionsWidget::confirmationChanged);
   connect(m_exportRasters, &QPushButton::clicked, this, &OptionsWidget::rasterExportRequested);
+  connect(m_confirmationStats, &QLabel::linkActivated, this, &OptionsWidget::showStatisticsPages);
   refreshPageControls();
 }
 
@@ -156,25 +176,96 @@ void OptionsWidget::clearProgress() {
   setProgress(QString());
 }
 
-void OptionsWidget::setProjectStatistics(const ProjectStatistics& statistics) {
-  QString text = tr("Tesseract text: %1 page(s) (%2 confirmed, %3 to review).\n"
-                    "No Tesseract text: %4 not run, %5 found none, %6 failed.")
-                     .arg(static_cast<qulonglong>(statistics.pagesWithText))
-                     .arg(static_cast<qulonglong>(statistics.confirmedPages))
-                     .arg(static_cast<qulonglong>(statistics.pagesAwaitingReview))
-                     .arg(static_cast<qulonglong>(statistics.pagesNotRun))
-                     .arg(static_cast<qulonglong>(statistics.pagesWithoutText))
-                     .arg(static_cast<qulonglong>(statistics.failedPagesWithoutText));
-  if (statistics.failedAttemptsWithText > 0) {
-    text.append(tr("\nA failed rerun retained earlier Tesseract text on %1 page(s).")
-                    .arg(static_cast<qulonglong>(statistics.failedAttemptsWithText)));
+void OptionsWidget::setProjectStatistics(ProjectStatistics statistics) {
+  m_projectStatistics = std::move(statistics);
+  const ProjectStatistics& stats = m_projectStatistics;
+  const QString linkColor = QApplication::palette().color(QPalette::Link).name();
+  const auto statisticsRow = [&](const QString& label, const std::vector<StatisticsPage>& pages,
+                                 const QString& category, const bool prominent = false) {
+    QString labelHtml = label.toHtmlEscaped();
+    QString countHtml = QString::number(static_cast<qulonglong>(pages.size())).toHtmlEscaped();
+    if (prominent) {
+      labelHtml = QStringLiteral("<b><big>%1</big></b>").arg(labelHtml);
+      countHtml = QStringLiteral("<b><big>%1</big></b>").arg(countHtml);
+    }
+    if (!pages.empty()) {
+      labelHtml = QStringLiteral("<a href=\"%1\" style=\"color:%2;\">%3</a>").arg(category, linkColor, labelHtml);
+      countHtml = QStringLiteral("<a href=\"%1\" style=\"color:%2;\">%3</a>").arg(category, linkColor, countHtml);
+    }
+    return QStringLiteral("<tr><td>%1</td><td align=\"right\">%2</td></tr>").arg(labelHtml, countHtml);
+  };
+
+  QStringList rows{
+      statisticsRow(tr("Tesseract text"), stats.pagesWithText, QStringLiteral("text"), true),
+      statisticsRow(tr("Confirmed"), stats.confirmedPages, QStringLiteral("confirmed")),
+      statisticsRow(tr("To review"), stats.pagesAwaitingReview, QStringLiteral("review")),
+      statisticsRow(tr("No Tesseract text"), stats.pagesWithoutTesseractText, QStringLiteral("no-text"), true),
+      statisticsRow(tr("Not run"), stats.pagesNotRun, QStringLiteral("not-run")),
+      statisticsRow(tr("Found none"), stats.pagesWithoutText, QStringLiteral("no-text-found")),
+      statisticsRow(tr("Failed"), stats.failedPagesWithoutText, QStringLiteral("failed"))};
+  if (!stats.noTextAttemptsWithText.empty()) {
+    rows.push_back(statisticsRow(tr("No-text rerun; earlier text retained"), stats.noTextAttemptsWithText,
+                                 QStringLiteral("no-text-retained")));
   }
-  if (statistics.noTextAttemptsWithText > 0) {
-    text.append(tr("\nTesseract returned no text on %1 page(s) with earlier text retained.")
-                    .arg(static_cast<qulonglong>(statistics.noTextAttemptsWithText)));
+  if (!stats.failedAttemptsWithText.empty()) {
+    rows.push_back(statisticsRow(tr("Failed rerun; earlier text retained"), stats.failedAttemptsWithText,
+                                 QStringLiteral("failed-retained")));
   }
-  m_confirmationStats->setText(text);
-  m_confirmationStats->setVisible(statistics.totalPages > 0);
+  const QString tableHeader = QStringLiteral("<tr><th align=\"left\">%1</th><th align=\"right\">%2</th></tr>")
+                                  .arg(tr("Category").toHtmlEscaped(), tr("Count").toHtmlEscaped());
+  m_confirmationStats->setText(QStringLiteral("<table width=\"100%\" cellspacing=\"0\" cellpadding=\"1\">%1%2</table>")
+                                   .arg(tableHeader, rows.join(QString())));
+  m_statisticsGroup->setVisible(stats.totalPages > 0);
+}
+
+void OptionsWidget::showStatisticsPages(const QString& category) {
+  const std::vector<StatisticsPage>* pages = nullptr;
+  if (category == QStringLiteral("text")) {
+    pages = &m_projectStatistics.pagesWithText;
+  } else if (category == QStringLiteral("confirmed")) {
+    pages = &m_projectStatistics.confirmedPages;
+  } else if (category == QStringLiteral("review")) {
+    pages = &m_projectStatistics.pagesAwaitingReview;
+  } else if (category == QStringLiteral("no-text")) {
+    pages = &m_projectStatistics.pagesWithoutTesseractText;
+  } else if (category == QStringLiteral("not-run")) {
+    pages = &m_projectStatistics.pagesNotRun;
+  } else if (category == QStringLiteral("no-text-found")) {
+    pages = &m_projectStatistics.pagesWithoutText;
+  } else if (category == QStringLiteral("failed")) {
+    pages = &m_projectStatistics.failedPagesWithoutText;
+  } else if (category == QStringLiteral("no-text-retained")) {
+    pages = &m_projectStatistics.noTextAttemptsWithText;
+  } else if (category == QStringLiteral("failed-retained")) {
+    pages = &m_projectStatistics.failedAttemptsWithText;
+  } else {
+    qWarning("Unknown Document OCR statistics category");
+    return;
+  }
+  if (pages->empty()) {
+    return;
+  }
+
+  auto* menu = new QMenu(this);
+  menu->setObjectName(QStringLiteral("documentOcrStatisticsPages"));
+  menu->setToolTipsVisible(true);
+  connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+  for (const StatisticsPage& page : *pages) {
+    const QString path = core::toQString(page.id.imageId().filePath());
+    QString name = QFileInfo(path).fileName().replace(QLatin1Char('&'), QStringLiteral("&&"));
+    if (page.id.imageId().isMultiPageFile()) {
+      name += tr(" (page %1)").arg(page.id.imageId().page());
+    }
+    if (page.id.subPage() == PageId::LEFT_PAGE) {
+      name += tr(" [left]");
+    } else if (page.id.subPage() == PageId::RIGHT_PAGE) {
+      name += tr(" [right]");
+    }
+    QAction* action = menu->addAction(tr("%1. %2").arg(static_cast<qulonglong>(page.pageNumber)).arg(name));
+    action->setToolTip(path);
+    connect(action, &QAction::triggered, this, [this, page] { emit goToPage(page.id); });
+  }
+  menu->popup(QCursor::pos());
 }
 
 void OptionsWidget::setPageContext(Page page,
