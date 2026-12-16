@@ -630,6 +630,8 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   auto* ocrButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognize"));
   auto* applyButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrApplyConfirmation"));
   QVERIFY(ocrButton && applyButton);
+  QCOMPARE(ocrButton->text(), QStringLiteral("Run OCR on pages…"));
+  QCOMPARE(recognizePage->text(), QStringLiteral("OCR this page"));
   ocrButton->click();
   applyButton->click();
   QCOMPARE(recognitionRequested.count(), 1);

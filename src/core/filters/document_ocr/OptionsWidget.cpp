@@ -20,10 +20,10 @@ OptionsWidget::OptionsWidget()
     : m_pageGroup(new CollapsibleGroupBox(tr("Page OCR"), this)),
       m_paragraphGroup(new CollapsibleGroupBox(tr("Paragraph OCR"), this)),
       m_reviewGroup(new CollapsibleGroupBox(tr("Confirmation and export"), this)),
-      m_recognize(new QPushButton(tr("OCR…"), this)),
+      m_recognize(new QPushButton(tr("Run OCR on pages…"), this)),
       m_applyConfirmation(new QPushButton(tr("Apply confirmation to…"), this)),
       m_projectLanguagesButton(new QPushButton(this)),
-      m_recognizePage(new QPushButton(tr("Recognize page"), this)),
+      m_recognizePage(new QPushButton(tr("OCR this page"), this)),
       m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
       m_textLanguage(new QPushButton(tr("Set text language…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
@@ -47,7 +47,7 @@ OptionsWidget::OptionsWidget()
   pageLayout->addWidget(hint);
 
   m_recognize->setObjectName(QStringLiteral("documentOcrBatchRecognize"));
-  m_recognize->setToolTip(tr("Choose a page scope and run OCR. Confirmed pages are skipped."));
+  m_recognize->setToolTip(tr("Choose which pages to run OCR on. Confirmed pages are skipped."));
   pageLayout->addWidget(m_status);
   pageLayout->addWidget(m_review);
   m_status->setTextFormat(Qt::PlainText);
@@ -60,7 +60,7 @@ OptionsWidget::OptionsWidget()
   m_projectLanguagesButton->setObjectName(QStringLiteral("documentOcrProjectLanguages"));
   m_projectLanguagesButton->setToolTip(tr("Choose the installed Tesseract languages for full-page OCR."));
   m_recognizePage->setObjectName(QStringLiteral("documentOcrRecognizePage"));
-  m_recognizePage->setToolTip(tr("Run full-page OCR on the current page."));
+  m_recognizePage->setToolTip(tr("Run full-page OCR on this page."));
   m_runStats->setObjectName(QStringLiteral("documentOcrRunStatistics"));
   m_runStats->setAccessibleName(tr("OCR run statistics"));
   m_runStats->setWordWrap(true);
