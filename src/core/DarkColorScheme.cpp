@@ -81,8 +81,8 @@ void DarkColorScheme::loadStyleSheet() {
 }
 
 void DarkColorScheme::loadColorParams() {
-  m_customColors["ThumbnailSequenceSelectedItemBackground"] = "#424242";
-  m_customColors["ThumbnailSequenceSelectionLeaderBackground"] = "#555555";
+  m_customColors["ThumbnailSequenceSelectedItemBackground"] = "#3B5F7A";
+  m_customColors["ThumbnailSequenceSelectionLeaderBackground"] = "#2874A6";
   m_customColors["OpenNewProjectBorder"] = "#535353";
   m_customColors["ProcessingIndicationFade"] = "#282828";
   m_customColors["ProcessingIndicationHead"] = m_palette.color(QPalette::WindowText);
