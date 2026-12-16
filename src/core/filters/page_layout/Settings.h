@@ -18,6 +18,7 @@ class Margins;
 class PageSequence;
 class AbstractRelinker;
 class QRectF;
+class ImageTransformation;
 
 namespace page_layout {
 class Params;
@@ -87,7 +88,8 @@ class Settings {
                                        bool pageBoundaryEnabled = false,
                                        const QSizeF& pageBoundarySizeMm = QSizeF(),
                                        QSizeF* aggHardSizeBefore = nullptr,
-                                       QSizeF* aggHardSizeAfter = nullptr);
+                                       QSizeF* aggHardSizeAfter = nullptr,
+                                       const ImageTransformation* xform = nullptr);
 
   /**
    * \brief Returns the hard margins for the specified page.
@@ -108,7 +110,7 @@ class Settings {
    * Soft margins are those added to extend the page to match its
    * size with other pages.
    */
-  void setHardMarginsMM(const PageId& pageId, const Margins& marginsMm);
+  void setHardMarginsMM(const PageId& pageId, const Margins& marginsMm, bool acknowledgePlacementWarning = true);
 
   /**
    * \brief Returns the alignment for the specified page.

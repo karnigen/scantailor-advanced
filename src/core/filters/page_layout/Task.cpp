@@ -84,7 +84,7 @@ FilterResultPtr Task::process(const TaskStatus& status,
   QSizeF aggHardSizeAfter;
   const Params params(m_settings->updateContentSizeAndGetParams(m_pageId, pageRect, contentRect, contentSizeMm,
                                                                 pageBoundaryEnabled, pageBoundarySizeMM,
-                                                                &aggHardSizeBefore, &aggHardSizeAfter));
+                                                                &aggHardSizeBefore, &aggHardSizeAfter, &data.xform()));
 
   const QRectF adaptedContentRect(Utils::adaptContentRect(data.xform(), contentRect));
 
@@ -151,6 +151,8 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
   QObject::connect(view, SIGNAL(invalidateAllThumbnails()), optWidget, SIGNAL(invalidateAllThumbnails()));
   QObject::connect(view, SIGNAL(marginsSetLocally(const Margins&)), optWidget,
                    SLOT(marginsSetExternally(const Margins&)));
+  QObject::connect(view, &ImageView::placementWarningAcknowledged, optWidget,
+                   &OptionsWidget::acknowledgePlacementWarning);
   QObject::connect(optWidget, SIGNAL(marginsSetLocally(const Margins&)), view,
                    SLOT(marginsSetExternally(const Margins&)));
   QObject::connect(optWidget, SIGNAL(topBottomLinkToggled(bool)), view, SLOT(topBottomLinkToggled(bool)));

@@ -74,6 +74,8 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
 
   void marginsSetExternally(const Margins& marginsMm);
 
+  void acknowledgePlacementWarning();
+
  private slots:
 
   void horMarginsChanged(double val);

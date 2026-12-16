@@ -57,9 +57,14 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
                               const bool pageBoundaryEnabled) {
   const std::unique_ptr<Params> params(m_settings->getPageParams(pageInfo.id()));
   const bool ready = params && params->contentSizeMM().isValid();
-  recordFilterStatus(collector, FilterStatusCollector::Stage::Margins, pageInfo.id(),
-                     ready ? FilterStatusCollector::Level::Ready : FilterStatusCollector::Level::Attention,
-                     ready ? QString() : filterStatusText("Margins are not ready for output."), !ready);
+  const bool placementWarning = ready && params->hasPlacementWarning();
+  recordFilterStatus(
+      collector, FilterStatusCollector::Stage::Margins, pageInfo.id(),
+      ready && !placementWarning ? FilterStatusCollector::Level::Ready : FilterStatusCollector::Level::Attention,
+      !ready             ? filterStatusText("Margins are not ready for output.")
+      : placementWarning ? filterStatusText("The previous content position could not be preserved. Check the margins.")
+                         : QString(),
+      !ready);
 
   if (!params || (params->contentSizeMM().isEmpty() && !contentRect.isEmpty())) {
     if (auto* thumbCol = dynamic_cast<ThumbnailCollector*>(collector)) {

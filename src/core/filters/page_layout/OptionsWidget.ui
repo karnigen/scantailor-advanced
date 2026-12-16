@@ -15,6 +15,19 @@
   </property>
   <layout class="QVBoxLayout" name="verticalLayout_4">
    <item>
+    <widget class="QLabel" name="placementWarning">
+     <property name="text">
+      <string>The previous content position could not be preserved. Check the margins.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+     <property name="visible">
+      <bool>false</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
     <widget class="CollapsibleGroupBox" name="marginsGroup">
      <property name="title">
       <string>Margins</string>

@@ -167,7 +167,7 @@ void Filter::setContentBox(const PageId& pageId,
   const QSizeF contentSizeMm(Utils::calcRectSizeMM(xform, contentRect));
   const QSizeF pageBoundarySizeMM = pageBoundaryEnabled ? Utils::calcRectSizeMM(xform, pageRect) : QSizeF();
   m_settings->updateContentSizeAndGetParams(pageId, pageRect, contentRect, contentSizeMm, pageBoundaryEnabled,
-                                            pageBoundarySizeMM);
+                                            pageBoundarySizeMM, nullptr, nullptr, &xform);
 }
 
 void Filter::invalidateContentBox(const PageId& pageId) {

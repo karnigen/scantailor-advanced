@@ -12,6 +12,7 @@
 #include <UnitsConverter.h>
 #include <filters/page_layout/Filter.h>
 #include <filters/page_layout/Params.h>
+#include <filters/page_layout/Utils.h>
 #include <filters/page_split/Filter.h>
 #include <filters/select_content/CacheDrivenTask.h>
 #include <filters/select_content/Dependencies.h>
@@ -34,6 +35,7 @@
 #include <QString>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 
@@ -334,6 +336,9 @@ void TestCoreQt::testContentBoxPropagationPersistsGeometry() {
   const auto filter = std::make_shared<page_layout::Filter>(pages, PageSelectionAccessor(nullptr));
   const auto cache = std::make_shared<SelectContentCache>(contentSettings, xform);
   ContentBoxPropagator(filter, cache).propagate(*pages);
+  filter->restorePageSettings(
+      pageIds[0],
+      {Margins(2, 2, 2, 2), page_layout::Alignment(page_layout::Alignment::TOP, page_layout::Alignment::LEFT), false});
 
   const QTemporaryDir directory;
   QVERIFY(directory.isValid());
@@ -349,6 +354,7 @@ void TestCoreQt::testContentBoxPropagationPersistsGeometry() {
   QVERIFY(document.setContent(&file));
   const QDomNodeList savedPages = document.elementsByTagName("page-layout").at(0).toElement().elementsByTagName("page");
   QCOMPARE(savedPages.size(), 2);
+  const page_layout::Params original(savedPages.at(0).firstChildElement("params"));
   for (int i = 0; i < 2; ++i) {
     const QDomElement paramsElement = savedPages.at(i).firstChildElement("params");
     QVERIFY(!paramsElement.isNull());
@@ -369,6 +375,19 @@ void TestCoreQt::testContentBoxPropagationPersistsGeometry() {
   QCOMPARE(partiallyUpdated.size(), 2);
   QCOMPARE(page_layout::Params(partiallyUpdated.at(0).firstChildElement("params")).contentRect(), changedContent);
   QCOMPARE(page_layout::Params(partiallyUpdated.at(1).firstChildElement("params")).contentRect(), contentRects[1]);
+  const page_layout::Params updated(partiallyUpdated.at(0).firstChildElement("params"));
+  const QSizeF aggregate(page_layout::Utils::calcRectSizeMM(xform, pageRect));
+  const auto outputCenter = [&](const page_layout::Params& params) {
+    const QPolygonF content(xform.transformBack().map(params.contentRect()));
+    return xform.transform()
+        .map(page_layout::Utils::calcPageRectPhys(xform, content, params, aggregate))
+        .boundingRect()
+        .center();
+  };
+  const QPointF oldCenter(outputCenter(original));
+  const QPointF newCenter(outputCenter(updated));
+  QVERIFY(std::abs(oldCenter.x() - newCenter.x()) < 0.0001);
+  QVERIFY(std::abs(oldCenter.y() - newCenter.y()) < 0.0001);
 
   contentSettings->clearPageParams(pageIds[1]);
   ContentBoxPropagator(filter, cache).propagate(*pages);

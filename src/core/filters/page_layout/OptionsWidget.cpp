@@ -24,6 +24,7 @@
 #include "../../Utils.h"
 #include "ApplyDialog.h"
 #include "ApplyMarginsDialog.h"
+#include "Params.h"
 #include "ProjectPages.h"
 #include "Settings.h"
 #include "SettingsStore.h"
@@ -196,6 +197,8 @@ void OptionsWidget::postUpdateUI() {
   alignmentGroup->setEnabled(true);
 
   m_marginsMM = m_settings->getHardMarginsMM(m_pageId);
+  const std::unique_ptr<Params> params(m_settings->getPageParams(m_pageId));
+  placementWarning->setVisible(params && params->hasPlacementWarning());
   updateMarginsDisplay();
   updateSourceDpiDisplay();
 
@@ -215,6 +218,10 @@ void OptionsWidget::marginsSetExternally(const Margins& marginsMm) {
   }
 
   updateMarginsDisplay();
+}
+
+void OptionsWidget::acknowledgePlacementWarning() {
+  placementWarning->hide();
 }
 
 void OptionsWidget::onUnitsChanged(Units units) {
