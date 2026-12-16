@@ -5,6 +5,7 @@
 #include "SettingsDialog.h"
 
 #include <core/ApplicationSettings.h>
+#include <core/ColorSchemeManager.h>
 #include <core/ImageAllocationLimit.h>
 #include <core/SettingsStore.h>
 #include <tiff.h>
@@ -58,10 +59,6 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
   ui.colorSchemeBox->addItem(tr("Light"), "light");
   ui.colorSchemeBox->addItem(tr("Native"), "native");
   ui.colorSchemeBox->setCurrentIndex(ui.colorSchemeBox->findData(settings.getColorScheme()));
-  connect(ui.colorSchemeBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), [this](int) {
-    QMessageBox::information(this, tr("Information"),
-                             tr("ScanTailor need to be restarted to apply the color scheme changes."));
-  });
 
   ui.ollamaHostEdit->setText(settings.getOllamaHost());
   ui.ollamaPortSB->setValue(settings.getOllamaPort());
@@ -374,7 +371,6 @@ bool SettingsDialog::commitChanges() {
   settings.setAutoSaveProjectEnabled(ui.autoSaveProjectCB->isChecked());
   settings.setProjectBackupCount(ui.projectBackupCountSB->value());
   settings.setHighlightDeviationEnabled(ui.highlightDeviationCB->isChecked());
-  settings.setColorScheme(ui.colorSchemeBox->currentData().toString());
   if (!settings.setOllamaHost(ui.ollamaHostEdit->text())) {
     QMessageBox::warning(this, tr("Settings"), tr("The Ollama server address is invalid."));
     return false;
@@ -444,6 +440,11 @@ bool SettingsDialog::commitChanges() {
   if (!settings.setExternalToolSettings(tools)) {
     QMessageBox::warning(this, tr("Settings"), tr("The external tool settings could not be saved."));
     return false;
+  }
+  const QString colorScheme = ui.colorSchemeBox->currentData().toString();
+  if (settings.getColorScheme() != colorScheme) {
+    ColorSchemeManager::instance().setColorScheme(colorScheme);
+    settings.setColorScheme(colorScheme);
   }
   if (tools.tesseract != m_originalToolSettings.tesseract || tools.tessdata != m_originalToolSettings.tessdata) {
     emit tesseractSettingsChanged();

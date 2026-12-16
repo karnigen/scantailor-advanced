@@ -1086,6 +1086,42 @@ void TestMainWindowAsync::keyboardShortcutsShowConciseStageNames() {
   QVERIFY(shortcutHelp.contains("Alt+D"));
 }
 
+void TestMainWindowAsync::themeMenuSwitchesSchemesLive() {
+  const QPalette nativePalette = QApplication::palette();
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const QString originalTheme = settings.getColorScheme();
+  MainWindow window;
+  auto* dark = window.findChild<QAction*>(QStringLiteral("actionThemeDark"));
+  auto* light = window.findChild<QAction*>(QStringLiteral("actionThemeLight"));
+  auto* native = window.findChild<QAction*>(QStringLiteral("actionThemeNative"));
+  QVERIFY(window.m_viewMenu);
+  QVERIFY(dark && light && native);
+  QVERIFY(dark->isCheckable() && light->isCheckable() && native->isCheckable());
+
+  QAction* originalAction = originalTheme == QStringLiteral("dark")    ? dark
+                            : originalTheme == QStringLiteral("light") ? light
+                                                                       : native;
+  struct RestoreTheme {
+    QAction* action;
+    ~RestoreTheme() { action->trigger(); }
+  } restore{originalAction};
+
+  light->trigger();
+  QCOMPARE(settings.getColorScheme(), QStringLiteral("light"));
+  QVERIFY(light->isChecked());
+  QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(QStringLiteral("#F0F0F0")));
+
+  dark->trigger();
+  QCOMPARE(settings.getColorScheme(), QStringLiteral("dark"));
+  QVERIFY(dark->isChecked());
+  QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(QStringLiteral("#535353")));
+
+  native->trigger();
+  QCOMPARE(settings.getColorScheme(), QStringLiteral("native"));
+  QVERIFY(native->isChecked());
+  QCOMPARE(QApplication::palette(), nativePalette);
+}
+
 void TestMainWindowAsync::filterShortcutsUseCtrlNumberRow() {
   MainWindow window;
   for (int i = 1; i <= 9; ++i) {

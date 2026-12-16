@@ -5,6 +5,16 @@
 #include "ColorSchemeManager.h"
 
 #include <QApplication>
+#include <QStyle>
+#include <QStyleFactory>
+
+#include "ColorSchemeFactory.h"
+
+ColorSchemeManager::ColorSchemeManager() {
+  m_nativeStyleName = qApp->style()->objectName();
+  m_nativePalette = qApp->palette();
+  m_nativeStyleSheet = qApp->styleSheet();
+}
 
 ColorSchemeManager& ColorSchemeManager::instance() {
   static ColorSchemeManager instance;
@@ -14,16 +24,27 @@ ColorSchemeManager& ColorSchemeManager::instance() {
 void ColorSchemeManager::setColorScheme(const ColorScheme& colorScheme) {
   if (QStyle* style = colorScheme.getStyle()) {
     qApp->setStyle(style);
+  } else if (QStyle* nativeStyle = QStyleFactory::create(m_nativeStyleName)) {
+    qApp->setStyle(nativeStyle);
   }
   if (const QPalette* palette = colorScheme.getPalette()) {
     qApp->setPalette(*palette);
+  } else {
+    qApp->setPalette(m_nativePalette);
   }
   if (const QString* styleSheet = colorScheme.getStyleSheet()) {
     qApp->setStyleSheet(*styleSheet);
+  } else {
+    qApp->setStyleSheet(m_nativeStyleSheet);
   }
   if (const ColorScheme::ColorParams* colorParams = colorScheme.getColorParams()) {
     m_colorParams = std::make_unique<ColorScheme::ColorParams>(*colorParams);
   }
+}
+
+void ColorSchemeManager::setColorScheme(const QString& name) {
+  const auto colorScheme = ColorSchemeFactory().create(name);
+  setColorScheme(*colorScheme);
 }
 
 QBrush ColorSchemeManager::getColorParam(const QString& colorParam, const QBrush& defaultBrush) const {

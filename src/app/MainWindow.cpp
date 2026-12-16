@@ -7,6 +7,7 @@
 #include <config.h>
 
 #include <core/ApplicationSettings.h>
+#include <core/ColorSchemeManager.h>
 #include <core/IconProvider.h>
 #include <core/PathUtils.h>
 #include <core/SettingsStore.h>
@@ -294,6 +295,26 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
   actionQuit->setToolTip(tr("Exit %1. Shortcut: Ctrl+Q.").arg(QString::fromUtf8(APPLICATION_DISPLAY_NAME)));
   setupIcons();
   focusButton->setChecked(SettingsStore().boolValue("mainWindow/keepCurrentPageInView", true));
+
+  m_viewMenu = new QMenu(tr("View"), this);
+  m_viewMenu->setObjectName(QStringLiteral("menuView"));
+  auto* themeMenu = m_viewMenu->addMenu(tr("Theme"));
+  themeMenu->setObjectName(QStringLiteral("menuTheme"));
+  m_themeMenuActionGroup = new QActionGroup(this);
+  m_themeMenuActionGroup->setExclusive(true);
+  const auto addThemeAction = [this, themeMenu](const QString& label, const QString& theme, const QString& objectName) {
+    auto* action = themeMenu->addAction(label);
+    action->setObjectName(objectName);
+    action->setData(theme);
+    action->setCheckable(true);
+    m_themeMenuActionGroup->addAction(action);
+    connect(action, &QAction::triggered, this, [this, theme] { applyTheme(theme); });
+  };
+  addThemeAction(tr("Dark"), QStringLiteral("dark"), QStringLiteral("actionThemeDark"));
+  addThemeAction(tr("Light"), QStringLiteral("light"), QStringLiteral("actionThemeLight"));
+  addThemeAction(tr("Native"), QStringLiteral("native"), QStringLiteral("actionThemeNative"));
+  menuBar()->insertMenu(menuDebug->menuAction(), m_viewMenu);
+  updateThemeMenu();
 
   applyMenuMnemonics();
 
@@ -3005,6 +3026,7 @@ void MainWindow::onSettingsChanged() {
   ApplicationSettings& settings = ApplicationSettings::getInstance();
   bool needInvalidate = true;
 
+  updateThemeMenu();
   static_cast<Application*>(qApp)->installLanguage(settings.getLanguage());
 
   if (m_thumbnailCache) {
@@ -3029,6 +3051,23 @@ void MainWindow::onSettingsChanged() {
   }
 }
 
+void MainWindow::applyTheme(const QString& theme) {
+  ColorSchemeManager::instance().setColorScheme(theme);
+  ApplicationSettings::getInstance().setColorScheme(theme);
+  updateThemeMenu();
+  m_thumbSequence->invalidateAllThumbnails();
+}
+
+void MainWindow::updateThemeMenu() {
+  if (!m_themeMenuActionGroup) {
+    return;
+  }
+  const QString currentTheme = ApplicationSettings::getInstance().getColorScheme();
+  for (QAction* action : m_themeMenuActionGroup->actions()) {
+    action->setChecked(action->data().toString() == currentTheme);
+  }
+}
+
 void MainWindow::showKeyboardShortcuts() {
   QDialog dialog(this);
   dialog.setWindowTitle(tr("Keyboard Shortcuts"));
@@ -3045,7 +3084,7 @@ void MainWindow::showKeyboardShortcuts() {
   html += "<table width='100%' cellspacing='0' cellpadding='7'>";
   html += "<tr bgcolor='" + headerColor + "'><th align='left'>" + tr("Menu").toHtmlEscaped() + "</th><th align='left'>"
           + tr("Shortcut").toHtmlEscaped() + "</th></tr>";
-  for (QMenu* menu : {menuFile, menuDebug, menuHelp}) {
+  for (QMenu* menu : {menuFile, m_viewMenu, menuDebug, menuHelp}) {
     const QString title = menuTitleWithoutMnemonic(menu->title());
     const QString shortcut = QKeySequence::mnemonic(menu->menuAction()->text()).toString(QKeySequence::NativeText);
     html += "<tr><td style='border-bottom:1px solid " + borderColor + ";'>" + title.toHtmlEscaped()
@@ -3558,7 +3597,7 @@ void MainWindow::showCommandLineArguments() {
 
 void MainWindow::applyMenuMnemonics() {
   QSet<QChar> usedMnemonics;
-  for (QMenu* menu : {menuFile, menuDebug, menuHelp}) {
+  for (QMenu* menu : {menuFile, m_viewMenu, menuDebug, menuHelp}) {
     const QString title = menu->title();
     QChar currentMnemonic;
     const QString visibleTitle = menuTitleWithoutMnemonic(title, &currentMnemonic);

@@ -57,6 +57,8 @@ class ProjectReader;
 class DebugImages;
 class QDialog;
 class QDirIterator;
+class QActionGroup;
+class QMenu;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -115,6 +117,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   void warnAboutExternalImages();
 
   void navigatePages(int pageSteps, int pageStepSize);
+  void applyTheme(const QString& theme);
+  void updateThemeMenu();
 
  private slots:
 
@@ -488,6 +492,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   QObjectCleanupHandler m_optionsWidgetCleanup;
   QObjectCleanupHandler m_imageWidgetCleanup;
   std::unique_ptr<OutOfMemoryDialog> m_outOfMemoryDialog;
+  QMenu* m_viewMenu = nullptr;
+  QActionGroup* m_themeMenuActionGroup = nullptr;
   std::filesystem::path m_initialDirectory;
   int m_curFilter;
   int m_pendingFilter = -1;
