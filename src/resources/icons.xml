@@ -185,6 +185,9 @@
     <file state="off">:icons/six-spoked-asterisk-disabled.svg</file>
     <file state="on">:icons/six-spoked-asterisk.svg</file>
   </icon>
+  <icon name="warning-triangle">
+    <file>:/icons/warning-triangle.svg</file>
+  </icon>
   <icon name="diminishing-glass" styled="on">
     <file>:icons/diminishing-glass.svg</file>
   </icon>

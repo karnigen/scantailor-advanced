@@ -5171,7 +5171,7 @@ void MainWindow::setupIcons() {
   thumbColumnViewBtn->setIcon(iconProvider.getIcon("column-view"));
   pauseSortingBtn->setIcon(iconProvider.getIcon("stop"));
   sortingOrderBtn->setIcon(iconProvider.getIcon("sorting-order"));
-  deviationHighlightingBtn->setIcon(iconProvider.getIcon("six-spoked-asterisk"));
+  deviationHighlightingBtn->setIcon(iconProvider.getIcon("warning-triangle"));
   diminishThumbnailsBtn->setIcon(iconProvider.getIcon("diminishing-glass"));
   magnifyThumbnailsBtn->setIcon(iconProvider.getIcon("magnifying-glass"));
 }
