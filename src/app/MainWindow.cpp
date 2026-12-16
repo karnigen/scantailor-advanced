@@ -4586,18 +4586,20 @@ void MainWindow::updateSavedSettingsIndicators(const ProjectSettingsSnapshot& cu
   }
 
   const std::set<PageId> changedPages(difference.changedPages.begin(), difference.changedPages.end());
-  for (const PageId& pageId : m_projectSettingsChangedPages) {
+  const std::set<PageId> previouslyChangedPages(m_projectSettingsChangedPages);
+  m_projectSettingsChangedPages = changedPages;
+
+  for (const PageId& pageId : previouslyChangedPages) {
     if (changedPages.find(pageId) == changedPages.end()) {
       m_thumbSequence->invalidateThumbnail(pageId);
     }
   }
   for (const PageId& pageId : changedPages) {
-    if (m_projectSettingsChangedPages.find(pageId) == m_projectSettingsChangedPages.end()) {
+    if (previouslyChangedPages.find(pageId) == previouslyChangedPages.end()) {
       m_thumbSequence->invalidateThumbnail(pageId);
     }
   }
 
-  m_projectSettingsChangedPages = changedPages;
   m_changedFilterSettings = std::move(difference.changedFilters);
   filterList->setFilterSettingsChanged(m_changedFilterSettings);
 
