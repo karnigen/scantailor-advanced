@@ -571,7 +571,8 @@ QPolygonF clipContentPolyToRect(const QPolygonF& contentPoly, const QRect& image
   const QRectF r(imageRect);
   QPolygonF rectPoly;
   rectPoly << r.topLeft() << r.topRight() << r.bottomRight() << r.bottomLeft();
-  return contentPoly.intersected(rectPoly);
+  // Avoid degenerate clipping when reverse-transformed edges are fractions of a pixel off the image border.
+  return PolygonUtils::round(contentPoly).intersected(rectPoly);
 }
 }  // namespace
 

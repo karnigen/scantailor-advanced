@@ -1,4 +1,5 @@
 set(sources
+    TestContentBoxFinder.cpp
     TestContentSpanFinder.cpp
     TestDefaultParamsProfileManager.cpp
     TestDeskewParams.cpp
