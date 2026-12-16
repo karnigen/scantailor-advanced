@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QPolygonF>
 #include <atomic>
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <memory>
@@ -33,6 +34,11 @@ class Filter final : public AbstractFilter {
   Q_DECLARE_TR_FUNCTIONS(document_ocr::Filter)
 
  public:
+  struct ConfirmationUpdate {
+    bool changed = false;
+    std::size_t skippedWithoutCurrentOcr = 0;
+  };
+
   Filter();
   ~Filter() override;
   QString getName() const override { return tr("Document OCR"); }
@@ -50,7 +56,7 @@ class Filter final : public AbstractFilter {
   ThumbnailStatus thumbnailStatus(const PageId& id) const;
   std::optional<Page> pageData(const PageId& id) const;
   bool pageConfirmed(const PageId& id) const;
-  bool setConfirmedPages(const std::set<PageId>& ids, bool confirmed);
+  ConfirmationUpdate setConfirmedPages(const std::set<PageId>& ids, bool confirmed);
   OptionsWidget* optionsWidget() const { return m_options.get(); }
 
  private:

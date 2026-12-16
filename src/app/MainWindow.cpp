@@ -1885,9 +1885,14 @@ void MainWindow::showDocumentOcrConfirmationDialog() {
                                    filter->pageConfirmed(currentPage.id()));
   if (dialog.exec() == QDialog::Accepted) {
     const std::set<PageId> pages = dialog.selectedPages();
-    const bool changed = filter->setConfirmedPages(pages, dialog.confirmationValue());
-    if (changed && pages.find(currentPage.id()) != pages.end()) {
+    const auto update = filter->setConfirmedPages(pages, dialog.confirmationValue());
+    if (update.changed && pages.find(currentPage.id()) != pages.end()) {
       emit filter->optionsWidget()->reloadRequested();
+    }
+    if (update.skippedWithoutCurrentOcr > 0) {
+      QMessageBox::warning(this, tr("Apply page confirmation"),
+                           tr("%1 page(s) were left unconfirmed because they have no current OCR text. Run OCR first.")
+                               .arg(static_cast<qulonglong>(update.skippedWithoutCurrentOcr)));
     }
   }
 }
@@ -2320,14 +2325,32 @@ void MainWindow::updateDocumentOcrConfirmationStats() {
   }
 
   const PageSequence pages = m_thumbSequence->toPageSequence();
-  std::size_t unconfirmedPages = 0;
+  document_ocr::ProjectStatistics statistics;
+  statistics.totalPages = static_cast<std::size_t>(pages.numPages());
   const auto filter = m_stages->documentOcrFilter();
   for (const PageInfo& page : pages) {
-    if (!filter->pageConfirmed(page.id())) {
-      ++unconfirmedPages;
+    const auto pageData = filter->pageData(page.id());
+    if (pageData && !pageData->paragraphs.isEmpty()) {
+      ++statistics.pagesWithText;
+      if (pageData->confirmed) {
+        ++statistics.confirmedPages;
+      } else {
+        ++statistics.pagesAwaitingReview;
+      }
+      if (pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NoText) {
+        ++statistics.noTextAttemptsWithText;
+      } else if (pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::Failed) {
+        ++statistics.failedAttemptsWithText;
+      }
+    } else if (!pageData || pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NotAttempted) {
+      ++statistics.pagesNotRun;
+    } else if (pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NoText) {
+      ++statistics.pagesWithoutText;
+    } else {
+      ++statistics.failedPagesWithoutText;
     }
   }
-  options->setConfirmationStats(unconfirmedPages, pages.numPages());
+  options->setProjectStatistics(statistics);
 }
 
 void MainWindow::startBatchProcessing() {

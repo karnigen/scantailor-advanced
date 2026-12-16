@@ -18,6 +18,18 @@ class QPushButton;
 class CollapsibleGroupBox;
 
 namespace document_ocr {
+struct ProjectStatistics {
+  std::size_t totalPages = 0;
+  std::size_t pagesWithText = 0;
+  std::size_t confirmedPages = 0;
+  std::size_t pagesAwaitingReview = 0;
+  std::size_t pagesNotRun = 0;
+  std::size_t pagesWithoutText = 0;
+  std::size_t failedPagesWithoutText = 0;
+  std::size_t noTextAttemptsWithText = 0;
+  std::size_t failedAttemptsWithText = 0;
+};
+
 class OptionsWidget : public FilterOptionsWidget {
   Q_OBJECT
 
@@ -28,7 +40,7 @@ class OptionsWidget : public FilterOptionsWidget {
   bool recognitionActive() const { return m_recognitionActive; }
   void setProgress(const QString& text, int completed = -1, int total = -1);
   void clearProgress();
-  void setConfirmationStats(std::size_t unconfirmedPages, std::size_t totalPages);
+  void setProjectStatistics(const ProjectStatistics& statistics);
   void setPageContext(Page page,
                       QString projectLanguages,
                       QStringList installedLanguages,

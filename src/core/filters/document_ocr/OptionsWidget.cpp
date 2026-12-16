@@ -93,9 +93,11 @@ OptionsWidget::OptionsWidget()
   m_reviewGroup->setToolTip(tr("Confirm pages to lock their OCR text, or export OCR input images."));
   auto* reviewLayout = new QVBoxLayout(m_reviewGroup);
   m_confirmationStats->setObjectName(QStringLiteral("documentOcrConfirmationStats"));
-  m_confirmationStats->setAccessibleName(tr("Unconfirmed page count"));
+  m_confirmationStats->setAccessibleName(tr("Document OCR page statistics"));
   m_confirmationStats->setWordWrap(true);
-  m_confirmationStats->setToolTip(tr("Number of project pages that are not confirmed."));
+  m_confirmationStats->setToolTip(
+      tr("Pages without saved Tesseract text are split into not run, no text found, and failed. A failed rerun can "
+         "leave previous Tesseract text available."));
   reviewLayout->addWidget(m_confirmationStats);
   m_confirm->setObjectName(QStringLiteral("documentOcrConfirmed"));
   m_confirm->setToolTip(tr("Confirmed pages are locked against OCR and text edits. Uncheck to unlock this page."));
@@ -159,11 +161,25 @@ void OptionsWidget::clearProgress() {
   setProgress(QString());
 }
 
-void OptionsWidget::setConfirmationStats(const std::size_t unconfirmedPages, const std::size_t totalPages) {
-  m_confirmationStats->setText(tr("Unconfirmed pages: %1 / %2")
-                                   .arg(static_cast<qulonglong>(unconfirmedPages))
-                                   .arg(static_cast<qulonglong>(totalPages)));
-  m_confirmationStats->setVisible(totalPages > 0);
+void OptionsWidget::setProjectStatistics(const ProjectStatistics& statistics) {
+  QString text = tr("Tesseract text: %1 page(s) (%2 confirmed, %3 to review).\n"
+                    "No Tesseract text: %4 not run, %5 found none, %6 failed.")
+                     .arg(static_cast<qulonglong>(statistics.pagesWithText))
+                     .arg(static_cast<qulonglong>(statistics.confirmedPages))
+                     .arg(static_cast<qulonglong>(statistics.pagesAwaitingReview))
+                     .arg(static_cast<qulonglong>(statistics.pagesNotRun))
+                     .arg(static_cast<qulonglong>(statistics.pagesWithoutText))
+                     .arg(static_cast<qulonglong>(statistics.failedPagesWithoutText));
+  if (statistics.failedAttemptsWithText > 0) {
+    text.append(tr("\nA failed rerun retained earlier Tesseract text on %1 page(s).")
+                    .arg(static_cast<qulonglong>(statistics.failedAttemptsWithText)));
+  }
+  if (statistics.noTextAttemptsWithText > 0) {
+    text.append(tr("\nTesseract returned no text on %1 page(s) with earlier text retained.")
+                    .arg(static_cast<qulonglong>(statistics.noTextAttemptsWithText)));
+  }
+  m_confirmationStats->setText(text);
+  m_confirmationStats->setVisible(statistics.totalPages > 0);
 }
 
 void OptionsWidget::setPageContext(Page page,

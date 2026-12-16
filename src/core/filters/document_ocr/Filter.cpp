@@ -238,6 +238,10 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
       qWarning() << "Invalid document OCR entry for page" << el.attribute("id");
       continue;
     }
+    if (page->confirmed && page->paragraphs.isEmpty()) {
+      qWarning() << "Clearing Document OCR confirmation without OCR text for page" << el.attribute("id");
+      page->confirmed = false;
+    }
     m_pages.emplace(id, std::move(*page));
   }
 }
@@ -287,30 +291,31 @@ bool Filter::pageConfirmed(const PageId& id) const {
   return it != m_pages.end() && it->second.confirmed;
 }
 
-bool Filter::setConfirmedPages(const std::set<PageId>& ids, const bool confirmed) {
-  bool changed = false;
+Filter::ConfirmationUpdate Filter::setConfirmedPages(const std::set<PageId>& ids, const bool confirmed) {
+  ConfirmationUpdate update;
   for (const PageId& id : ids) {
     if (id.isNull()) {
       continue;
     }
     auto it = m_pages.find(id);
+    if (confirmed && (it == m_pages.end() || it->second.paragraphs.isEmpty() || it->second.stale)) {
+      ++update.skippedWithoutCurrentOcr;
+      continue;
+    }
     if (it == m_pages.end()) {
-      if (!confirmed) {
-        continue;
-      }
-      it = m_pages.emplace(id, Page{}).first;
+      continue;
     }
     Page& page = it->second;
     if (page.confirmed != confirmed) {
       page.confirmed = confirmed;
-      changed = true;
+      update.changed = true;
     }
   }
-  if (changed) {
+  if (update.changed) {
     emit m_options->projectSettingsChanged();
     emit m_options->invalidateAllThumbnails();
   }
-  return changed;
+  return update;
 }
 
 class Task::Result final : public FilterResult {
@@ -325,9 +330,6 @@ class Task::Result final : public FilterResult {
     if (rasterExport) {
       return;
     }
-    if (!backgroundRecognition && image.isNull()) {
-      return;
-    }
     if (!backgroundRecognition) {
       owner->m_options->clearProgress();
     }
@@ -340,7 +342,7 @@ class Task::Result final : public FilterResult {
       emit owner->m_options->projectSettingsChanged();
       emit owner->m_options->invalidateAllThumbnails();
     }
-    if (backgroundRecognition) {
+    if (backgroundRecognition || image.isNull()) {
       return;
     }
     auto* editor = new Editor;
@@ -418,6 +420,13 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     return result;
   }
   result->page = m_page;
+  const bool fullPageAttempt = m_forceRecognition || (m_request && m_request->paragraph < 0);
+  const auto recordAttemptFailure = [&] {
+    if (fullPageAttempt) {
+      result->page.lastOcrAttempt = OcrAttemptStatus::Failed;
+      result->changed = true;
+    }
+  };
   if (m_forceRecognition && result->page.confirmed) {
     result->message = Filter::tr("Confirmed page skipped.");
     return result;
@@ -427,16 +436,24 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     if (!file.open(QIODevice::ReadOnly)) {
       result->failed = true;
       result->message = file.errorString();
+      recordAttemptFailure();
       return result;
     }
     result->image = TiffReader::readImage(file);
     if (result->image.isNull()) {
       result->failed = true;
       result->message = Filter::tr("Failed to read the processed Output TIFF for OCR.");
+      recordAttemptFailure();
       return result;
     }
   } else {
     result->image = pageRaster(data);
+  }
+  if (result->image.isNull()) {
+    result->failed = true;
+    result->message = Filter::tr("Failed to read the processed Output image for OCR.");
+    recordAttemptFailure();
+    return result;
   }
   result->key = rasterKey(result->image, status);
   if (result->rasterExport) {
@@ -476,6 +493,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     const QString& languages = m_request ? m_request->languages : m_forceLanguages;
     if (m_request && result->key != m_request->geometry) {
       result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
+      recordAttemptFailure();
     } else if (index >= 0 && page.model != QStringLiteral("tesseract")) {
       result->message = Filter::tr("Run full-page Tesseract OCR before recognizing a paragraph from this model.");
     } else if (index >= 0 && (page.stale || index >= page.paragraphs.size())) {
@@ -492,7 +510,13 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         result->message.clear();
         if (recognized.isEmpty()) {
           result->message = Filter::tr("No text was found. Existing text was kept.");
-          result->failed = m_forceRecognition;
+          if (index < 0) {
+            page.lastOcrAttempt = OcrAttemptStatus::NoText;
+            page.recognitionStatistics = statistics;
+            page.hasRecognitionStatistics = true;
+            statisticsPersisted = true;
+            result->changed = true;
+          }
         } else {
           const Dpi recognizedDpi(Dpm(result->image));
           page.rasterSize = result->image.size();
@@ -504,6 +528,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
             page.model = QStringLiteral("tesseract");
             page.recognitionStatistics = statistics;
             page.hasRecognitionStatistics = true;
+            page.lastOcrAttempt = OcrAttemptStatus::TextFound;
             statisticsPersisted = true;
           } else {
             auto& target = page.paragraphs[index];
@@ -522,6 +547,9 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       } else {
         result->message = recognitionError;
         result->failed = true;
+        if (index < 0) {
+          recordAttemptFailure();
+        }
       }
       const QString summary = statisticsSummary(statistics);
       if (!summary.isEmpty() && !statisticsPersisted) {

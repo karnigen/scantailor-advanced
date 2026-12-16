@@ -40,6 +40,7 @@ TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific re
   CHECK(restored->confirmed);
   CHECK(restored->geometryKey == page.geometryKey);
   CHECK(restored->model == "tesseract");
+  CHECK(restored->lastOcrAttempt == OcrAttemptStatus::NotAttempted);
   CHECK(restored->paragraphs.first().recognizedWith == "ces+deu");
   CHECK(restored->paragraphs.first().lines.first().words.first().text == QStringLiteral("číslo"));
 
@@ -56,6 +57,80 @@ TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific re
 
   doc.elementsByTagName("word").at(1).toElement().setAttribute("w", "-1");
   CHECK_FALSE(fromXml(doc.documentElement()));
+}
+
+TEST_CASE("Document OCR parses legacy empty confirmations for recovery", "[document-ocr]") {
+  using namespace document_ocr;
+  Page confirmedPage;
+  confirmedPage.confirmed = true;
+
+  QDomDocument doc;
+  doc.appendChild(toXml(confirmedPage, doc));
+  const auto restored = fromXml(doc.documentElement());
+  REQUIRE(restored);
+  CHECK(restored->confirmed);
+  CHECK(restored->geometryKey.isEmpty());
+  CHECK_FALSE(hasOcrResult(*restored));
+
+  Page invalidPage;
+  Paragraph paragraph;
+  paragraph.box = QRect(5, 10, 80, 20);
+  invalidPage.paragraphs.append(paragraph);
+  QDomDocument invalidDoc;
+  invalidDoc.appendChild(toXml(invalidPage, invalidDoc));
+  CHECK_FALSE(fromXml(invalidDoc.documentElement()));
+}
+
+TEST_CASE("Document OCR persists empty and failed full-page attempts", "[document-ocr]") {
+  using namespace document_ocr;
+  Page noText;
+  noText.lastOcrAttempt = OcrAttemptStatus::NoText;
+  noText.hasRecognitionStatistics = true;
+  noText.recognitionStatistics.otsuAttempted = true;
+  noText.recognitionStatistics.otsuCompleted = true;
+
+  QDomDocument doc;
+  doc.appendChild(toXml(noText, doc));
+  const auto restoredNoText = fromXml(doc.documentElement());
+  REQUIRE(restoredNoText);
+  CHECK(restoredNoText->lastOcrAttempt == OcrAttemptStatus::NoText);
+  CHECK(restoredNoText->hasRecognitionStatistics);
+  CHECK(restoredNoText->recognitionStatistics.otsuBoxes == 0);
+
+  noText.geometryKey = "previous-ocr-geometry";
+  Paragraph previousText;
+  previousText.box = QRect(5, 10, 80, 20);
+  noText.paragraphs.append(previousText);
+  QDomDocument noTextWithSavedTextDoc;
+  noTextWithSavedTextDoc.appendChild(toXml(noText, noTextWithSavedTextDoc));
+  const auto restoredNoTextWithSavedText = fromXml(noTextWithSavedTextDoc.documentElement());
+  REQUIRE(restoredNoTextWithSavedText);
+  CHECK(restoredNoTextWithSavedText->lastOcrAttempt == OcrAttemptStatus::NoText);
+  REQUIRE(restoredNoTextWithSavedText->paragraphs.size() == 1);
+  CHECK(restoredNoTextWithSavedText->paragraphs.first().box == previousText.box);
+
+  Page failed;
+  failed.lastOcrAttempt = OcrAttemptStatus::Failed;
+  QDomDocument failedDoc;
+  failedDoc.appendChild(toXml(failed, failedDoc));
+  const auto restoredFailure = fromXml(failedDoc.documentElement());
+  REQUIRE(restoredFailure);
+  CHECK(restoredFailure->lastOcrAttempt == OcrAttemptStatus::Failed);
+
+  failed.geometryKey = "previous-ocr-geometry";
+  Paragraph failedPreviousText;
+  failedPreviousText.box = QRect(5, 10, 80, 20);
+  failed.paragraphs.append(failedPreviousText);
+  QDomDocument retainedDoc;
+  retainedDoc.appendChild(toXml(failed, retainedDoc));
+  const auto restoredRetainedText = fromXml(retainedDoc.documentElement());
+  REQUIRE(restoredRetainedText);
+  CHECK(restoredRetainedText->lastOcrAttempt == OcrAttemptStatus::Failed);
+  REQUIRE(restoredRetainedText->paragraphs.size() == 1);
+  CHECK(restoredRetainedText->paragraphs.first().box == failedPreviousText.box);
+
+  failedDoc.documentElement().setAttribute("last-ocr-attempt", QStringLiteral("unknown"));
+  CHECK_FALSE(fromXml(failedDoc.documentElement()));
 }
 
 TEST_CASE("Document OCR thumbnail status recognizes saved outputs", "[document-ocr]") {

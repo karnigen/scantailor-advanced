@@ -599,8 +599,19 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QVERIFY(recognizeParagraph && recognizeParagraph->isEnabled());
   QVERIFY(correctWord && correctWord->isEnabled());
   QVERIFY(!checkbox->isChecked());
-  options.setConfirmationStats(2, 5);
-  QCOMPARE(confirmationStats->text(), QStringLiteral("Unconfirmed pages: 2 / 5"));
+  document_ocr::ProjectStatistics statistics;
+  statistics.totalPages = 5;
+  statistics.pagesWithText = 3;
+  statistics.confirmedPages = 1;
+  statistics.pagesAwaitingReview = 2;
+  statistics.pagesNotRun = 1;
+  statistics.pagesWithoutText = 1;
+  statistics.noTextAttemptsWithText = 1;
+  options.setProjectStatistics(statistics);
+  QCOMPARE(confirmationStats->text(), QStringLiteral("Tesseract text: 3 page(s) (1 confirmed, 2 to review).\n"
+                                                     "No Tesseract text: 1 not run, 1 found none, 0 failed.\n"
+                                                     "Tesseract returned no text on 1 page(s) with earlier text "
+                                                     "retained."));
   checkbox->setChecked(true);
   QVERIFY(confirmed);
   QVERIFY(checkbox->isChecked());
@@ -679,13 +690,14 @@ void TestUxQt::testDocumentOcrApplyDialogScopes() {
   QVERIFY(rasterExport.clearExistingRasterPngs());
 
   document_ocr::Filter filter;
-  QVERIFY(filter.setConfirmedPages(selected, true));
-  QVERIFY(filter.pageConfirmed(first));
-  QCOMPARE(filter.thumbnailStatus(first), ThumbnailStatus::Confirmed);
-  QVERIFY(filter.setConfirmedPages(selected, false));
+  const auto confirmationUpdate = filter.setConfirmedPages(selected, true);
+  QVERIFY(!confirmationUpdate.changed);
+  QCOMPARE(confirmationUpdate.skippedWithoutCurrentOcr, std::size_t(2));
   QVERIFY(!filter.pageConfirmed(first));
   QCOMPARE(filter.thumbnailStatus(first), ThumbnailStatus::None);
-  QVERIFY(!filter.setConfirmedPages(selected, false));
+  const auto unconfirmation = filter.setConfirmedPages(selected, false);
+  QVERIFY(!unconfirmation.changed);
+  QCOMPARE(unconfirmation.skippedWithoutCurrentOcr, std::size_t(0));
 }
 
 void TestUxQt::testExternalToolSettingsAndChecks() {

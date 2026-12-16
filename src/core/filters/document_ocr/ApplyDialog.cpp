@@ -115,7 +115,8 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     m_confirmed = new QCheckBox(tr("Confirmed page"), this);
     m_confirmed->setObjectName(QStringLiteral("documentOcrConfirmationValue"));
     m_confirmed->setChecked(currentConfirmation);
-    m_confirmed->setToolTip(tr("Set whether the selected pages are locked against OCR and text edits."));
+    m_confirmed->setToolTip(
+        tr("Only pages with current OCR text can be confirmed. Pages without current OCR text remain unconfirmed."));
     layout->addWidget(m_confirmed);
   }
 

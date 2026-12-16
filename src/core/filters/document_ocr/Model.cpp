@@ -296,6 +296,13 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
   root.setAttribute("geometry", QString::fromLatin1(page.geometryKey));
   root.setAttribute("model", page.model);
   root.setAttribute("confirmed", page.confirmed ? 1 : 0);
+  if (page.lastOcrAttempt == OcrAttemptStatus::TextFound) {
+    root.setAttribute("last-ocr-attempt", QStringLiteral("text-found"));
+  } else if (page.lastOcrAttempt == OcrAttemptStatus::NoText) {
+    root.setAttribute("last-ocr-attempt", QStringLiteral("no-text"));
+  } else if (page.lastOcrAttempt == OcrAttemptStatus::Failed) {
+    root.setAttribute("last-ocr-attempt", QStringLiteral("failed"));
+  }
   if (!page.rasterSize.isEmpty()) {
     root.setAttribute("raster-width", page.rasterSize.width());
     root.setAttribute("raster-height", page.rasterSize.height());
@@ -344,7 +351,7 @@ std::optional<Page> fromXml(const QDomElement& root) {
   Page page;
   page.geometryKey = root.attribute("geometry").toLatin1();
   page.model = root.attribute("model", QStringLiteral("tesseract"));
-  if (page.geometryKey.isEmpty() || page.model.isEmpty()) {
+  if (page.model.isEmpty()) {
     return std::nullopt;
   }
   bool rasterWidthOk = true;
@@ -362,6 +369,16 @@ std::optional<Page> fromXml(const QDomElement& root) {
     return std::nullopt;
   }
   page.confirmed = root.attribute("confirmed") == "1";
+  const QString lastOcrAttempt = root.attribute("last-ocr-attempt");
+  if (lastOcrAttempt == QStringLiteral("text-found")) {
+    page.lastOcrAttempt = OcrAttemptStatus::TextFound;
+  } else if (lastOcrAttempt == QStringLiteral("no-text")) {
+    page.lastOcrAttempt = OcrAttemptStatus::NoText;
+  } else if (lastOcrAttempt == QStringLiteral("failed")) {
+    page.lastOcrAttempt = OcrAttemptStatus::Failed;
+  } else if (!lastOcrAttempt.isEmpty()) {
+    return std::nullopt;
+  }
   for (auto par = root.firstChildElement("paragraph"); !par.isNull(); par = par.nextSiblingElement("paragraph")) {
     Paragraph p;
     p.box = readBox(par);
@@ -418,6 +435,12 @@ std::optional<Page> fromXml(const QDomElement& root) {
       return std::nullopt;
     }
     page.modelResults.emplace(result.model, std::move(result));
+  }
+  if (page.lastOcrAttempt == OcrAttemptStatus::TextFound && page.paragraphs.isEmpty()) {
+    return std::nullopt;
+  }
+  if (page.geometryKey.isEmpty() && hasOcrResult(page)) {
+    return std::nullopt;
   }
   return page;
 }

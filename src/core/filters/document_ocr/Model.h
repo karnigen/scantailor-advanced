@@ -53,6 +53,13 @@ struct RecognitionStatistics {
   qint64 totalMilliseconds = 0;
 };
 
+enum class OcrAttemptStatus {
+  NotAttempted,
+  TextFound,
+  NoText,
+  Failed,
+};
+
 struct UncertainReading {
   QString bestReading;
   QString location;
@@ -89,6 +96,7 @@ struct Page {
   int rasterDpiY = 0;
   RecognitionStatistics recognitionStatistics;
   std::map<QString, OcrModelResult> modelResults;
+  OcrAttemptStatus lastOcrAttempt = OcrAttemptStatus::NotAttempted;
   bool confirmed = false;
   bool stale = false;
   bool hasRecognitionStatistics = false;
