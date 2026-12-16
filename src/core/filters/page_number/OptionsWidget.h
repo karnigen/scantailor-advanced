@@ -41,6 +41,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void preUpdateUI(const PageId& pageId);
   void postUpdateUI();
   void refreshPageNumberOcrModel();
+  void setOutputDirectory(const QString& outputDirectory, const QString& projectDirectory);
   void setManualRecognitionActive(bool active);
   void setCurrentImageTransform(const QSize& originalImageSize,
                                 const QTransform& imageToFiltered,
@@ -89,6 +90,7 @@ class OptionsWidget : public FilterOptionsWidget {
   std::shared_ptr<ProjectPages> m_pages;
   PageSelectionAccessor m_pageSelectionAccessor;
   PageId m_pageId;
+  QString m_regionOutputDirectoryDescription;
   QSize m_originalImageSize;
   QTransform m_imageToFiltered;
   QRectF m_filteredBounds;

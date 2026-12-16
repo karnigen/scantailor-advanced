@@ -28,6 +28,16 @@
     </widget>
    </item>
    <item>
+    <widget class="QLabel" name="outputDirectoryLabel">
+     <property name="text">
+      <string>Output folder:</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
     <widget class="QCheckBox" name="clearOutputDirectoryCheckBox">
      <property name="toolTip">
       <string>Delete the contents of the project's num_reg directory before saving.</string>

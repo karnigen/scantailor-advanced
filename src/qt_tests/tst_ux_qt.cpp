@@ -1981,11 +1981,15 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
 void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
   auto settings = std::make_shared<page_number::Settings>();
   auto pages = std::make_shared<ProjectPages>();
+  const QTemporaryDir projectDirectory;
+  QVERIFY(projectDirectory.isValid());
+  const QString outputDirectory = QDir(projectDirectory.path()).filePath(QStringLiteral("out"));
   const PageSelectionAccessor pageSelectionAccessor(std::make_shared<EmptyPageSelectionProvider>());
   const PageId pageId(ImageId(std::filesystem::path("region-export.tif")));
   QVERIFY(settings->setRegionForPage(pageId, QRectF(0.25, 0.25, 0.5, 0.5)));
 
   page_number::OptionsWidget widget(settings, pages, pageSelectionAccessor);
+  widget.setOutputDirectory(outputDirectory, projectDirectory.path());
   widget.preUpdateUI(pageId);
   QImage sourceImage(8, 8, QImage::Format_RGB32);
   widget.setCurrentImageTransform(sourceImage.size(), QTransform(), QRectF(0.0, 0.0, 8.0, 8.0));
@@ -2008,6 +2012,21 @@ void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
   QVERIFY(saveButton->parentWidget() == regionGroup);
   QVERIFY(saveButton->isEnabled());
   QCOMPARE(saveButton->text(), QStringLiteral("Save region..."));
+  const QString expectedOutputDirectory = QDir::toNativeSeparators(QStringLiteral("out/num_reg"));
+  const QString expectedOutputDescription
+      = QStringLiteral("Output folder (relative to project): %1").arg(expectedOutputDirectory);
+  QVERIFY(saveButton->toolTip().contains(expectedOutputDescription));
+  const QString rootOutputDirectoryPath = QDir(QDir::rootPath()).filePath(QStringLiteral("num_reg"));
+  const QString rootOutputDirectory = QDir::toNativeSeparators(rootOutputDirectoryPath);
+  const QString deepProjectDirectory
+      = QDir(projectDirectory.path()).filePath(QStringLiteral("a/very/long/project/directory/for/testing"));
+  const QString rootRelativePath = QDir(deepProjectDirectory).relativeFilePath(rootOutputDirectoryPath);
+  QVERIFY(rootRelativePath.size() >= rootOutputDirectory.size());
+  widget.setOutputDirectory(QDir::rootPath(), deepProjectDirectory);
+  QCOMPARE(saveButton->toolTip(), QStringLiteral("Save page-number region images without running OCR.\n"
+                                                 "Output folder: %1")
+                                      .arg(rootOutputDirectory));
+  widget.setOutputDirectory(outputDirectory, projectDirectory.path());
   regionGroup->setCollapsed(false);
   widget.resize(420, 800);
   widget.show();
@@ -2017,6 +2036,9 @@ void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
 
   auto* dialog = widget.findChild<QDialog*>(QStringLiteral("savePageNumberRegionsDialog"));
   QVERIFY(dialog);
+  auto* outputDirectoryLabel = dialog->findChild<QLabel*>(QStringLiteral("outputDirectoryLabel"));
+  QVERIFY(outputDirectoryLabel);
+  QCOMPARE(outputDirectoryLabel->text(), expectedOutputDescription);
   auto* clearOutputCheckBox = dialog->findChild<QCheckBox*>(QStringLiteral("clearOutputDirectoryCheckBox"));
   QVERIFY(clearOutputCheckBox);
   clearOutputCheckBox->setChecked(true);

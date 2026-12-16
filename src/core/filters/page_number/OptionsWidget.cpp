@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QCursor>
+#include <QDir>
 #include <QDoubleSpinBox>
 #include <QEvent>
 #include <QFileInfo>
@@ -215,7 +216,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_heightSpin->setToolTip(heightLabel->toolTip());
   regionForm->addRow(heightLabel, m_heightSpin);
   m_saveRegionButton->setObjectName(QStringLiteral("savePageNumberRegion"));
-  m_saveRegionButton->setToolTip(tr("Save page-number region images without running OCR."));
+  m_regionOutputDirectoryDescription = tr("Output folder: not configured");
+  m_saveRegionButton->setToolTip(
+      tr("Save page-number region images without running OCR.\n%1").arg(m_regionOutputDirectoryDescription));
   m_saveRegionButton->setEnabled(false);
   m_applyToButton->setObjectName(QStringLiteral("applyPageNumberRegion"));
   auto* regionActionsLayout = new QHBoxLayout;
@@ -396,6 +399,29 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
 void OptionsWidget::refreshPageNumberOcrModel() {
   updateResultMessage();
   updateSummary();
+}
+
+void OptionsWidget::setOutputDirectory(const QString& outputDirectory, const QString& projectDirectory) {
+  if (outputDirectory.isEmpty()) {
+    m_regionOutputDirectoryDescription = tr("Output folder: not configured");
+  } else {
+    const QString regionOutputDirectory = QDir(outputDirectory).absoluteFilePath(QStringLiteral("num_reg"));
+    QString displayPath = QDir::toNativeSeparators(regionOutputDirectory);
+    bool relativeToProject = false;
+    if (!projectDirectory.isEmpty()) {
+      const QString relativePath = QDir(QDir(projectDirectory).absolutePath()).relativeFilePath(regionOutputDirectory);
+      const QString nativeRelativePath = QDir::toNativeSeparators(relativePath);
+      if (!nativeRelativePath.isEmpty() && nativeRelativePath.size() < displayPath.size()) {
+        displayPath = nativeRelativePath;
+        relativeToProject = true;
+      }
+    }
+    m_regionOutputDirectoryDescription = relativeToProject
+                                             ? tr("Output folder (relative to project): %1").arg(displayPath)
+                                             : tr("Output folder: %1").arg(displayPath);
+  }
+  m_saveRegionButton->setToolTip(
+      tr("Save page-number region images without running OCR.\n%1").arg(m_regionOutputDirectoryDescription));
 }
 
 void OptionsWidget::postUpdateUI() {
@@ -844,7 +870,7 @@ void OptionsWidget::showApplyToDialog() {
 }
 
 void OptionsWidget::showSaveDialog() {
-  auto* dialog = new SaveDialog(this, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = new SaveDialog(this, m_pageId, m_pageSelectionAccessor, m_regionOutputDirectoryDescription);
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   connect(dialog, &SaveDialog::saveRequested, this, &OptionsWidget::saveRegionImagesRequested);
   dialog->show();

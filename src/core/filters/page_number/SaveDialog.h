@@ -5,6 +5,7 @@
 
 #include <QButtonGroup>
 #include <QDialog>
+#include <QString>
 
 #include <set>
 
@@ -20,7 +21,10 @@ class SaveDialog : public QDialog, private Ui::SaveDialog {
   Q_OBJECT
 
  public:
-  SaveDialog(QWidget* parent, const PageId& currentPage, const PageSelectionAccessor& pageSelectionAccessor);
+  SaveDialog(QWidget* parent,
+             const PageId& currentPage,
+             const PageSelectionAccessor& pageSelectionAccessor,
+             const QString& outputDirectoryDescription);
 
  signals:
   void saveRequested(const std::set<PageId>& pages, bool clearOutputDirectory);

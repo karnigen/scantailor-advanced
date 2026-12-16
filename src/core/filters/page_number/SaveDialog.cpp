@@ -4,13 +4,17 @@
 #include "SaveDialog.h"
 
 #include <QDialogButtonBox>
+#include <QLabel>
 #include <QPushButton>
 
 #include "PageSelectionAccessor.h"
 
 namespace page_number {
 
-SaveDialog::SaveDialog(QWidget* parent, const PageId& currentPage, const PageSelectionAccessor& pageSelectionAccessor)
+SaveDialog::SaveDialog(QWidget* parent,
+                       const PageId& currentPage,
+                       const PageSelectionAccessor& pageSelectionAccessor,
+                       const QString& outputDirectoryDescription)
     : QDialog(parent),
       m_pages(pageSelectionAccessor.allPages()),
       m_currentPage(currentPage),
@@ -18,6 +22,9 @@ SaveDialog::SaveDialog(QWidget* parent, const PageId& currentPage, const PageSel
       m_scopeGroup(new QButtonGroup(this)) {
   setupUi(this);
   setObjectName(QStringLiteral("savePageNumberRegionsDialog"));
+  outputDirectoryLabel->setText(outputDirectoryDescription);
+  outputDirectoryLabel->setToolTip(outputDirectoryDescription);
+  outputDirectoryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
   m_scopeGroup->addButton(thisPageRB);
   m_scopeGroup->addButton(allPagesRB);
   m_scopeGroup->addButton(thisPageAndFollowersRB);

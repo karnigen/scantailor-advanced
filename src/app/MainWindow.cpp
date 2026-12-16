@@ -1010,6 +1010,11 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
     return;
   }
 
+  if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(widget)) {
+    pageNumberOptions->setOutputDirectory(core::toQString(m_outFileNameGen.outDir()),
+                                          core::toQString(m_projectFile.parent_path()));
+  }
+
   if (m_optionsWidget && m_optionsWidget != widget) {
     disconnectFilterOptionsWidget();
   }
