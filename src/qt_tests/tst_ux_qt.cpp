@@ -1033,12 +1033,17 @@ void TestUxQt::testPageNumberOllamaUnavailableShowsError() {
   settings->setOcrResult(pageId, QStringLiteral("1"), 90.0, QRectF(0.1, 0.1, 0.1, 0.1), QString(),
                          settings->configurationRevision(), settings->regionRevision(pageId));
   widget->postUpdateUI();
-  QVERIFY(engineMessage->text().contains(QStringLiteral("OvisOCR3")));
-  QVERIFY(!engineMessage->text().startsWith(QStringLiteral("Ollama")));
-  QCOMPARE(engineMessage->toolTip(), QStringLiteral("Using local Ollama model %1").arg(fullModelName));
+  auto* changeModelButton = widget->findChild<QPushButton*>(QStringLiteral("changePageNumberOcrModel"));
   auto* recognizeButton = widget->findChild<QPushButton*>(QStringLiteral("recognizePages"));
+  auto* autoRecognition = widget->findChild<QCheckBox*>(QStringLiteral("automaticPageNumberRecognition"));
+  QVERIFY(changeModelButton);
   QVERIFY(recognizeButton);
-  QVERIFY(engineMessage->geometry().right() < recognizeButton->geometry().left());
+  QVERIFY(autoRecognition);
+  QVERIFY(changeModelButton->text().contains(QStringLiteral("OvisOCR3")));
+  QCOMPARE(changeModelButton->toolTip(),
+           QStringLiteral("Change the page-number OCR model in Settings. Current model: %1").arg(fullModelName));
+  QVERIFY(engineMessage->text().isEmpty());
+  QCOMPARE(autoRecognition->geometry().center().y(), recognizeButton->geometry().center().y());
   QVERIFY(recognizeButton->width() < recognitionGroup->width());
 
   const QString unsafeError = QStringLiteral("<b>server error</b>");
@@ -1100,11 +1105,13 @@ void TestUxQt::testPageNumberRecognitionIsManualByDefaultAndCanBeRequested() {
 
   auto* recognitionGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberRecognitionGroup"));
   auto* autoRecognition = widget.findChild<QCheckBox*>(QStringLiteral("automaticPageNumberRecognition"));
+  auto* changeModelButton = widget.findChild<QPushButton*>(QStringLiteral("changePageNumberOcrModel"));
   auto* recognizeButton = widget.findChild<QPushButton*>(QStringLiteral("recognizePages"));
   auto* cancelButton = widget.findChild<QPushButton*>(QStringLiteral("cancelPageNumberRecognition"));
   auto* processingIndicator = widget.findChild<QLabel*>(QStringLiteral("pageNumberProcessingIndicator"));
   QVERIFY(recognitionGroup);
   QVERIFY(autoRecognition);
+  QVERIFY(changeModelButton);
   QVERIFY(recognizeButton);
   QVERIFY(cancelButton);
   QVERIFY(!widget.findChild<QLabel*>(QStringLiteral("pageNumberRecognitionStatus")));

@@ -123,7 +123,6 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_autoRecognitionCheckBox->setToolTip(
       tr("Run OCR when opening pages with no current result. Batch processing still recognizes pages without a "
          "current result. Leave this off while editing regions to keep page navigation responsive."));
-  recognitionLayout->addWidget(m_autoRecognitionCheckBox);
   auto* recognitionForm = new QFormLayout;
   recognitionForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
   recognitionLayout->addLayout(recognitionForm);
@@ -135,9 +134,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_engineMessage->setTextFormat(Qt::PlainText);
   m_engineMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   m_engineMessage->setMinimumWidth(0);
-  modelSelectorLayout->addWidget(m_engineMessage, 1);
+  modelSelectorLayout->addStretch(1);
   m_changeOcrModelButton->setObjectName(QStringLiteral("changePageNumberOcrModel"));
-  m_changeOcrModelButton->setToolTip(tr("Choose the page-number OCR model in Settings."));
+  m_changeOcrModelButton->setToolTip(tr("Change the page-number OCR model in Settings."));
   modelSelectorLayout->addWidget(m_changeOcrModelButton);
   m_processingIndicator->setObjectName(QStringLiteral("pageNumberProcessingIndicator"));
   m_processingIndicator->setFixedSize(12, 12);
@@ -166,6 +165,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   auto* recognitionActionsLayout = new QHBoxLayout;
   recognitionActionsLayout->setContentsMargins(0, 0, 0, 0);
   recognitionActionsLayout->setSpacing(6);
+  recognitionActionsLayout->addWidget(m_autoRecognitionCheckBox);
   recognitionActionsLayout->addWidget(m_engineMessage, 1);
   recognitionActionsLayout->addWidget(m_recognizeButton);
   recognitionActionsLayout->addWidget(m_cancelRecognitionButton);
@@ -510,16 +510,18 @@ void OptionsWidget::updateResultMessage() {
   m_engineMessage->setFont(engineFont);
   m_engineMessage->setFrameShape(ocrFailed ? QFrame::StyledPanel : QFrame::NoFrame);
   m_engineMessage->setMargin(ocrFailed ? 6 : 0);
+  const QString model = ApplicationSettings::getInstance().getPageNumberOcrModel();
+  const QString modelName = model.section(QLatin1Char('/'), -1);
+  const QString displayName = model.contains(QLatin1Char('/')) ? QStringLiteral(".../%1").arg(modelName) : modelName;
+  m_changeOcrModelButton->setText(displayName);
+  m_changeOcrModelButton->setToolTip(tr("Change the page-number OCR model in Settings. Current model: %1").arg(model));
   if (ocrFailed) {
     m_engineMessage->setFullText(tr("OCR failed: %1").arg(result.errorMessage), false);
     m_engineMessage->setToolTip(
         QStringLiteral("<p>%1</p>").arg(tr("OCR could not run: %1").arg(result.errorMessage).toHtmlEscaped()));
   } else {
-    const QString model = ApplicationSettings::getInstance().getPageNumberOcrModel();
-    const QString modelName = model.section(QLatin1Char('/'), -1);
-    const QString displayName = model.contains(QLatin1Char('/')) ? QStringLiteral(".../%1").arg(modelName) : modelName;
-    m_engineMessage->setFullText(displayName, true);
-    m_engineMessage->setToolTip(tr("Using local Ollama model %1").arg(model));
+    m_engineMessage->setFullText(QString(), false);
+    m_engineMessage->setToolTip(QString());
   }
   const bool manuallySet = !result.manualNumber.isEmpty();
   const QString displayNumber = result.confirmedNoNumber ? QString()
