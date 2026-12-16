@@ -98,7 +98,7 @@ ApplyDialog::ApplyDialog(QWidget* parent,
 
   if (rasterExport) {
     auto* outputPath
-        = new QLabel(tr("PNG files will be saved to:\n%1").arg(QDir::toNativeSeparators(rasterExportDirectory)), this);
+        = new QLabel(tr("PNG files will be saved to: %1").arg(QDir::toNativeSeparators(rasterExportDirectory)), this);
     outputPath->setObjectName(QStringLiteral("documentOcrRasterExportOutputPath"));
     outputPath->setTextInteractionFlags(Qt::TextSelectableByMouse);
     outputPath->setWordWrap(true);
@@ -108,7 +108,7 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     m_clearExistingRasterPngs = new QCheckBox(tr("Delete existing PNG files in this folder before exporting"), this);
     m_clearExistingRasterPngs->setObjectName(QStringLiteral("documentOcrClearRasterExportPngs"));
     m_clearExistingRasterPngs->setToolTip(
-        tr("Remove existing .png files from out/ocr before exporting.\n"
+        tr("Remove existing .png files from out/ocr_input before exporting.\n"
            "Other file types and subfolders are kept."));
     layout->addWidget(m_clearExistingRasterPngs);
   }

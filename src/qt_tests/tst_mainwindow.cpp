@@ -1431,7 +1431,8 @@ void TestMainWindowAsync::documentOcrRasterExportUsesCancelableModalDialog() {
   QVERIFY(pages.numPages() > 0);
   const PageInfo page = *pages.begin();
 
-  const QString ocrDirectory = QDir(core::toQString(window.m_outFileNameGen.outDir())).filePath(QStringLiteral("ocr"));
+  const QString ocrDirectory
+      = QDir(core::toQString(window.m_outFileNameGen.outDir())).filePath(QStringLiteral("ocr_input"));
   QVERIFY(QDir().mkpath(ocrDirectory));
   const QString oldPngPath = QDir(ocrDirectory).filePath(QStringLiteral("old.png"));
   QFile oldPng(oldPngPath);
@@ -1458,7 +1459,7 @@ void TestMainWindowAsync::documentOcrRasterExportUsesCancelableModalDialog() {
   QCOMPARE(dialog->objectName(), QStringLiteral("documentOcrRasterExportProgressDialog"));
   QVERIFY(dialog->isVisible());
   QCOMPARE(dialog->windowModality(), Qt::WindowModal);
-  QCOMPARE(window.m_documentOcrRasterExportOutputPathLabel->text(), QStringLiteral("Output folder: out/ocr"));
+  QCOMPARE(window.m_documentOcrRasterExportOutputPathLabel->text(), QStringLiteral("Output folder: out/ocr_input"));
   QVERIFY(window.m_documentOcrRasterExportDiskUsageLabel->text().contains(QStringLiteral("Reading PNG files")));
   QVERIFY(window.m_documentOcrRasterExportDiskUsageLabel->toolTip().size() > 0);
   QPushButton* cancelButton = window.m_documentOcrRasterExportCancelButton;

@@ -121,7 +121,8 @@ OptionsWidget::OptionsWidget()
   reviewLayout->addWidget(m_applyConfirmation);
   m_exportRasters->setObjectName(QStringLiteral("documentOcrExportRasters"));
   m_exportRasters->setToolTip(
-      tr("Export the selected pages as PNG images at Project DPI for use with external OCR tools."));
+      tr("Export the selected pages as PNG images at Project DPI for use with external OCR tools.\n"
+         "Files are saved in the output directory's ocr_input subfolder (out/ocr_input by default)."));
   reviewLayout->addWidget(m_exportRasters);
   layout->addWidget(m_reviewGroup);
 

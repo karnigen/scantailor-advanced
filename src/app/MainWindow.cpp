@@ -2019,7 +2019,8 @@ void MainWindow::showDocumentOcrRasterExportDialog() {
     return;
   }
   const PageSelectionAccessor selection(newPageSelectionAccessor());
-  const QString outputDirectory = QDir(core::toQString(m_outFileNameGen.outDir())).filePath(QStringLiteral("ocr"));
+  const QString outputDirectory
+      = QDir(core::toQString(m_outFileNameGen.outDir())).filePath(QStringLiteral("ocr_input"));
   document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::RasterExport,
                                    false, documentOcrRasterExportDisplayPath(outputDirectory));
   if (dialog.exec() == QDialog::Accepted) {
@@ -2078,7 +2079,8 @@ void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requeste
     return;
   }
 
-  const QString outputDirectory = QDir(core::toQString(m_outFileNameGen.outDir())).filePath(QStringLiteral("ocr"));
+  const QString outputDirectory
+      = QDir(core::toQString(m_outFileNameGen.outDir())).filePath(QStringLiteral("ocr_input"));
   const QFileInfo outputDirectoryInfo(outputDirectory);
   if (outputDirectoryInfo.isSymLink() || !QDir().mkpath(outputDirectory)) {
     QMessageBox::warning(this, tr("OCR Input Export Failed"),

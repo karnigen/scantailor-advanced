@@ -477,6 +477,7 @@ void TestUxQt::testDocumentOcrRasterExportControl() {
   auto* exportButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrExportRasters"));
   QVERIFY(exportButton);
   QCOMPARE(exportButton->text(), QStringLiteral("Export PNG…"));
+  QVERIFY(exportButton->toolTip().contains(QStringLiteral("out/ocr_input")));
   QVERIFY(!options.findChild<QComboBox*>(QStringLiteral("documentOcrPdfResolution")));
 
   options.setPageContext({}, QStringLiteral("ces"), {}, -1, true, {});
@@ -735,13 +736,14 @@ void TestUxQt::testDocumentOcrApplyDialogScopes() {
   QVERIFY(!applyButtons->button(QDialogButtonBox::Ok)->isEnabled());
 
   document_ocr::ApplyDialog rasterExport(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::RasterExport,
-                                         false, QStringLiteral("out/ocr"));
+                                         false, QStringLiteral("out/ocr_input"));
   auto* clearPngs = rasterExport.findChild<QCheckBox*>(QStringLiteral("documentOcrClearRasterExportPngs"));
   auto* outputPath = rasterExport.findChild<QLabel*>(QStringLiteral("documentOcrRasterExportOutputPath"));
   QVERIFY(clearPngs && outputPath);
   QVERIFY(!clearPngs->isChecked());
+  QVERIFY(clearPngs->toolTip().contains(QStringLiteral("out/ocr_input")));
   QVERIFY(clearPngs->toolTip().contains(QStringLiteral("Other file types")));
-  QVERIFY(outputPath->text().contains(QStringLiteral("out/ocr")));
+  QCOMPARE(outputPath->text(), QStringLiteral("PNG files will be saved to: out/ocr_input"));
   clearPngs->setChecked(true);
   QVERIFY(rasterExport.clearExistingRasterPngs());
 
