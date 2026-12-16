@@ -38,7 +38,8 @@ ApplyDialog::ApplyDialog(QWidget* parent,
       m_pages(pageSelectionAccessor.allPages()),
       m_currentPage(currentPage),
       m_selectedPages(pageSelectionAccessor.selectedPages()),
-      m_scopeGroup(new QButtonGroup(this)) {
+      m_scopeGroup(new QButtonGroup(this)),
+      m_currentConfirmation(currentConfirmation) {
   setWindowModality(Qt::WindowModal);
   const bool recognition = purpose == Purpose::Recognition;
   const bool confirmation = purpose == Purpose::Confirmation;
@@ -49,7 +50,7 @@ ApplyDialog::ApplyDialog(QWidget* parent,
 
   auto* layout = new QVBoxLayout(this);
   auto* scopeBox = new QGroupBox(confirmation ? tr("Apply to") : tr("Pages"), this);
-  scopeBox->setToolTip(confirmation ? tr("Choose which pages to mark confirmed or unconfirmed.")
+  scopeBox->setToolTip(confirmation ? tr("Choose which pages receive the current page's confirmation state.")
                                     : tr("Choose the pages to process."));
   layout->addWidget(scopeBox);
   auto* scopeLayout = new QVBoxLayout(scopeBox);
@@ -113,13 +114,16 @@ ApplyDialog::ApplyDialog(QWidget* parent,
   }
 
   if (confirmation) {
-    m_confirmed = new QCheckBox(tr("Confirmed page"), this);
-    m_confirmed->setObjectName(QStringLiteral("documentOcrConfirmationValue"));
-    m_confirmed->setChecked(currentConfirmation);
-    m_confirmed->setToolTip(
-        tr("Only pages with current OCR text can be confirmed.\n"
+    auto* applyParametersBox = new QGroupBox(tr("Apply parameters"), this);
+    auto* applyParametersLayout = new QVBoxLayout(applyParametersBox);
+    m_applyConfirmationState = new QCheckBox(tr("Confirmation state"), applyParametersBox);
+    m_applyConfirmationState->setObjectName(QStringLiteral("documentOcrApplyConfirmationState"));
+    m_applyConfirmationState->setChecked(true);
+    m_applyConfirmationState->setToolTip(
+        tr("Copy this page's confirmed or unconfirmed state to the target pages.\n"
            "Pages without current OCR text remain unconfirmed."));
-    layout->addWidget(m_confirmed);
+    applyParametersLayout->addWidget(m_applyConfirmationState);
+    layout->addWidget(applyParametersBox);
   }
 
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
@@ -129,10 +133,14 @@ ApplyDialog::ApplyDialog(QWidget* parent,
                                : tr("Export"));
   buttons->button(QDialogButtonBox::Ok)
       ->setToolTip(recognition    ? tr("Start OCR on the selected pages.")
-                   : confirmation ? tr("Apply the selected confirmation state to these pages.")
+                   : confirmation ? tr("Copy the selected parameters to the target pages.")
                                   : tr("Export the selected OCR input PNG images."));
   buttons->button(QDialogButtonBox::Cancel)->setToolTip(tr("Close without applying changes or starting the export."));
   layout->addWidget(buttons);
+  if (confirmation) {
+    connect(m_applyConfirmationState, &QCheckBox::toggled, buttons->button(QDialogButtonBox::Ok),
+            &QPushButton::setEnabled);
+  }
   connect(buttons, &QDialogButtonBox::accepted, this, &ApplyDialog::submit);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 }
@@ -142,7 +150,11 @@ std::set<PageId> ApplyDialog::selectedPages() const {
 }
 
 bool ApplyDialog::confirmationValue() const {
-  return m_confirmed && m_confirmed->isChecked();
+  return m_currentConfirmation;
+}
+
+bool ApplyDialog::shouldApplyConfirmation() const {
+  return m_applyConfirmationState && m_applyConfirmationState->isChecked();
 }
 
 bool ApplyDialog::clearExistingRasterPngs() const {

@@ -32,6 +32,7 @@ class ApplyDialog : public QDialog {
               QString rasterExportDirectory = {});
 
   std::set<PageId> selectedPages() const;
+  bool shouldApplyConfirmation() const;
   bool confirmationValue() const;
   bool clearExistingRasterPngs() const;
 
@@ -45,7 +46,8 @@ class ApplyDialog : public QDialog {
   PageId m_currentPage;
   std::set<PageId> m_selectedPages;
   QButtonGroup* m_scopeGroup;
-  QCheckBox* m_confirmed = nullptr;
+  const bool m_currentConfirmation;
+  QCheckBox* m_applyConfirmationState = nullptr;
   QCheckBox* m_clearExistingRasterPngs = nullptr;
   std::array<QRadioButton*, 7> m_scopeButtons{};
   std::set<PageId> m_pagesToApply;

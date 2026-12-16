@@ -1993,7 +1993,7 @@ void MainWindow::showDocumentOcrConfirmationDialog() {
   const PageSelectionAccessor selection(newPageSelectionAccessor());
   document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::Confirmation,
                                    filter->pageConfirmed(currentPage.id()));
-  if (dialog.exec() == QDialog::Accepted) {
+  if (dialog.exec() == QDialog::Accepted && dialog.shouldApplyConfirmation()) {
     const std::set<PageId> pages = dialog.selectedPages();
     const auto update = filter->setConfirmedPages(pages, dialog.confirmationValue());
     if (update.changed) {

@@ -675,20 +675,27 @@ void TestUxQt::testDocumentOcrApplyDialogScopes() {
 
   document_ocr::ApplyDialog unconfirmed(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::Confirmation,
                                         false);
-  auto* unconfirmedCheckbox = unconfirmed.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmationValue"));
+  auto* unconfirmedCheckbox = unconfirmed.findChild<QCheckBox*>(QStringLiteral("documentOcrApplyConfirmationState"));
+  auto* unconfirmedButtons = unconfirmed.findChild<QDialogButtonBox*>();
   QVERIFY(unconfirmedCheckbox);
-  QVERIFY(!unconfirmedCheckbox->isChecked());
+  QVERIFY(unconfirmedButtons);
+  QVERIFY(unconfirmedCheckbox->isChecked());
+  QVERIFY(unconfirmed.shouldApplyConfirmation());
+  QVERIFY(!unconfirmed.confirmationValue());
+  unconfirmedButtons->button(QDialogButtonBox::Ok)->click();
+  QCOMPARE(unconfirmed.selectedPages(), selected);
 
   document_ocr::ApplyDialog confirmation(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::Confirmation,
                                          true);
-  auto* confirmed = confirmation.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmationValue"));
+  auto* confirmed = confirmation.findChild<QCheckBox*>(QStringLiteral("documentOcrApplyConfirmationState"));
   auto* applyButtons = confirmation.findChild<QDialogButtonBox*>();
   QVERIFY(confirmed && applyButtons);
   QVERIFY(confirmed->isChecked());
+  QVERIFY(confirmation.shouldApplyConfirmation());
+  QVERIFY(confirmation.confirmationValue());
   confirmed->setChecked(false);
-  applyButtons->button(QDialogButtonBox::Ok)->click();
-  QCOMPARE(confirmation.selectedPages(), selected);
-  QVERIFY(!confirmation.confirmationValue());
+  QVERIFY(!confirmation.shouldApplyConfirmation());
+  QVERIFY(!applyButtons->button(QDialogButtonBox::Ok)->isEnabled());
 
   document_ocr::ApplyDialog rasterExport(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::RasterExport,
                                          false, QStringLiteral("out/ocr"));
