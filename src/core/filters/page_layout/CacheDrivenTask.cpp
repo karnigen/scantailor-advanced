@@ -15,6 +15,7 @@
 #include "Thumbnail.h"
 #include "Utils.h"
 #include "core/AbstractFilterDataCollector.h"
+#include "core/FilterStatusCollector.h"
 #include "core/ThumbnailCollector.h"
 #include "filters/dewarp/Filter.h"
 #include "filters/page_number/Settings.h"
@@ -55,6 +56,11 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
                               const QRectF& contentRect,
                               const bool pageBoundaryEnabled) {
   const std::unique_ptr<Params> params(m_settings->getPageParams(pageInfo.id()));
+  const bool ready = params && params->contentSizeMM().isValid();
+  recordFilterStatus(collector, FilterStatusCollector::Stage::Margins, pageInfo.id(),
+                     ready ? FilterStatusCollector::Level::Ready : FilterStatusCollector::Level::Attention,
+                     ready ? QString() : filterStatusText("Margins are not ready for output."), !ready);
+
   if (!params || (params->contentSizeMM().isEmpty() && !contentRect.isEmpty())) {
     if (auto* thumbCol = dynamic_cast<ThumbnailCollector*>(collector)) {
       thumbCol->processThumbnail(std::unique_ptr<QGraphicsItem>(new IncompleteThumbnail(

@@ -9,6 +9,8 @@
 #include <memory>
 #include <vector>
 
+#include "FilterStatusCollector.h"
+
 class StageSequence;
 
 class StageListView : public QTableView {
@@ -19,6 +21,8 @@ class StageListView : public QTableView {
   ~StageListView() override;
 
   void setStages(const std::shared_ptr<StageSequence>& stages);
+
+  void setFilterStatuses(const FilterStatusCollector::Summaries& statuses);
 
   QSize sizeHint() const override { return m_sizeHint; }
 

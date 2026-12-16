@@ -67,6 +67,7 @@ class Filter final : public AbstractFilter {
     double depth = 2.0;
     dewarping::DistortionModel model;
     QByteArray autoKey;
+    QByteArray manualKey;
   };
 
   Params params(const PageId& page) const;

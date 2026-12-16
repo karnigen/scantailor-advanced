@@ -24,6 +24,7 @@
 #include "ErrorWidget.h"
 #include "FilterData.h"
 #include "FilterOptionsWidget.h"
+#include "FilterStatusCollector.h"
 #include "FilterUiInterface.h"
 #include "ImagePresentation.h"
 #include "IncompleteThumbnail.h"
@@ -127,6 +128,7 @@ class OptionsWidget final : public FilterOptionsWidget {
       if (params.mode == Filter::Mode::Auto) {
         params.autoKey.clear();
       } else if (params.mode == Filter::Mode::Manual) {
+        params.manualKey = params.autoKey;
         currentTab = 0;
       }
       commit(params);
@@ -172,6 +174,7 @@ class OptionsWidget final : public FilterOptionsWidget {
     }
     params.mode = Filter::Mode::Manual;
     params.autoKey.clear();
+    params.manualKey = detectionKey(m_page, input, content, params.depth);
     params.model = model;
     commit(params);
   }
@@ -284,6 +287,7 @@ QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc)
     element.setAttribute("mode", saved.mode == Mode::Auto ? "auto" : saved.mode == Mode::Manual ? "manual" : "off");
     element.setAttribute("depth", saved.depth);
     element.setAttribute("auto-key", QString::fromLatin1(saved.autoKey));
+    element.setAttribute("manual-key", QString::fromLatin1(saved.manualKey));
     if (saved.model.isValid()) {
       element.appendChild(saved.model.toXml(doc, "curves"));
     }
@@ -314,6 +318,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
       qWarning() << "Invalid dewarp depth for project page" << id;
     }
     loaded.autoKey = element.attribute("auto-key").toLatin1();
+    loaded.manualKey = element.attribute("manual-key").toLatin1();
     loaded.model = dewarping::DistortionModel(element.firstChildElement("curves"));
     m_pages.emplace(page, std::move(loaded));
   }
@@ -483,37 +488,64 @@ void CacheDrivenTask::process(const PageInfo& page,
                               const ImageTransformation& input,
                               const QPolygonF& sourceContent) {
   auto* thumbnails = dynamic_cast<ThumbnailCollector*>(collector);
-  if (!thumbnails) {
+  const Filter::Params params = m_filter->params(page.id());
+  if (params.mode == Filter::Mode::Off || !hasContent(input, sourceContent)) {
+    recordFilterStatus(collector, FilterStatusCollector::Stage::Dewarp, page.id(), FilterStatusCollector::Level::Ready);
+    if (m_next) {
+      m_next->process(page, collector, input, sourceContent);
+    } else if (thumbnails) {
+      thumbnails->processThumbnail(std::make_unique<ThumbnailBase>(
+          thumbnails->thumbnailCache(), thumbnails->maxLogicalThumbSize(), page.imageId(), input));
+    }
     return;
   }
-  const Filter::Params params = m_filter->params(page.id());
-  if (params.mode != Filter::Mode::Off && hasContent(input, sourceContent)) {
-    const bool pending = params.mode == Filter::Mode::Auto
-                         && params.autoKey != detectionKey(page.id(), input, sourceContent, params.depth);
+
+  if (params.mode != Filter::Mode::Off) {
+    const QByteArray currentKey = detectionKey(page.id(), input, sourceContent, params.depth);
+    const bool pending = params.mode == Filter::Mode::Auto && params.autoKey != currentKey;
+    const bool manualStale = params.mode == Filter::Mode::Manual && params.manualKey != currentKey;
+    const bool manualMissingModel = params.mode == Filter::Mode::Manual && !params.model.isValid();
+    const bool autoDetectionFailed = params.mode == Filter::Mode::Auto && !pending && !params.model.isValid();
+    const bool needsReview = pending || manualStale || manualMissingModel || autoDetectionFailed;
+    recordFilterStatus(
+        collector, FilterStatusCollector::Stage::Dewarp, page.id(),
+        needsReview ? FilterStatusCollector::Level::Attention : FilterStatusCollector::Level::Ready,
+        needsReview ? filterStatusText("Dewarp is stale or automatic detection found no usable curve.") : QString(),
+        pending);
     if (!pending && params.model.isValid()) {
       try {
         auto warp = std::make_shared<PageWarp>(input, sourceContent, params.model, params.depth);
         if (m_next) {
           m_next->process(page, collector, input, sourceContent, warp.get());
-        } else {
+        } else if (thumbnails) {
           thumbnails->processThumbnail(std::make_unique<WarpedThumbnail>(*thumbnails, page, std::move(warp)));
         }
         return;
       } catch (const std::invalid_argument& error) {
         qWarning() << "Invalid cached dewarp surface:" << error.what();
+        recordFilterStatus(collector, FilterStatusCollector::Stage::Dewarp, page.id(),
+                           params.mode == Filter::Mode::Auto || manualStale ? FilterStatusCollector::Level::Attention
+                                                                            : FilterStatusCollector::Level::Error,
+                           filterStatusText("The saved dewarp surface cannot be applied."), true);
       } catch (const std::runtime_error& error) {
         qWarning() << "Could not calculate cached dewarp surface:" << error.what();
+        recordFilterStatus(collector, FilterStatusCollector::Stage::Dewarp, page.id(),
+                           params.mode == Filter::Mode::Auto || manualStale ? FilterStatusCollector::Level::Attention
+                                                                            : FilterStatusCollector::Level::Error,
+                           filterStatusText("The saved dewarp surface cannot be applied."), true);
       }
     }
     if (pending || params.model.isValid()) {
-      thumbnails->processThumbnail(std::make_unique<IncompleteThumbnail>(
-          thumbnails->thumbnailCache(), thumbnails->maxLogicalThumbSize(), page.imageId(), input));
+      if (thumbnails) {
+        thumbnails->processThumbnail(std::make_unique<IncompleteThumbnail>(
+            thumbnails->thumbnailCache(), thumbnails->maxLogicalThumbSize(), page.imageId(), input));
+      }
       return;
     }
   }
   if (m_next) {
     m_next->process(page, collector, input, sourceContent);
-  } else {
+  } else if (thumbnails) {
     thumbnails->processThumbnail(std::make_unique<ThumbnailBase>(
         thumbnails->thumbnailCache(), thumbnails->maxLogicalThumbSize(), page.imageId(), input));
   }

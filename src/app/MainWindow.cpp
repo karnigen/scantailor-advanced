@@ -70,6 +70,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <exception>
 #include <limits>
 #include <map>
@@ -88,6 +89,7 @@
 #include "DefaultParamsDialog.h"
 #include "ErrorWidget.h"
 #include "FilterOptionsWidget.h"
+#include "FilterStatusCollector.h"
 #include "FixDpiDialog.h"
 #include "ImageInfo.h"
 #include "ImageMetadataLoader.h"
@@ -132,6 +134,7 @@
 #include "filters/document_ocr/ApplyDialog.h"
 #include "filters/document_ocr/Editor.h"
 #include "filters/document_ocr/Filter.h"
+#include "filters/document_ocr/Model.h"
 #include "filters/document_ocr/OptionsWidget.h"
 #include "filters/fix_orientation/CacheDrivenTask.h"
 #include "filters/fix_orientation/Task.h"
@@ -141,6 +144,7 @@
 #include "filters/page_layout/CacheDrivenTask.h"
 #include "filters/page_layout/Task.h"
 #include "filters/page_number/OptionsWidget.h"
+#include "filters/page_number/Settings.h"
 #include "filters/page_split/CacheDrivenTask.h"
 #include "filters/page_split/Task.h"
 #include "filters/select_content/CacheDrivenTask.h"
@@ -682,6 +686,7 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
     m_thumbnailCache = Utils::createThumbnailCache(m_outFileNameGen.outDir());
   }
   resetThumbSequence(currentPageOrderProvider());
+  scheduleFilterStatusRefresh();
 
   removeFilterOptionsWidget();
   updateProjectActions();
@@ -696,12 +701,14 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
   connect(m_pages.get(), &ProjectPages::modified, this, [this]() {
     if (isProjectLoaded()) {
       m_projectModifiedTimer.start(300);
+      scheduleFilterStatusRefresh();
     }
   });
   connect(m_pages.get(), &ProjectPages::pageOrderChanged, this, [this]() {
     resetThumbSequence(currentPageOrderProvider(), ThumbnailSequence::KEEP_SELECTION);
     m_thumbSequence->invalidateAllThumbnails();
     updateMainArea();
+    scheduleFilterStatusRefresh();
   });
 }  // MainWindow::switchToNewProject
 
@@ -1694,6 +1701,7 @@ void MainWindow::pageOrderingChanged(int idx) {
   m_stages->filterAt(m_curFilter)->selectPageOrder(idx);
 
   m_thumbSequence->reset(currentPageSequence(), ThumbnailSequence::KEEP_SELECTION, currentPageOrderProvider());
+  scheduleFilterStatusRefresh();
 
   if (!focusButton->isChecked()) {
     thumbView->horizontalScrollBar()->setValue(horScrollBarPos);
@@ -1703,6 +1711,7 @@ void MainWindow::pageOrderingChanged(int idx) {
 
 void MainWindow::reloadRequested() {
   // Start loading / processing the current page.
+  scheduleFilterStatusRefresh();
   updateMainArea();
 }
 
@@ -1710,7 +1719,80 @@ void MainWindow::projectSettingsChanged() {
   if (isProjectLoaded()) {
     m_projectModifiedTimer.start(300);
     updateDocumentOcrConfirmationStats();
+    scheduleFilterStatusRefresh();
   }
+}
+
+void MainWindow::scheduleFilterStatusRefresh() {
+  if (m_filterStatusRefreshQueued) {
+    return;
+  }
+  m_filterStatusRefreshQueued = true;
+  QTimer::singleShot(0, this, [this] {
+    m_filterStatusRefreshQueued = false;
+    refreshFilterStatuses();
+  });
+}
+
+void MainWindow::refreshFilterStatuses() {
+  if (!isProjectLoaded() || !m_stages || !m_pages) {
+    filterList->setFilterStatuses({});
+    return;
+  }
+
+  const PageSequence pages = m_pages->toPageSequence(PAGE_VIEW);
+  FilterStatusCollector statuses;
+  const std::shared_ptr<CompositeCacheDrivenTask> cacheTask
+      = createCompositeCacheDrivenTask(m_stages->outputFilterIdx());
+  std::vector<PageId> orderedPageIds;
+  orderedPageIds.reserve(pages.numPages());
+  for (const PageInfo& page : pages) {
+    cacheTask->process(page, &statuses);
+    statuses.finishCacheDrivenPage(page.id());
+    orderedPageIds.push_back(page.id());
+  }
+
+  const auto pageNumberSettings = m_stages->pageNumberFilter()->settings();
+  const auto pageNumberStates = pageNumberSettings->thumbnailNumbers(orderedPageIds);
+  const auto pageNumberResults = pageNumberSettings->pageResultsSnapshot();
+  const std::uint64_t pageNumberConfiguration = pageNumberSettings->configurationRevision();
+  for (const PageInfo& page : pages) {
+    const auto state = pageNumberStates.find(page.id());
+    const auto result = pageNumberResults.find(page.id());
+    const bool currentError = result != pageNumberResults.end() && result->second.processed
+                              && result->second.configurationRevision == pageNumberConfiguration
+                              && result->second.regionRevision == pageNumberSettings->regionRevision(page.id())
+                              && !result->second.confirmedNumber && !result->second.confirmedNoNumber
+                              && result->second.manualNumber.isEmpty() && !result->second.errorMessage.isEmpty();
+    if (currentError) {
+      statuses.record(FilterStatusCollector::Stage::PageNumber, page.id(), FilterStatusCollector::Level::Error,
+                      filterStatusText("Page-number OCR failed."));
+    } else if (state == pageNumberStates.end()
+               || ((state->second.state != page_number::ThumbnailState::Confirmed)
+                   && (state->second.state != page_number::ThumbnailState::NoNumber))
+               || state->second.warning) {
+      statuses.record(FilterStatusCollector::Stage::PageNumber, page.id(), FilterStatusCollector::Level::Attention,
+                      filterStatusText("Page number is unconfirmed or has a sequence warning."));
+    } else {
+      statuses.record(FilterStatusCollector::Stage::PageNumber, page.id(), FilterStatusCollector::Level::Ready);
+    }
+  }
+
+  const auto documentOcrFilter = m_stages->documentOcrFilter();
+  for (const PageInfo& page : pages) {
+    const auto pageData = documentOcrFilter->pageData(page.id());
+    if (pageData && pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::Failed) {
+      statuses.record(FilterStatusCollector::Stage::DocumentOcr, page.id(), FilterStatusCollector::Level::Error,
+                      filterStatusText("Document OCR failed."));
+    } else if (!pageData || pageData->paragraphs.isEmpty() || !pageData->confirmed || pageData->stale) {
+      statuses.record(FilterStatusCollector::Stage::DocumentOcr, page.id(), FilterStatusCollector::Level::Attention,
+                      filterStatusText("Current OCR text is missing or unconfirmed."));
+    } else {
+      statuses.record(FilterStatusCollector::Stage::DocumentOcr, page.id(), FilterStatusCollector::Level::Ready);
+    }
+  }
+
+  filterList->setFilterStatuses(statuses.summaries());
 }
 
 void MainWindow::savePageNumberRegions(const std::set<PageId>& requestedPages, const bool clearOutputDirectory) {
@@ -1909,6 +1991,9 @@ void MainWindow::showDocumentOcrConfirmationDialog() {
   if (dialog.exec() == QDialog::Accepted) {
     const std::set<PageId> pages = dialog.selectedPages();
     const auto update = filter->setConfirmedPages(pages, dialog.confirmationValue());
+    if (update.changed) {
+      scheduleFilterStatusRefresh();
+    }
     if (update.changed && pages.find(currentPage.id()) != pages.end()) {
       emit filter->optionsWidget()->reloadRequested();
     }
@@ -2474,6 +2559,7 @@ void MainWindow::stopBatchProcessing(MainAreaAction mainArea) {
   if (!m_waitingForCancelledTasks) {
     resetThumbSequence(currentPageOrderProvider());
   }
+  scheduleFilterStatusRefresh();
 
   if (wasPageNumberRegionExport && mainArea != CLEAR_MAIN_AREA) {
     const QString message

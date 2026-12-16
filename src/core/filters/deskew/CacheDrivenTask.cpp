@@ -14,6 +14,7 @@
 #include "Settings.h"
 #include "Thumbnail.h"
 #include "ThumbnailCollector.h"
+#include "core/FilterStatusCollector.h"
 #include "filters/select_content/CacheDrivenTask.h"
 
 namespace deskew {
@@ -28,9 +29,16 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
                               const ImageTransformation& xform) {
   const Dependencies deps(xform.preCropArea(), xform.preRotation(), m_settings->algoContentBased());
   std::unique_ptr<Params> params(m_settings->getPageParams(pageInfo.id()));
-  if (!params
-      || (!deps.matches(params->dependencies())
-          && ((params->mode() == MODE_AUTO) || (params->obliqueMode() == MODE_AUTO)))) {
+  const bool dependenciesCurrent = params && deps.matches(params->dependencies());
+  const bool automatic = params && (params->mode() == MODE_AUTO || params->obliqueMode() == MODE_AUTO);
+  const bool blocking = !params || (!dependenciesCurrent && automatic);
+  const QString staleReason = filterStatusText("Deskew or oblique parameters are missing or stale.");
+  recordFilterStatus(
+      collector, FilterStatusCollector::Stage::Deskew, pageInfo.id(),
+      params && dependenciesCurrent ? FilterStatusCollector::Level::Ready : FilterStatusCollector::Level::Attention,
+      params && dependenciesCurrent ? QString() : staleReason, blocking);
+
+  if (blocking) {
     if (auto* thumbCol = dynamic_cast<ThumbnailCollector*>(collector)) {
       thumbCol->processThumbnail(std::unique_ptr<QGraphicsItem>(new IncompleteThumbnail(
           thumbCol->thumbnailCache(), thumbCol->maxLogicalThumbSize(), pageInfo.imageId(), xform)));

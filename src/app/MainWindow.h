@@ -371,6 +371,10 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void updateMainArea();
 
+  void scheduleFilterStatusRefresh();
+
+  void refreshFilterStatuses();
+
   bool checkReadyForOutput(const PageId* ignore = nullptr) const;
 
   int countOutputPagesNeedingProcessing(const PageSequence& pages);
@@ -500,6 +504,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   int m_curFilter;
   int m_pendingFilter = -1;
   bool m_waitingForCancelledTasks = false;
+  bool m_filterStatusRefreshQueued = false;
   bool m_finishingCancelledTasks = false;
   bool m_reconcileContent = false;
   std::set<ImageId> m_dirtyContentImages;

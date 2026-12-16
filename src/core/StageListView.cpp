@@ -4,9 +4,12 @@
 
 #include "StageListView.h"
 
+#include <QCoreApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QPainter>
+#include <QPainterPath>
 #include <QScrollBar>
 #include <QTimer>
 #include <cassert>
@@ -27,6 +30,8 @@ class StageListView::Model : public QAbstractTableModel {
 
   void disableBatchProcessingAnimation();
 
+  void setStatusSummaries(const FilterStatusCollector::Summaries& statuses);
+
   int columnCount(const QModelIndex& parent) const override;
 
   int rowCount(const QModelIndex& parent) const override;
@@ -37,6 +42,7 @@ class StageListView::Model : public QAbstractTableModel {
   std::shared_ptr<StageSequence> m_stages;
   QPixmap m_curAnimationFrame;
   int m_curSelectedRow;
+  FilterStatusCollector::Summaries m_statusSummaries;
 };
 
 
@@ -62,6 +68,90 @@ class StageListView::RightColDelegate : public ChangedStateItemDelegate<QStyledI
  private:
   using SuperClass = ChangedStateItemDelegate<QStyledItemDelegate>;
 };
+
+namespace {
+
+QIcon statusIcon(const FilterStatusCollector::Level level) {
+  constexpr int iconSize = 18;
+  QPixmap pixmap(iconSize, iconSize);
+  pixmap.fill(Qt::transparent);
+  QPainter painter(&pixmap);
+  painter.setRenderHint(QPainter::Antialiasing);
+
+  switch (level) {
+    case FilterStatusCollector::Level::Ready: {
+      painter.setPen(Qt::NoPen);
+      painter.setBrush(QColor(35, 145, 75));
+      painter.drawEllipse(QRectF(1, 1, 16, 16));
+      QPainterPath check;
+      check.moveTo(4.5, 9.0);
+      check.lineTo(7.5, 12.0);
+      check.lineTo(13.5, 6.0);
+      painter.setPen(QPen(Qt::white, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      painter.setBrush(Qt::NoBrush);
+      painter.drawPath(check);
+      break;
+    }
+    case FilterStatusCollector::Level::Attention: {
+      QPainterPath triangle;
+      triangle.moveTo(9, 1);
+      triangle.lineTo(17, 16);
+      triangle.lineTo(1, 16);
+      triangle.closeSubpath();
+      painter.setPen(QPen(QColor(150, 100, 0), 1.0));
+      painter.setBrush(QColor(245, 190, 45));
+      painter.drawPath(triangle);
+      painter.setPen(QPen(QColor(75, 55, 10), 2.0, Qt::SolidLine, Qt::RoundCap));
+      painter.drawLine(QPointF(9, 5), QPointF(9, 10));
+      painter.setPen(Qt::NoPen);
+      painter.setBrush(QColor(75, 55, 10));
+      painter.drawEllipse(QPointF(9, 13), 1, 1);
+      break;
+    }
+    case FilterStatusCollector::Level::Error:
+      painter.setPen(Qt::NoPen);
+      painter.setBrush(QColor(195, 50, 45));
+      painter.drawEllipse(QRectF(1, 1, 16, 16));
+      painter.setPen(QPen(Qt::white, 2.0, Qt::SolidLine, Qt::RoundCap));
+      painter.drawLine(QPointF(6, 6), QPointF(12, 12));
+      painter.drawLine(QPointF(12, 6), QPointF(6, 12));
+      break;
+  }
+  return QIcon(pixmap);
+}
+
+QString statusToolTip(const FilterStatusCollector::Summary& summary) {
+  if (summary.totalPages == 0) {
+    return QCoreApplication::translate("StageListView", "No pages to check.");
+  }
+
+  QString text;
+  switch (summary.level) {
+    case FilterStatusCollector::Level::Ready:
+      text = QCoreApplication::translate("StageListView", "Ready for all %1 pages.")
+                 .arg(static_cast<qulonglong>(summary.totalPages));
+      break;
+    case FilterStatusCollector::Level::Attention:
+      text = QCoreApplication::translate("StageListView", "%1 of %2 pages need attention.")
+                 .arg(static_cast<qulonglong>(summary.attentionPages))
+                 .arg(static_cast<qulonglong>(summary.totalPages));
+      break;
+    case FilterStatusCollector::Level::Error:
+      text = QCoreApplication::translate("StageListView",
+                                         "%1 page(s) have processing errors; %2 need attention out of %3.")
+                 .arg(static_cast<qulonglong>(summary.errorPages))
+                 .arg(static_cast<qulonglong>(summary.attentionPages))
+                 .arg(static_cast<qulonglong>(summary.totalPages));
+      break;
+  }
+
+  for (const auto& [reason, count] : summary.reasons) {
+    text += QStringLiteral("\n%1: %2").arg(reason).arg(static_cast<qulonglong>(count));
+  }
+  return text;
+}
+
+}  // namespace
 
 
 StageListView::StageListView(QWidget* parent)
@@ -144,6 +234,12 @@ void StageListView::setStages(const std::shared_ptr<StageSequence>& stages) {
   setSizePolicy(sp);
   updateGeometry();
 }  // StageListView::setStages
+
+void StageListView::setFilterStatuses(const FilterStatusCollector::Summaries& statuses) {
+  if (m_model) {
+    m_model->setStatusSummaries(statuses);
+  }
+}
 
 void StageListView::setBatchProcessingPossible(const bool possible) {
   if (m_batchProcessingPossible == possible) {
@@ -316,6 +412,13 @@ void StageListView::Model::disableBatchProcessingAnimation() {
   emit dataChanged(index(0, 1), index(m_curSelectedRow, 1));
 }
 
+void StageListView::Model::setStatusSummaries(const FilterStatusCollector::Summaries& statuses) {
+  m_statusSummaries = statuses;
+  if (rowCount(QModelIndex()) > 0) {
+    emit dataChanged(index(0, 0), index(rowCount(QModelIndex()) - 1, 0), {Qt::DecorationRole, Qt::ToolTipRole});
+  }
+}
+
 int StageListView::Model::columnCount(const QModelIndex& parent) const {
   return 2;
 }
@@ -325,6 +428,15 @@ int StageListView::Model::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant StageListView::Model::data(const QModelIndex& index, const int role) const {
+  if (index.column() == 0 && index.row() >= 0 && index.row() < static_cast<int>(m_statusSummaries.size())) {
+    const FilterStatusCollector::Summary& summary = m_statusSummaries[static_cast<std::size_t>(index.row())];
+    if (role == Qt::DecorationRole && summary.totalPages > 0) {
+      return statusIcon(summary.level);
+    }
+    if (role == Qt::ToolTipRole && summary.totalPages > 0) {
+      return statusToolTip(summary);
+    }
+  }
   if (role == Qt::DisplayRole) {
     if (index.column() == 0) {
       return m_stages->filterAt(index.row())->getName();

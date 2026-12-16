@@ -15,6 +15,7 @@
 #include "Thumbnail.h"
 #include "core/AbstractFilterDataCollector.h"
 #include "core/ContentBoxCollector.h"
+#include "core/FilterStatusCollector.h"
 #include "core/ThumbnailCollector.h"
 #include "filters/page_layout/CacheDrivenTask.h"
 
@@ -33,7 +34,12 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
                                                     params->pageDetectionMode(), params->isFineTuningEnabled())
                                      : Dependencies(xform.resultingPreCropArea());
 
-  if (!params || !deps.compatibleWith(params->dependencies())) {
+  const bool ready = params && deps.compatibleWith(params->dependencies());
+  recordFilterStatus(collector, FilterStatusCollector::Stage::SelectContent, pageInfo.id(),
+                     ready ? FilterStatusCollector::Level::Ready : FilterStatusCollector::Level::Attention,
+                     ready ? QString() : filterStatusText("Content selection is missing or stale."), !ready);
+
+  if (!ready) {
     if (auto* thumbCol = dynamic_cast<ThumbnailCollector*>(collector)) {
       thumbCol->processThumbnail(std::unique_ptr<QGraphicsItem>(new IncompleteThumbnail(
           thumbCol->thumbnailCache(), thumbCol->maxLogicalThumbSize(), pageInfo.imageId(), xform)));

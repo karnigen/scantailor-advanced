@@ -9,6 +9,7 @@ set(sources
     TestDeviationProvider.cpp
     TestEditableZoneSet.cpp
     TestFileNameDisambiguator.cpp
+    TestFilterStatusCollector.cpp
     TestImageAllocationLimit.cpp
     TestObliqueFinder.cpp
     TestImageId.cpp
