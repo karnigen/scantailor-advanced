@@ -1271,9 +1271,20 @@ void TestMainWindowAsync::dewarpPersistsAndInvalidatesOutput() {
   QVERIFY(!warpedCrop.isNull());
   QVERIFY(warpedCrop != originalCrop);
 
+  const QModelIndex outputStatusIndex = window.filterList->model()->index(output, 0);
+  window.refreshFilterStatuses();
+  QVERIFY(window.filterList->model()
+              ->data(outputStatusIndex, Qt::ToolTipRole)
+              .toString()
+              .startsWith(QStringLiteral("2 of 2 pages need attention.")));
   window.filterList->selectRow(output);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, output, 10000);
   QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.filterList->model()
+                               ->data(outputStatusIndex, Qt::ToolTipRole)
+                               .toString()
+                               .startsWith(QStringLiteral("1 of 2 pages need attention.")),
+                           10000);
   QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
   const auto warpKey = [&] {
     const QDomElement params = readProject().elementsByTagName("output-params").at(0).toElement();

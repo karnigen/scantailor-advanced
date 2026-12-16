@@ -2829,6 +2829,11 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
     }
   }
 
+  if (!isBatchProcessingInProgress() && result && result->filter()
+      && m_stages->findFilter(result->filter()) >= m_stages->outputFilterIdx()) {
+    scheduleFilterStatusRefresh();
+  }
+
   if (isBatchProcessingInProgress()) {
     if (m_batchQueue->allProcessed()) {
       stopBatchProcessing();
