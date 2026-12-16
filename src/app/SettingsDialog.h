@@ -24,6 +24,8 @@ class SettingsDialog : public QDialog {
 
   ~SettingsDialog() override;
 
+  void selectPageNumberOcrTab();
+
  public slots:
   void accept() override;
 

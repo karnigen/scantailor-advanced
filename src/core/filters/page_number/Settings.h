@@ -23,11 +23,6 @@ class PageSequence;
 
 namespace page_number {
 
-enum class OcrBackend {
-  Ollama,
-  Tesseract,
-};
-
 struct PageResult {
   QString recognizedNumber;
   double confidence = -1.0;
@@ -73,14 +68,7 @@ class Settings : public QObject {
   void performRelinking(const AbstractRelinker& relinker);
   void removePagesMissingFrom(const PageSequence& pages);
 
-  QString language() const;
-  bool setLanguage(const QString& language);
-  OcrBackend ocrBackend() const;
-  bool setOcrBackend(OcrBackend backend);
   void invalidateOcrConfiguration();
-  QString ollamaModel() const;
-  bool setOllamaModel(const QString& model);
-  bool setOllamaEndpoint(const QString& host, int port);
   QString filteredCharacters() const;
   void setFilteredCharacters(const QString& characters);
   bool automaticRecognitionEnabled() const;
@@ -145,12 +133,7 @@ class Settings : public QObject {
   void finishOcr();
   mutable QMutex m_mutex;
   std::size_t m_activeOcr = 0;
-  QString m_language;
-  OcrBackend m_ocrBackend;
-  QString m_ollamaModel;
-  QString m_ollamaHost;
   QString m_filteredCharacters;
-  int m_ollamaPort;
   bool m_automaticRecognitionEnabled = false;
   QRectF m_defaultRegion;
   std::unordered_map<PageId, QRectF> m_legacySectionRegions;

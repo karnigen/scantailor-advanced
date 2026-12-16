@@ -5,7 +5,6 @@
 
 #include <QApplication>
 #include <QCheckBox>
-#include <QComboBox>
 #include <QCursor>
 #include <QDoubleSpinBox>
 #include <QEvent>
@@ -33,9 +32,9 @@
 #include <algorithm>
 #include <optional>
 
+#include "ApplicationSettings.h"
 #include "ApplyDialog.h"
 #include "CollapsibleGroupBox.h"
-#include "OcrEngine.h"
 #include "PageSequence.h"
 #include "PathUtils.h"
 #include "ProjectPages.h"
@@ -90,16 +89,14 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_pages(std::move(pages)),
       m_pageSelectionAccessor(pageSelectionAccessor),
       m_autoRecognitionCheckBox(new QCheckBox(tr("Automatic OCR"), this)),
-      m_ocrBackendCombo(new QComboBox(this)),
       m_processingIndicator(new QLabel(this)),
-      m_languageLabel(new QLabel(tr("Language"), this)),
-      m_languageCombo(new QComboBox(this)),
       m_filteredCharacters(new QLineEdit(this)),
       m_xSpin(new QDoubleSpinBox(this)),
       m_ySpin(new QDoubleSpinBox(this)),
       m_widthSpin(new QDoubleSpinBox(this)),
       m_heightSpin(new QDoubleSpinBox(this)),
       m_applyToButton(new QPushButton(tr("Apply to ..."), this)),
+      m_changeOcrModelButton(new QPushButton(tr("Change..."), this)),
       m_engineMessage(new ElidedLabel(this)),
       m_resultMessage(new QLabel(this)),
       m_resultMessageTimer(new QTimer(this)),
@@ -130,39 +127,31 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   recognitionForm->setRowWrapPolicy(QFormLayout::WrapLongRows);
   recognitionLayout->addLayout(recognitionForm);
 
-  m_ocrBackendCombo->addItem(tr("Ollama (Qwen3-VL)"), QStringLiteral("ollama"));
-  m_ocrBackendCombo->addItem(tr("Tesseract"), QStringLiteral("tesseract"));
-  m_ocrBackendCombo->setToolTip(tr("Choose the OCR engine. Tesseract is the fallback engine."));
-  m_ocrBackendCombo->setMinimumWidth(180);
-  auto* engineSelectorLayout = new QHBoxLayout;
-  engineSelectorLayout->setContentsMargins(0, 0, 0, 0);
-  engineSelectorLayout->setSpacing(6);
-  engineSelectorLayout->addWidget(m_ocrBackendCombo, 1);
+  auto* modelSelectorLayout = new QHBoxLayout;
+  modelSelectorLayout->setContentsMargins(0, 0, 0, 0);
+  modelSelectorLayout->setSpacing(6);
+  m_engineMessage->setObjectName(QStringLiteral("pageNumberEngineMessage"));
+  m_engineMessage->setTextFormat(Qt::PlainText);
+  m_engineMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  m_engineMessage->setMinimumWidth(0);
+  modelSelectorLayout->addWidget(m_engineMessage, 1);
+  m_changeOcrModelButton->setObjectName(QStringLiteral("changePageNumberOcrModel"));
+  m_changeOcrModelButton->setToolTip(tr("Choose the page-number OCR model in Settings."));
+  modelSelectorLayout->addWidget(m_changeOcrModelButton);
   m_processingIndicator->setObjectName(QStringLiteral("pageNumberProcessingIndicator"));
   m_processingIndicator->setFixedSize(12, 12);
   m_processingIndicator->setAccessibleName(tr("OCR status"));
-  engineSelectorLayout->addWidget(m_processingIndicator, 0, Qt::AlignVCenter);
-  recognitionForm->addRow(tr("OCR engine"), engineSelectorLayout);
+  modelSelectorLayout->addWidget(m_processingIndicator, 0, Qt::AlignVCenter);
+  recognitionForm->addRow(tr("Model"), modelSelectorLayout);
   connect(m_settings.get(), &Settings::ocrActivityChanged, this, &OptionsWidget::updateOcrIndicator,
           Qt::QueuedConnection);
   updateOcrIndicator();
 
-  QStringList languages = OcrEngine::availableLanguages(&m_languageDiscoveryError);
-  if (!languages.contains(QStringLiteral("eng"))) {
-    languages.prepend(QStringLiteral("eng"));
-  }
-  m_languageCombo->addItems(languages);
-  m_languageLabel->setToolTip(tr("Select the language used by Tesseract OCR."));
-  m_languageCombo->setToolTip(m_languageLabel->toolTip());
-  recognitionForm->addRow(m_languageLabel, m_languageCombo);
   m_filteredCharacters->setObjectName(QStringLiteral("pageNumberFilteredCharacters"));
   m_filteredCharacters->setToolTip(
       tr("Characters removed from OCR results, wherever they appear. Leave empty to "
          "keep all characters. Manual page numbers are not filtered."));
   recognitionForm->addRow(tr("Filter"), m_filteredCharacters);
-  updateOcrControls();
-  m_engineMessage->setObjectName(QStringLiteral("pageNumberEngineMessage"));
-  m_engineMessage->setTextFormat(Qt::PlainText);
   m_engineMessage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
   m_engineMessage->setMinimumWidth(0);
   auto* recognitionActionsLayout = new QHBoxLayout;
@@ -283,13 +272,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   layout->addStretch(1);
 
   connect(m_statisticsMessage, &QLabel::linkActivated, this, &OptionsWidget::showStatisticsPages);
-  connect(m_languageCombo, &QComboBox::activated, this, [this](const int index) {
-    const QString language = m_languageCombo->itemText(index);
-    if (m_settings->setLanguage(language)) {
-      updateResultMessage();
-      emit reloadRequested();
-    }
-  });
+  connect(m_changeOcrModelButton, &QPushButton::clicked, this, &OptionsWidget::pageNumberOcrSettingsRequested);
   connect(m_filteredCharacters, &QLineEdit::editingFinished, this, [this] {
     if (m_settings->filteredCharacters() == m_filteredCharacters->text()) {
       return;
@@ -304,17 +287,6 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     m_settings->setAutomaticRecognitionEnabled(enabled);
     emit projectSettingsChanged();
     emit reloadRequested();
-  });
-  connect(m_ocrBackendCombo, &QComboBox::activated, this, [this](const int index) {
-    const OcrBackend backend = m_ocrBackendCombo->itemData(index).toString() == QLatin1String("tesseract")
-                                   ? OcrBackend::Tesseract
-                                   : OcrBackend::Ollama;
-    if (m_settings->setOcrBackend(backend)) {
-      updateOcrControls();
-      updateResultMessage();
-      emit reloadRequested();
-      emit invalidateAllThumbnails();
-    }
   });
   connect(m_xSpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
   connect(m_ySpin, &QDoubleSpinBox::valueChanged, this, [this] { saveCurrentRegion(); });
@@ -386,7 +358,6 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
   for (QDoubleSpinBox* spin : {m_xSpin, m_ySpin, m_widthSpin, m_heightSpin}) {
     spin->setEnabled(false);
   }
-  updateOcrControls();
   {
     const QSignalBlocker blocker(m_autoRecognitionCheckBox);
     m_autoRecognitionCheckBox->setChecked(m_settings->automaticRecognitionEnabled());
@@ -395,34 +366,13 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
     const QSignalBlocker blocker(m_filteredCharacters);
     m_filteredCharacters->setText(m_settings->filteredCharacters());
   }
-  {
-    const QSignalBlocker blocker(m_languageCombo);
-    const QString language = m_settings->language();
-    int index = m_languageCombo->findText(language);
-    if (index < 0) {
-      m_languageCombo->addItem(language);
-      index = m_languageCombo->count() - 1;
-    }
-    m_languageCombo->setCurrentIndex(index);
-  }
   updateRegionControls();
   postUpdateUI();
 }
 
-void OptionsWidget::refreshTesseractLanguages() {
-  QStringList languages = OcrEngine::availableLanguages(&m_languageDiscoveryError);
-  if (!languages.contains(QStringLiteral("eng"))) {
-    languages.prepend(QStringLiteral("eng"));
-  }
-  const QString currentLanguage = m_settings->language();
-  if (!languages.contains(currentLanguage)) {
-    languages.append(currentLanguage);
-  }
-  const QSignalBlocker blocker(m_languageCombo);
-  m_languageCombo->clear();
-  m_languageCombo->addItems(languages);
-  m_languageCombo->setCurrentText(currentLanguage);
+void OptionsWidget::refreshPageNumberOcrModel() {
   updateResultMessage();
+  updateSummary();
 }
 
 void OptionsWidget::postUpdateUI() {
@@ -500,15 +450,6 @@ void OptionsWidget::updateRegionControls() {
   m_heightSpin->setValue(pageRegion.height() * 100.0);
 }
 
-void OptionsWidget::updateOcrControls() {
-  const bool useOllama = m_settings->ocrBackend() == OcrBackend::Ollama;
-  const QSignalBlocker engineBlocker(m_ocrBackendCombo);
-  const QString engine = useOllama ? QStringLiteral("ollama") : QStringLiteral("tesseract");
-  m_ocrBackendCombo->setCurrentIndex(m_ocrBackendCombo->findData(engine));
-  m_languageLabel->setVisible(!useOllama);
-  m_languageCombo->setVisible(!useOllama);
-}
-
 void OptionsWidget::saveCurrentRegion() {
   const double x = std::clamp(m_xSpin->value() / 100.0, 0.0, 0.999);
   const double y = std::clamp(m_ySpin->value() / 100.0, 0.0, 0.999);
@@ -550,18 +491,12 @@ void OptionsWidget::updateResultMessage() {
     m_engineMessage->setFullText(tr("OCR failed: %1").arg(result.errorMessage), false);
     m_engineMessage->setToolTip(
         QStringLiteral("<p>%1</p>").arg(tr("OCR could not run: %1").arg(result.errorMessage).toHtmlEscaped()));
-  } else if (m_settings->ocrBackend() == OcrBackend::Tesseract && !m_languageDiscoveryError.isEmpty()) {
-    m_engineMessage->setFullText(tr("Tesseract unavailable"), false);
-    m_engineMessage->setToolTip(tr("Tesseract OCR is unavailable: %1").arg(m_languageDiscoveryError));
-  } else if (m_settings->ocrBackend() == OcrBackend::Ollama) {
-    const QString model = m_settings->ollamaModel();
+  } else {
+    const QString model = ApplicationSettings::getInstance().getPageNumberOcrModel();
     const QString modelName = model.section(QLatin1Char('/'), -1);
     const QString displayName = model.contains(QLatin1Char('/')) ? QStringLiteral(".../%1").arg(modelName) : modelName;
     m_engineMessage->setFullText(displayName, true);
     m_engineMessage->setToolTip(tr("Using local Ollama model %1").arg(model));
-  } else {
-    m_engineMessage->setFullText(QString(), false);
-    m_engineMessage->setToolTip(QString());
   }
   const bool manuallySet = !result.manualNumber.isEmpty();
   const QString displayNumber = result.confirmedNoNumber ? QString()

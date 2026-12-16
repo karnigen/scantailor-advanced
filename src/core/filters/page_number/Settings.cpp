@@ -27,12 +27,7 @@ QRectF initialDefaultRegion() {
 }  // namespace
 
 Settings::Settings()
-    : m_language(QStringLiteral("eng")),
-      m_ocrBackend(OcrBackend::Ollama),
-      m_ollamaModel(QStringLiteral("qwen3-vl:4b")),
-      m_ollamaHost(QStringLiteral("127.0.0.1")),
-      m_filteredCharacters(OcrEngine::defaultFilteredCharacters()),
-      m_ollamaPort(11434),
+    : m_filteredCharacters(OcrEngine::defaultFilteredCharacters()),
       m_defaultRegion(initialDefaultRegion()),
       m_configurationRevision(1),
       m_thumbnailRevision(1) {}
@@ -69,12 +64,7 @@ void Settings::finishOcr() {
 
 void Settings::clear() {
   QMutexLocker locker(&m_mutex);
-  m_language = QStringLiteral("eng");
-  m_ocrBackend = OcrBackend::Ollama;
-  m_ollamaModel = QStringLiteral("qwen3-vl:4b");
-  m_ollamaHost = QStringLiteral("127.0.0.1");
   m_filteredCharacters = OcrEngine::defaultFilteredCharacters();
-  m_ollamaPort = 11434;
   m_automaticRecognitionEnabled = false;
   m_defaultRegion = initialDefaultRegion();
   m_legacySectionRegions.clear();
@@ -210,83 +200,10 @@ void Settings::removePagesMissingFrom(const PageSequence& pages) {
   }
 }
 
-QString Settings::language() const {
-  QMutexLocker locker(&m_mutex);
-  return m_language;
-}
-
-bool Settings::setLanguage(const QString& language) {
-  static const QRegularExpression languagePattern(QStringLiteral("^[A-Za-z0-9_+]+$"));
-  const QString normalized = language.trimmed();
-  if (!languagePattern.match(normalized).hasMatch()) {
-    return false;
-  }
-
-  QMutexLocker locker(&m_mutex);
-  if (m_language != normalized) {
-    m_language = normalized;
-    ++m_configurationRevision;
-    ++m_thumbnailRevision;
-  }
-  return true;
-}
-
-OcrBackend Settings::ocrBackend() const {
-  QMutexLocker locker(&m_mutex);
-  return m_ocrBackend;
-}
-
-bool Settings::setOcrBackend(const OcrBackend backend) {
-  QMutexLocker locker(&m_mutex);
-  if (m_ocrBackend != backend) {
-    m_ocrBackend = backend;
-    ++m_configurationRevision;
-    ++m_thumbnailRevision;
-  }
-  return true;
-}
-
 void Settings::invalidateOcrConfiguration() {
   QMutexLocker locker(&m_mutex);
   ++m_configurationRevision;
   ++m_thumbnailRevision;
-}
-
-QString Settings::ollamaModel() const {
-  QMutexLocker locker(&m_mutex);
-  return m_ollamaModel;
-}
-
-bool Settings::setOllamaModel(const QString& model) {
-  static const QRegularExpression modelPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$"));
-  if (!modelPattern.match(model).hasMatch()) {
-    return false;
-  }
-
-  QMutexLocker locker(&m_mutex);
-  if (m_ollamaModel != model) {
-    m_ollamaModel = model;
-    ++m_configurationRevision;
-    ++m_thumbnailRevision;
-  }
-  return true;
-}
-
-bool Settings::setOllamaEndpoint(const QString& host, const int port) {
-  const QString normalizedHost = host.trimmed();
-  static const QRegularExpression hostPattern(QStringLiteral("^[A-Za-z0-9._:-]+$"));
-  if (!hostPattern.match(normalizedHost).hasMatch() || port < 1 || port > 65535) {
-    return false;
-  }
-
-  QMutexLocker locker(&m_mutex);
-  if (m_ollamaHost != normalizedHost || m_ollamaPort != port) {
-    m_ollamaHost = normalizedHost;
-    m_ollamaPort = port;
-    ++m_configurationRevision;
-    ++m_thumbnailRevision;
-  }
-  return true;
 }
 
 QString Settings::filteredCharacters() const {

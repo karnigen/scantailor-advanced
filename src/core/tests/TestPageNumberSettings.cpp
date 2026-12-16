@@ -23,16 +23,6 @@ TEST_CASE("PageNumberSettingsTestSuite / validate regions and invalidate OCR con
   CHECK(settings.configurationRevision() == initialRevision + 1);
 }
 
-TEST_CASE("PageNumberSettingsTestSuite / validate language arguments and preserve installed language choices") {
-  page_number::Settings settings;
-
-  CHECK(settings.language() == "eng");
-  CHECK(settings.setLanguage("eng+deu"));
-  CHECK(settings.language() == "eng+deu");
-  CHECK_FALSE(settings.setLanguage("-l;invalid"));
-  CHECK(settings.language() == "eng+deu");
-}
-
 TEST_CASE("PageNumberSettingsTestSuite / run OCR only when enabled, requested, or needed by batch") {
   page_number::Settings settings;
   const PageId pageId(ImageId(std::filesystem::path("ocr-policy.tif")));
@@ -91,38 +81,15 @@ TEST_CASE("PageNumberSettingsTestSuite / skip confirmed unnumbered pages and rej
   CHECK(settings.shouldRunOcr(pageId, revision, regionRevision, false));
 }
 
-TEST_CASE("PageNumberSettingsTestSuite / select Ollama or Tesseract and persist supported Qwen models") {
-  page_number::Settings settings;
-  const std::uint64_t initialRevision = settings.configurationRevision();
-
-  CHECK(settings.ocrBackend() == page_number::OcrBackend::Ollama);
-  CHECK(settings.ollamaModel() == "qwen3-vl:4b");
-  CHECK(settings.setOcrBackend(page_number::OcrBackend::Tesseract));
-  CHECK(settings.configurationRevision() == initialRevision + 1);
-  CHECK(settings.setOllamaModel("qwen3-vl:2b"));
-  CHECK(settings.ollamaModel() == "qwen3-vl:2b");
-  CHECK(settings.setOllamaModel("qwen3-vl:8b"));
-  CHECK(settings.ollamaModel() == "qwen3-vl:8b");
-  CHECK_FALSE(settings.setOllamaModel("qwen3 vl:8b"));
-
-  const std::uint64_t revisionBeforeEndpointChange = settings.configurationRevision();
-  CHECK(settings.setOllamaEndpoint("127.0.0.2", 11435));
-  CHECK(settings.configurationRevision() > revisionBeforeEndpointChange);
-  const std::uint64_t revisionAfterEndpointChange = settings.configurationRevision();
-  CHECK(settings.setOllamaEndpoint("127.0.0.2", 11435));
-  CHECK(settings.configurationRevision() == revisionAfterEndpointChange);
-  CHECK_FALSE(settings.setOllamaEndpoint("bad host", 11435));
-}
-
 TEST_CASE("PageNumberSettingsTestSuite / clear resets settings without re-locking the mutex") {
   const PageId pageId(ImageId(std::filesystem::path("clear-settings.tif")));
   page_number::Settings settings;
-  CHECK(settings.setLanguage("deu"));
+  settings.setFilteredCharacters(QStringLiteral("abc"));
   CHECK(settings.setRegionForPage(pageId, QRectF(0.1, 0.1, 0.2, 0.1)));
 
   settings.clear();
 
-  CHECK(settings.language() == "eng");
+  CHECK(settings.filteredCharacters() != QStringLiteral("abc"));
   CHECK(settings.defaultRegion() == QRectF(0.25, 0.035, 0.5, 0.05));
   CHECK(settings.regionRevision(pageId) == 0);
 }
@@ -153,7 +120,7 @@ TEST_CASE("PageNumberSettingsTestSuite / protect confirmed OCR candidates throug
   REQUIRE(settings.setNumberConfirmed(pageId, true));
   CHECK(settings.displayNumberForPage(pageId) == "iv");
   CHECK_FALSE(settings.thumbnailNumbers({pageId}).at(pageId).warning);
-  settings.setLanguage("ces");
+  settings.invalidateOcrConfiguration();
   settings.setAutomaticRecognitionEnabled(true);
   settings.requestRecognition(pageId);
   CHECK_FALSE(settings.shouldRunOcr(pageId, settings.configurationRevision(), settings.regionRevision(pageId), false));
@@ -194,7 +161,7 @@ TEST_CASE("PageNumberSettingsTestSuite / display manual or current OCR number on
   CHECK(settings.displayNumberForPage(pageId).isEmpty());
 
   settings.setConfirmedNoNumber(pageId, false);
-  settings.setLanguage(QStringLiteral("ces"));
+  settings.invalidateOcrConfiguration();
   settings.setOcrResult(pageId, "12", 86.0, QRectF(), QString(), initialRevision);
   CHECK(settings.displayNumberForPage(pageId).isEmpty());
   settings.setOcrResult(pageId, "14", 91.0, QRectF(), QString(), settings.configurationRevision());

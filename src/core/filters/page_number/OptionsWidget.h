@@ -19,7 +19,6 @@
 #include "PageSelectionAccessor.h"
 
 class QCheckBox;
-class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
@@ -41,7 +40,7 @@ class OptionsWidget : public FilterOptionsWidget {
 
   void preUpdateUI(const PageId& pageId);
   void postUpdateUI();
-  void refreshTesseractLanguages();
+  void refreshPageNumberOcrModel();
   void setManualRecognitionActive(bool active);
   void setCurrentImageTransform(const QSize& originalImageSize,
                                 const QTransform& imageToFiltered,
@@ -56,6 +55,7 @@ class OptionsWidget : public FilterOptionsWidget {
  signals:
   void regionsChanged();
   void resultChanged(const QRectF& bounds, const QString& number, bool manuallySet);
+  void pageNumberOcrSettingsRequested();
   void saveRegionImagesRequested(const std::set<PageId>& pages, bool clearOutputDirectory);
   void pageNumberRecognitionRequested(const PageId& pageId);
   void pageNumberRecognitionCanceled();
@@ -71,7 +71,6 @@ class OptionsWidget : public FilterOptionsWidget {
 
   void updateOcrIndicator();
   void updateRegionControls();
-  void updateOcrControls();
   void saveCurrentRegion();
   void saveRegion(const QRectF& region);
   void updateResultMessage();
@@ -94,18 +93,15 @@ class OptionsWidget : public FilterOptionsWidget {
   QTransform m_imageToFiltered;
   QRectF m_filteredBounds;
   bool m_hasImageTransform = false;
-  QString m_languageDiscoveryError;
   QCheckBox* m_autoRecognitionCheckBox;
-  QComboBox* m_ocrBackendCombo;
   QLabel* m_processingIndicator;
-  QLabel* m_languageLabel;
-  QComboBox* m_languageCombo;
   QLineEdit* m_filteredCharacters;
   QDoubleSpinBox* m_xSpin;
   QDoubleSpinBox* m_ySpin;
   QDoubleSpinBox* m_widthSpin;
   QDoubleSpinBox* m_heightSpin;
   QPushButton* m_applyToButton;
+  QPushButton* m_changeOcrModelButton;
   ElidedLabel* m_engineMessage;
   QLabel* m_resultMessage;
   QTimer* m_resultMessageTimer;

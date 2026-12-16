@@ -280,6 +280,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   static void removeWidgetsFromLayout(QLayout* layout);
   void disconnectFilterOptionsWidget();
+  void showSettingsDialog(bool pageNumberOcrTab);
+  void openPageNumberOcrSettingsDialog();
 
   struct SavedMainAreaViewState {
     double zoom = 1.0;

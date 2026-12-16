@@ -967,11 +967,13 @@ void TestUxQt::testPageNumberOllamaUnavailableShowsError() {
     ApplicationSettings& settings;
     QString host;
     int port;
+    QString model;
     ~RestoreOllamaSettings() {
       settings.setOllamaHost(host);
       settings.setOllamaPort(port);
+      settings.setPageNumberOcrModel(model);
     }
-  } restore{appSettings, appSettings.getOllamaHost(), appSettings.getOllamaPort()};
+  } restore{appSettings, appSettings.getOllamaHost(), appSettings.getOllamaPort(), appSettings.getPageNumberOcrModel()};
   QVERIFY(appSettings.setOllamaHost(QStringLiteral("127.0.0.1")));
   QVERIFY(appSettings.setOllamaPort(unusedPort));
 
@@ -1027,7 +1029,7 @@ void TestUxQt::testPageNumberOllamaUnavailableShowsError() {
   QCOMPARE(engineMessage->frameShape(), QFrame::NoFrame);
 
   const QString fullModelName = QStringLiteral("hf.co/michalland/OvisOCR3-GGUF:Q8_0");
-  QVERIFY(settings->setOllamaModel(fullModelName));
+  QVERIFY(appSettings.setPageNumberOcrModel(fullModelName));
   settings->setOcrResult(pageId, QStringLiteral("1"), 90.0, QRectF(0.1, 0.1, 0.1, 0.1), QString(),
                          settings->configurationRevision(), settings->regionRevision(pageId));
   widget->postUpdateUI();
@@ -1897,11 +1899,19 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
                               .firstChildElement(QStringLiteral("pages"))
                               .firstChildElement(QStringLiteral("page"))
                               .attribute(QStringLiteral("id"));
-  const QDomElement regionFilter = legacyDocument.documentElement()
-                                       .firstChildElement(QStringLiteral("filters"))
-                                       .firstChildElement(QStringLiteral("page-number-check"));
+  QDomElement regionFilter = legacyDocument.documentElement()
+                                 .firstChildElement(QStringLiteral("filters"))
+                                 .firstChildElement(QStringLiteral("page-number-check"));
+  regionFilter.setAttribute(QStringLiteral("ocr-engine"), QStringLiteral("tesseract"));
+  regionFilter.setAttribute(QStringLiteral("ollama-model"), QStringLiteral("qwen3-vl:2b"));
   for (QDomElement page = regionFilter.firstChildElement(QStringLiteral("page")); !page.isNull();
        page = page.nextSiblingElement(QStringLiteral("page"))) {
+    if (page.attribute(QStringLiteral("recognized")) == QStringLiteral("41")) {
+      page.setAttribute(QStringLiteral("processed"), QStringLiteral("1"));
+    } else if (page.attribute(QStringLiteral("recognized")) == QStringLiteral("42")) {
+      page.setAttribute(QStringLiteral("processed"), QStringLiteral("1"));
+      page.setAttribute(QStringLiteral("confirmed-number"), QStringLiteral("0"));
+    }
     if (page.attribute(QStringLiteral("manual")) == QStringLiteral("A")) {
       page.removeAttribute(QStringLiteral("confirmed-number"));
     }
@@ -1918,9 +1928,31 @@ void TestUxQt::testPageNumberRegionApplyAndProjectRoundTrip() {
   legacyReader.readFilterSettings({legacyFilter});
   const PageSequence legacyPages = legacyReader.pages()->toPageSequence(PAGE_VIEW);
   QVERIFY(legacyFilter->settings()->pageResult(legacyPages.pageAt(2).id()).confirmedNumber);
+  const page_number::PageResult legacyConfirmed = legacyFilter->settings()->pageResult(legacyPages.pageAt(0).id());
+  QVERIFY(legacyConfirmed.confirmedNumber);
+  QCOMPARE(legacyConfirmed.recognizedNumber, QStringLiteral("41"));
+  const page_number::PageResult legacyStale = legacyFilter->settings()->pageResult(legacyPages.pageAt(1).id());
+  QVERIFY(!legacyStale.processed);
+  QVERIFY(!legacyStale.confirmedNumber);
+  QCOMPARE(legacyStale.recognizedNumber, QStringLiteral("42"));
   const QRectF legacyRegion = legacyFilter->settings()->regionForPage(legacyPages.pageAt(0).id(), legacyPages);
   QVERIFY(qAbs(legacyRegion.width() - sourceRegion.boundingRect().width()) < 1e-11);
   QVERIFY(qAbs(legacyRegion.height() - sourceRegion.boundingRect().height()) < 1e-11);
+
+  QDomDocument mismatchedModelDocument = legacyDocument.cloneNode(true).toDocument();
+  QDomElement mismatchedModelFilter = mismatchedModelDocument.documentElement()
+                                          .firstChildElement(QStringLiteral("filters"))
+                                          .firstChildElement(QStringLiteral("page-number-check"));
+  mismatchedModelFilter.setAttribute(QStringLiteral("ocr-engine"), QStringLiteral("ollama"));
+  mismatchedModelFilter.setAttribute(QStringLiteral("ollama-model"), QStringLiteral("old-model:tag"));
+  const ProjectReader mismatchedModelReader(mismatchedModelDocument, core::toFileSystemPath(path));
+  QVERIFY(mismatchedModelReader.success());
+  const auto mismatchedModelFilterInstance
+      = std::make_shared<page_number::Filter>(mismatchedModelReader.pages(), PageSelectionAccessor(nullptr));
+  mismatchedModelReader.readFilterSettings({mismatchedModelFilterInstance});
+  const PageSequence mismatchedPages = mismatchedModelReader.pages()->toPageSequence(PAGE_VIEW);
+  QVERIFY(!mismatchedModelFilterInstance->settings()->pageResult(mismatchedPages.pageAt(1).id()).processed);
+  QVERIFY(mismatchedModelFilterInstance->settings()->pageResult(mismatchedPages.pageAt(0).id()).confirmedNumber);
 }
 
 void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {

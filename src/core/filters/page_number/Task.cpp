@@ -157,11 +157,6 @@ FilterResultPtr Task::process(const TaskStatus& status,
   status.throwIfCancelled();
   const FilterData& source = sourceData ? *sourceData : data;
   const QByteArray warpKey = data.pageWarp() ? data.pageWarp()->key() : QByteArray();
-  if (m_regionImageOutputPath.isEmpty() && m_settings->ocrBackend() == OcrBackend::Ollama) {
-    const ApplicationSettings& settings = ApplicationSettings::getInstance();
-    m_settings->setOllamaModel(settings.getPageNumberOcrModel());
-    m_settings->setOllamaEndpoint(settings.getOllamaHost(), settings.getOllamaPort());
-  }
   QString pendingRegionError;
   if (const std::optional<QRectF> pendingRegion = m_settings->pendingFilteredRegionForPage(m_pageId)) {
     const std::optional<QPolygonF> originalRegion = filteredToOriginalRegion(
@@ -230,7 +225,6 @@ FilterResultPtr Task::process(const TaskStatus& status,
 
   if (!pageResult.confirmedNumber && !pageResult.confirmedNoNumber
       && (m_forceRecognition || m_settings->shouldRunOcr(m_pageId, revision, regionRevision, m_batchProcessing))) {
-    const QString language = m_settings->language();
     const QString filteredCharacters = m_settings->filteredCharacters();
     QRectF bestBounds;
     QString recognized;
@@ -248,13 +242,11 @@ FilterResultPtr Task::process(const TaskStatus& status,
         std::vector<OcrCandidate> candidates;
         const QImage numberImage = crop.image.copy(crop.pixels);
         const auto checkCancelled = [&status] { status.throwIfCancelled(); };
+        const QString model = ApplicationSettings::getInstance().getPageNumberOcrModel();
         bool recognizedSuccessfully;
         {
           Settings::OcrActivity activity(*m_settings);
-          recognizedSuccessfully = m_settings->ocrBackend() == OcrBackend::Ollama
-                                       ? OcrEngine::recognizeOllama(numberImage, m_settings->ollamaModel(), &candidates,
-                                                                    &errorMessage, checkCancelled, filteredCharacters)
-                                       : OcrEngine::recognize(numberImage, language, &candidates, &errorMessage,
+          recognizedSuccessfully = OcrEngine::recognizeOllama(numberImage, model, &candidates, &errorMessage,
                                                               checkCancelled, filteredCharacters);
         }
         if (recognizedSuccessfully) {

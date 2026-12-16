@@ -1043,6 +1043,8 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
             &MainWindow::requestPageNumberRecognition);
     connect(pageNumberOptions, &page_number::OptionsWidget::pageNumberRecognitionCanceled, this,
             &MainWindow::cancelPageNumberRecognitionQueue);
+    connect(pageNumberOptions, &page_number::OptionsWidget::pageNumberOcrSettingsRequested, this,
+            &MainWindow::openPageNumberOcrSettingsDialog);
     connect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
             &MainWindow::savePageNumberRegions, Qt::UniqueConnection);
   }
@@ -2999,17 +3001,41 @@ void MainWindow::closeProject() {
 }
 
 void MainWindow::openSettingsDialog() {
+  showSettingsDialog(false);
+}
+
+void MainWindow::openPageNumberOcrSettingsDialog() {
+  showSettingsDialog(true);
+}
+
+void MainWindow::showSettingsDialog(const bool pageNumberOcrTab) {
+  const ApplicationSettings& currentSettings = ApplicationSettings::getInstance();
+  const QString previousModel = currentSettings.getPageNumberOcrModel();
+  const QString previousHost = currentSettings.getOllamaHost();
+  const int previousPort = currentSettings.getOllamaPort();
   auto* dialog = new SettingsDialog(this);
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->setWindowModality(Qt::WindowModal);
-  connect(dialog, SIGNAL(settingsChanged()), this, SLOT(onSettingsChanged()));
-  connect(dialog, &SettingsDialog::tesseractSettingsChanged, this, [this]() {
-    if (m_stages) {
-      const auto filter = m_stages->pageNumberFilter();
-      if (filter->settings()->ocrBackend() == page_number::OcrBackend::Tesseract) {
-        filter->settings()->invalidateOcrConfiguration();
-      }
-      filter->optionsWidget()->refreshTesseractLanguages();
+  if (pageNumberOcrTab) {
+    dialog->selectPageNumberOcrTab();
+  }
+  connect(dialog, &SettingsDialog::settingsChanged, this, [this, previousModel, previousHost, previousPort] {
+    onSettingsChanged();
+    if (!m_stages) {
+      return;
+    }
+
+    const ApplicationSettings& settings = ApplicationSettings::getInstance();
+    const bool pageNumberOcrConfigurationChanged = settings.getPageNumberOcrModel() != previousModel
+                                                   || settings.getOllamaHost() != previousHost
+                                                   || settings.getOllamaPort() != previousPort;
+    const auto filter = m_stages->pageNumberFilter();
+    if (pageNumberOcrConfigurationChanged) {
+      filter->settings()->invalidateOcrConfiguration();
+    }
+    filter->optionsWidget()->refreshPageNumberOcrModel();
+    if (pageNumberOcrConfigurationChanged) {
+      updateMainArea();
     }
   });
   dialog->show();
@@ -3698,6 +3724,8 @@ void MainWindow::disconnectFilterOptionsWidget() {
   if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(m_optionsWidget)) {
     disconnect(pageNumberOptions, &page_number::OptionsWidget::pageNumberRecognitionRequested, this,
                &MainWindow::requestPageNumberRecognition);
+    disconnect(pageNumberOptions, &page_number::OptionsWidget::pageNumberOcrSettingsRequested, this,
+               &MainWindow::openPageNumberOcrSettingsDialog);
     disconnect(pageNumberOptions, &page_number::OptionsWidget::saveRegionImagesRequested, this,
                &MainWindow::savePageNumberRegions);
   }

@@ -173,6 +173,10 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
 
 SettingsDialog::~SettingsDialog() = default;
 
+void SettingsDialog::selectPageNumberOcrTab() {
+  ui.tabWidget->setCurrentWidget(ui.pageNumberOcrTab);
+}
+
 void SettingsDialog::setupExternalTools() {
   m_originalToolSettings = ApplicationSettings::getInstance().getExternalToolSettings();
   const auto setPlaceholderPalette = [](QLineEdit* edit) {

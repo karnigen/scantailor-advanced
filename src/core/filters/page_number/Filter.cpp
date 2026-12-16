@@ -11,6 +11,7 @@
 #include <optional>
 #include <utility>
 
+#include "ApplicationSettings.h"
 #include "FilterUiInterface.h"
 #include "OptionsWidget.h"
 #include "ProjectPages.h"
@@ -133,9 +134,8 @@ void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& pageInfo) {
 
 QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {
   QDomElement filterEl(doc.createElement("page-number-check"));
-  filterEl.setAttribute("language", m_settings->language());
-  filterEl.setAttribute("ocr-engine", m_settings->ocrBackend() == OcrBackend::Ollama ? "ollama" : "tesseract");
-  filterEl.setAttribute("ollama-model", m_settings->ollamaModel());
+  filterEl.setAttribute("ocr-engine", "ollama");
+  filterEl.setAttribute("ollama-model", ApplicationSettings::getInstance().getPageNumberOcrModel());
   filterEl.setAttribute("filtered-characters", m_settings->filteredCharacters());
   filterEl.setAttribute("automatic-recognition", m_settings->automaticRecognitionEnabled() ? "1" : "0");
 
@@ -206,21 +206,9 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
   if (filterEl.hasAttribute("filtered-characters")) {
     m_settings->setFilteredCharacters(filterEl.attribute("filtered-characters"));
   }
-  const QString language = filterEl.attribute("language");
-  if (!language.isEmpty()) {
-    m_settings->setLanguage(language);
-  }
-  const QString ocrEngine = filterEl.attribute("ocr-engine");
-  const bool hasStoredOcrEngine = filterEl.hasAttribute("ocr-engine");
-  if (ocrEngine == QLatin1String("tesseract")) {
-    m_settings->setOcrBackend(OcrBackend::Tesseract);
-  } else if (ocrEngine == QLatin1String("ollama")) {
-    m_settings->setOcrBackend(OcrBackend::Ollama);
-  }
-  const QString ollamaModel = filterEl.attribute("ollama-model");
-  if (!ollamaModel.isEmpty()) {
-    m_settings->setOllamaModel(ollamaModel);
-  }
+  const bool storedOcrConfigurationMatches
+      = filterEl.attribute("ocr-engine") == QLatin1String("ollama")
+        && filterEl.attribute("ollama-model") == ApplicationSettings::getInstance().getPageNumberOcrModel();
 
   bool hasDefaultRegion = false;
   bool hasMultipleLegacyRegions = false;
@@ -313,7 +301,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
           bounds = candidateBounds;
         }
       }
-      const bool current = hasStoredOcrEngine && !pendingFilteredRegion && (!hasRegionPoints || regionPoints)
+      const bool current = storedOcrConfigurationMatches && !pendingFilteredRegion && (!hasRegionPoints || regionPoints)
                            && !hasMultipleLegacyRegions && pageEl.attribute("processed") == QLatin1String("1");
       const bool confirmed = pageEl.hasAttribute("confirmed-number")
                                  ? pageEl.attribute("confirmed-number") == QLatin1String("1")
