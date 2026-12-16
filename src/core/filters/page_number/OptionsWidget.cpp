@@ -219,9 +219,11 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_saveRegionButton->setObjectName(QStringLiteral("savePageNumberRegion"));
   m_saveRegionButton->setToolTip(tr("Save page-number region images without running OCR."));
   m_saveRegionButton->setEnabled(false);
-  regionForm->addRow(m_saveRegionButton);
   m_applyToButton->setObjectName(QStringLiteral("applyPageNumberRegion"));
-  regionLayout->addWidget(m_applyToButton);
+  auto* regionActionsLayout = new QHBoxLayout;
+  regionActionsLayout->addWidget(m_saveRegionButton, 1);
+  regionActionsLayout->addWidget(m_applyToButton, 1);
+  regionLayout->addLayout(regionActionsLayout);
   layout->addWidget(regionGroup);
 
   auto* verificationGroup = new CollapsibleGroupBox(tr("Verify"), this);

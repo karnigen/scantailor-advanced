@@ -1943,14 +1943,21 @@ void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
             clearOutputDirectory = clear;
           });
   auto* saveButton = widget.findChild<QPushButton*>(QStringLiteral("savePageNumberRegion"));
+  auto* applyButton = widget.findChild<QPushButton*>(QStringLiteral("applyPageNumberRegion"));
   auto* regionGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberSearchRegionGroup"));
   auto* verificationGroup = widget.findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberVerificationGroup"));
   QVERIFY(regionGroup);
   QVERIFY(verificationGroup);
   QVERIFY(saveButton);
+  QVERIFY(applyButton);
   QVERIFY(saveButton->parentWidget() == regionGroup);
   QVERIFY(saveButton->isEnabled());
   QCOMPARE(saveButton->text(), QStringLiteral("Save region..."));
+  regionGroup->setCollapsed(false);
+  widget.resize(420, 800);
+  widget.show();
+  QApplication::processEvents();
+  QCOMPARE(saveButton->geometry().center().y(), applyButton->geometry().center().y());
   saveButton->click();
 
   auto* dialog = widget.findChild<QDialog*>(QStringLiteral("savePageNumberRegionsDialog"));
