@@ -338,6 +338,16 @@ void TestUxQt::testSettingsDialogRestoresTiffCompressionDefaults() {
   QCOMPARE(colorCompression->currentData().toInt(), ApplicationSettings::DEFAULT_TIFF_COLOR_COMPRESSION);
 }
 
+void TestUxQt::testDeviationHighlightTooltipUsesMultipleLines() {
+  SettingsDialog dialog;
+  const auto* highlightDeviation = dialog.findChild<QCheckBox*>(QStringLiteral("highlightDeviationCB"));
+  QVERIFY(highlightDeviation);
+  const QString tooltip = highlightDeviation->toolTip();
+  QVERIFY(tooltip.contains(QLatin1Char('\n')));
+  QVERIFY(tooltip.contains(QStringLiteral("deskew angle")));
+  QVERIFY(tooltip.contains(QStringLiteral("not a quality score"), Qt::CaseInsensitive));
+}
+
 void TestUxQt::testSettingsDialogSelectsPageNumberOcrModel() {
   ApplicationSettings& settings = ApplicationSettings::getInstance();
   const QString originalModel = settings.getPageNumberOcrModel();

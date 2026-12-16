@@ -473,7 +473,7 @@ Higher limits can exhaust memory.</string>
              <string>Highlight statistical outliers in thumbnails</string>
             </property>
             <property name="toolTip">
-             <string>Highlights thumbnails when the current filter's measurement is unusually far from the document mean. The measurement depends on the filter: deskew angle, selected-content diagonal size, or combined margins. This is not a quality score or OCR confidence. At least three page values are required.</string>
+             <string>Highlights pages with values unusually far from the document mean.&#10;Measurement: deskew angle, selected-content diagonal size, or combined margins.&#10;Not a quality score or OCR confidence; requires at least three page values.</string>
             </property>
            </widget>
           </item>

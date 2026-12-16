@@ -17,6 +17,7 @@ class TestUxQt : public QObject {
   void testConfigurationDialogShowsPathsAndReloadsSettings();
   void testSingleColumnSettingUpdatesButtonState();
   void testSettingsDialogRestoresTiffCompressionDefaults();
+  void testDeviationHighlightTooltipUsesMultipleLines();
   void testSettingsDialogSelectsPageNumberOcrModel();
   void testSettingsDialogDiscoversOllamaModels();
   void testDocumentOcrRasterExportControl();
