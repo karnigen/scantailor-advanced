@@ -35,7 +35,7 @@ OptionsWidget::OptionsWidget()
       m_recognizePage(new QPushButton(tr("OCR this page"), this)),
       m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
-      m_exportRasters(new QPushButton(tr("Export OCR input PNGs…"), this)),
+      m_exportRasters(new QPushButton(tr("Export PNG…"), this)),
       m_confirmationStats(new QLabel(this)),
       m_confirm(new QCheckBox(tr("Confirmed page"), this)),
       m_status(new QLabel(this)),

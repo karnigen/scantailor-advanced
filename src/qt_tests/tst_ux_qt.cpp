@@ -476,6 +476,7 @@ void TestUxQt::testDocumentOcrRasterExportControl() {
   document_ocr::OptionsWidget options;
   auto* exportButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrExportRasters"));
   QVERIFY(exportButton);
+  QCOMPARE(exportButton->text(), QStringLiteral("Export PNG…"));
   QVERIFY(!options.findChild<QComboBox*>(QStringLiteral("documentOcrPdfResolution")));
 
   options.setPageContext({}, QStringLiteral("ces"), {}, -1, true, {});
