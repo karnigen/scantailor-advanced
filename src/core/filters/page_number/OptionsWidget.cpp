@@ -357,6 +357,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
     }
     updateResultMessage();
     updateSummary();
+    emit projectSettingsChanged();
     emit invalidateAllThumbnails();
   });
   connect(m_sectionStart, &QCheckBox::toggled, this, [this](const bool confirmed) {

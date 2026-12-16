@@ -2703,6 +2703,24 @@ void TestMainWindowAsync::pageNumberStatisticsNavigateMainWindow() {
   QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(menu->actions().front()).center());
   QTRY_VERIFY_WITH_TIMEOUT(window.m_thumbSequence->selectionLeader().id() == target, 10000);
   QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  const PageId firstPage = pageSequence.pageAt(0).id();
+  for (const PageId& pageId : {firstPage, target}) {
+    settings->setOcrResult(pageId, pageId == firstPage ? QStringLiteral("1") : QStringLiteral("2"), 90.0,
+                           QRectF(0.1, 0.1, 0.1, 0.1), QString(), settings->configurationRevision(),
+                           settings->regionRevision(pageId));
+    QVERIFY(settings->setNumberConfirmed(pageId, true));
+  }
+  options->postUpdateUI();
+  const QModelIndex pageNumberStatusIndex = window.filterList->model()->index(filterIndex, 0);
+  window.refreshFilterStatuses();
+  const auto pageNumberStatus
+      = [&] { return window.filterList->model()->data(pageNumberStatusIndex, Qt::ToolTipRole).toString(); };
+  QVERIFY(pageNumberStatus().startsWith(QStringLiteral("Ready for all 2 pages.")));
+  auto* validNumber = options->findChild<QCheckBox*>(QStringLiteral("validPageNumber"));
+  QVERIFY(validNumber && validNumber->isChecked());
+  validNumber->setChecked(false);
+  QTRY_VERIFY_WITH_TIMEOUT(pageNumberStatus().startsWith(QStringLiteral("1 of 2 pages need attention.")), 10000);
 }
 
 void TestMainWindowAsync::stageSwitchBenchmark() {
