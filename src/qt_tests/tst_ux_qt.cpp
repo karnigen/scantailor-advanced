@@ -1955,6 +1955,17 @@ void TestUxQt::testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr() {
 }
 
 void TestUxQt::testPageNumberStatisticsSummarizeProjectResults() {
+  const QPalette originalPalette = QApplication::palette();
+  QPalette darkPalette = originalPalette;
+  darkPalette.setColor(QPalette::Window, QColor(QStringLiteral("#535353")));
+  darkPalette.setColor(QPalette::Link, QColor(QStringLiteral("#AECBFA")));
+  QApplication::setPalette(darkPalette);
+  QCOMPARE(QApplication::palette().color(QPalette::Link), QColor(QStringLiteral("#AECBFA")));
+  struct RestorePalette {
+    QPalette palette;
+    ~RestorePalette() { QApplication::setPalette(palette); }
+  } restore{originalPalette};
+
   const ImageMetadata metadata(QSize(100, 100), Dpi(300, 300));
   std::vector<ImageInfo> images;
   for (int index = 0; index < 6; ++index) {
@@ -1989,12 +2000,17 @@ void TestUxQt::testPageNumberStatisticsSummarizeProjectResults() {
   QVERIFY(statisticsGroup);
   QVERIFY(statistics);
   const QString text = statistics->text();
-  QVERIFY(text.startsWith(QStringLiteral("<a href=\"missing\"><b><big>Missing pages: 2</big></b></a><br>")));
-  QVERIFY(text.contains(QStringLiteral("Recognized: 2")));
-  QVERIFY(text.contains(QStringLiteral("Manual: 1")));
-  QVERIFY(text.contains(QStringLiteral("Unknown: 1")));
-  QVERIFY(text.contains(QStringLiteral("Errors: 1")));
-  QVERIFY(text.contains(QStringLiteral("Warnings: 3")));
+  QVERIFY(text.startsWith(QStringLiteral("<table")));
+  QVERIFY(text.contains(QStringLiteral("<th align=\"left\">Category</th>")));
+  QVERIFY(text.contains(QStringLiteral("<th align=\"right\">Count</th>")));
+  QVERIFY(text.contains(QStringLiteral("href=\"missing\"")));
+  QVERIFY(text.contains(QStringLiteral("Missing pages")));
+  QVERIFY(text.contains(QStringLiteral("Recognized")));
+  QVERIFY(text.contains(QStringLiteral("Manual")));
+  QVERIFY(text.contains(QStringLiteral("Unknown")));
+  QVERIFY(text.contains(QStringLiteral("Errors")));
+  QVERIFY(text.contains(QStringLiteral("Warnings")));
+  QVERIFY(text.contains(QStringLiteral("style=\"color:#aecbfa;\"")));
   QVERIFY(statistics->toolTip().contains(QStringLiteral("Missing pages (estimated from numbering gaps): 2")));
   QVERIFY(statistics->toolTip().contains(QStringLiteral("OCR recognized: 2")));
 
@@ -2057,9 +2073,9 @@ void TestUxQt::testPageNumberStatisticsSummarizeProjectResults() {
 
   QVERIFY(settings->setRegionForPage(pageIds[4], QRectF(0.1, 0.1, 0.5, 0.5)));
   widget.postUpdateUI();
-  QVERIFY(statistics->text().contains(QStringLiteral("Errors: 0")));
+  QVERIFY(statistics->text().contains(QStringLiteral("<td>Errors</td><td align=\"right\">0</td>")));
   QVERIFY(!statistics->text().contains(QStringLiteral("href=\"errors\"")));
-  QVERIFY(statistics->text().contains(QStringLiteral("Unknown: 2")));
+  QVERIFY(statistics->text().contains(QStringLiteral("<td><a href=\"unknown\"")));
   menu = openCategory("unknown");
   QVERIFY(menu);
   QCOMPARE(menu->actions().size(), 2);

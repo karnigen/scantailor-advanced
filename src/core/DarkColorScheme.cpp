@@ -58,7 +58,7 @@ void DarkColorScheme::loadPalette() {
   m_palette.setColor(QPalette::Disabled, QPalette::ButtonText,
                      m_palette.color(QPalette::Disabled, QPalette::WindowText));
   m_palette.setColor(QPalette::BrightText, "#FC5248");
-  m_palette.setColor(QPalette::Link, "#4F95FC");
+  m_palette.setColor(QPalette::Link, "#AECBFA");
   m_palette.setColor(QPalette::Highlight, "#6B6B6B");
   m_palette.setColor(QPalette::Disabled, QPalette::Highlight, "#5D5D5D");
   m_palette.setColor(QPalette::HighlightedText, m_palette.color(QPalette::WindowText));
