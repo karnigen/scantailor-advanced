@@ -64,7 +64,8 @@ saves its result without changing editable text or manual corrections. A failed
 or empty run keeps the previous result. Confirmed pages must first be unlocked.
 The results are stored in the project; model weights and credentials are not.
 **Compare OCR results** displays both originals and the editable PDF text.
-It highlights word-order differences and can replace a selected editable word
+It groups overlapping word boxes to highlight differences, including unmatched
+words and differences in segmentation, and can replace a selected editable word
 with a word selected in docTR. Older projects may not contain the Tesseract
 original; results from a different OCR input are marked outdated and cannot
 be applied.

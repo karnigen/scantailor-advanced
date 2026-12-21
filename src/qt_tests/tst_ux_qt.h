@@ -26,6 +26,8 @@ class TestUxQt : public QObject {
   void testOutputPdfIncludesOcrTextLayer();
   void testDocumentOcrControls();
   void testDocumentOcrComparisonAndApply();
+  void testDocumentOcrComparisonUsesGeometry();
+  void testDocumentOcrComparisonLargePage();
   void testDocumentOcrConfirmationAndBatchActions();
   void testDocumentOcrApplyDialogScopes();
   void testExternalToolSettingsAndChecks();

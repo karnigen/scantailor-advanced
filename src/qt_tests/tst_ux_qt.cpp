@@ -702,6 +702,113 @@ void TestUxQt::testDocumentOcrComparisonAndApply() {
   QVERIFY(!apply->isEnabled());
 }
 
+void TestUxQt::testDocumentOcrComparisonUsesGeometry() {
+  document_ocr::Editor editor;
+  QImage image(400, 100, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QRect bounds(0, 0, 400, 100);
+  document_ocr::Paragraph originalParagraph;
+  originalParagraph.box = bounds;
+  originalParagraph.lines.append(document_ocr::Line{bounds,
+                                                    0,
+                                                    0,
+                                                    {{QStringLiteral("same"), QRect(10, 10, 40, 20)},
+                                                     {QStringLiteral("spelling"), QRect(60, 10, 40, 20)},
+                                                     {QStringLiteral("word"), QRect(110, 10, 40, 20)},
+                                                     {QStringLiteral("joined"), QRect(160, 10, 40, 20)},
+                                                     {QStringLiteral("moved"), QRect(210, 10, 40, 20)},
+                                                     {QStringLiteral("same"), QRect(320, 10, 40, 20)}}});
+  document_ocr::Paragraph alternativeParagraph;
+  alternativeParagraph.box = bounds;
+  alternativeParagraph.lines.append(document_ocr::Line{bounds,
+                                                       0,
+                                                       0,
+                                                       {{QStringLiteral("word"), QRect(111, 11, 38, 18)},
+                                                        {QStringLiteral("spell1ng"), QRect(61, 11, 38, 18)},
+                                                        {QStringLiteral("same"), QRect(11, 11, 38, 18)},
+                                                        {QStringLiteral("join"), QRect(160, 10, 20, 20)},
+                                                        {QStringLiteral("ed"), QRect(180, 10, 20, 20)},
+                                                        {QStringLiteral("moved"), QRect(270, 10, 40, 20)},
+                                                        {QStringLiteral("same"), QRect(320, 10, 40, 20)}}});
+
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.paragraphs.append(originalParagraph);
+  document_ocr::OcrModelResult original;
+  original.geometryKey = page.geometryKey;
+  original.paragraphs.append(originalParagraph);
+  document_ocr::OcrModelResult alternative;
+  alternative.geometryKey = page.geometryKey;
+  alternative.paragraphs.append(alternativeParagraph);
+  page.modelResults.emplace(QStringLiteral("tesseract"), original);
+  page.modelResults.emplace(QStringLiteral("doctr"), alternative);
+  editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  auto* compare = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(compare && compare->isEnabled());
+  compare->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* originalView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareTesseract"));
+  auto* alternativeView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
+  auto* editedView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
+  QVERIFY(originalView && alternativeView && editedView);
+  const auto highlighted = [](const QPlainTextEdit* view) {
+    QStringList result;
+    for (const auto& selection : view->extraSelections()) {
+      result.append(selection.cursor.selectedText());
+    }
+    return result;
+  };
+  QCOMPARE(highlighted(originalView),
+           (QStringList{QStringLiteral("spelling"), QStringLiteral("joined"), QStringLiteral("moved")}));
+  QCOMPARE(highlighted(alternativeView), (QStringList{QStringLiteral("spell1ng"), QStringLiteral("join"),
+                                                      QStringLiteral("ed"), QStringLiteral("moved")}));
+  QVERIFY(highlighted(editedView).isEmpty());
+}
+
+void TestUxQt::testDocumentOcrComparisonLargePage() {
+  document_ocr::Editor editor;
+  QImage image(500, 1100, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  document_ocr::Paragraph originalParagraph;
+  originalParagraph.box = image.rect();
+  for (int row = 0; row < 50; ++row) {
+    document_ocr::Line line;
+    line.box = QRect(0, row * 20, 500, 10);
+    for (int column = 0; column < 30; ++column) {
+      line.words.append({QStringLiteral("text"), QRect(column * 15, row * 20, 10, 10)});
+    }
+    originalParagraph.lines.append(line);
+  }
+  auto alternativeParagraph = originalParagraph;
+  alternativeParagraph.lines[25].words[12].text = QStringLiteral("different");
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.paragraphs.append(originalParagraph);
+  document_ocr::OcrModelResult original;
+  original.geometryKey = page.geometryKey;
+  original.paragraphs.append(originalParagraph);
+  document_ocr::OcrModelResult alternative;
+  alternative.geometryKey = page.geometryKey;
+  alternative.paragraphs.append(alternativeParagraph);
+  page.modelResults.emplace(QStringLiteral("tesseract"), original);
+  page.modelResults.emplace(QStringLiteral("doctr"), alternative);
+  editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  auto* compare = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(compare && compare->isEnabled());
+  compare->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* originalView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareTesseract"));
+  auto* alternativeView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
+  QVERIFY(originalView && alternativeView);
+  QVERIFY(!dialog->findChild<QLabel*>(QStringLiteral("documentOcrComparisonWarning")));
+  QCOMPARE(originalView->extraSelections().size(), 1);
+  QCOMPARE(originalView->extraSelections().first().cursor.selectedText(), QStringLiteral("text"));
+  QCOMPARE(alternativeView->extraSelections().size(), 1);
+  QCOMPARE(alternativeView->extraSelections().first().cursor.selectedText(), QStringLiteral("different"));
+}
+
 void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   document_ocr::Editor editor;
   document_ocr::OptionsWidget options;

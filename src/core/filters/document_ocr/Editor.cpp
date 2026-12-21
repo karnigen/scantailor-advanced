@@ -254,6 +254,7 @@ void reframe(Line& line) {
 struct ComparisonText {
   QString text;
   QStringList words;
+  QList<QRect> boxes;
   QList<QPair<int, int>> ranges;
 };
 
@@ -275,6 +276,7 @@ ComparisonText comparisonText(const QList<Paragraph>& paragraphs) {
         const int start = result.text.size();
         result.text.append(word.text);
         result.words.append(word.text);
+        result.boxes.append(word.box);
         result.ranges.append({start, int(result.text.size())});
         first = false;
       }
@@ -283,36 +285,72 @@ ComparisonText comparisonText(const QList<Paragraph>& paragraphs) {
   return result;
 }
 
-bool comparisonDifferences(const QStringList& left,
-                           const QStringList& right,
+bool comparisonDifferences(const ComparisonText& left,
+                           const ComparisonText& right,
                            std::vector<bool>& leftDifferent,
                            std::vector<bool>& rightDifferent) {
-  const int leftSize = left.size();
-  const int rightSize = right.size();
-  if (qint64(leftSize + 1) * qint64(rightSize + 1) > 2000000) {
-    return false;
+  const int leftSize = left.words.size();
+  const int rightSize = right.words.size();
+  std::vector<int> parent(leftSize + rightSize);
+  for (int i = 0; i < leftSize + rightSize; ++i) {
+    parent[i] = i;
   }
-  const int columns = rightSize + 1;
-  std::vector<int> lengths(std::size_t(leftSize + 1) * std::size_t(columns), 0);
-  const auto at = [&](int row, int column) -> int& { return lengths[std::size_t(row) * columns + column]; };
-  for (int i = leftSize - 1; i >= 0; --i) {
-    for (int j = rightSize - 1; j >= 0; --j) {
-      at(i, j) = left[i] == right[j] ? 1 + at(i + 1, j + 1) : std::max(at(i + 1, j), at(i, j + 1));
+  const auto root = [&parent](int index) {
+    while (parent[index] != index) {
+      parent[index] = parent[parent[index]];
+      index = parent[index];
     }
+    return index;
+  };
+  std::vector<int> rightOrder;
+  rightOrder.reserve(rightSize);
+  int maxHeight = 0;
+  for (int j = 0; j < rightSize; ++j) {
+    if (!right.boxes[j].isEmpty()) {
+      rightOrder.push_back(j);
+      maxHeight = std::max(maxHeight, right.boxes[j].height());
+    }
+  }
+  std::sort(rightOrder.begin(), rightOrder.end(),
+            [&right](int a, int b) { return right.boxes[a].top() < right.boxes[b].top(); });
+  qint64 candidates = 0;
+  for (int i = 0; i < leftSize; ++i) {
+    const QRect& a = left.boxes[i];
+    if (a.isEmpty()) {
+      continue;
+    }
+    const qint64 minimumTop = qint64(a.top()) - maxHeight + 1;
+    const auto first = std::lower_bound(rightOrder.begin(), rightOrder.end(), minimumTop,
+                                        [&right](int index, qint64 top) { return right.boxes[index].top() < top; });
+    for (auto it = first; it != rightOrder.end() && right.boxes[*it].top() <= a.bottom(); ++it) {
+      if (++candidates > 2000000) {
+        return false;
+      }
+      const QRect& b = right.boxes[*it];
+      const QRect overlap = a.intersected(b);
+      if (!overlap.isEmpty() && overlap.width() >= 0.25 * std::min(a.width(), b.width())
+          && overlap.height() >= 0.5 * std::min(a.height(), b.height())) {
+        parent[root(i)] = root(leftSize + *it);
+      }
+    }
+  }
+  std::vector<QStringList> leftGroups(leftSize + rightSize);
+  std::vector<QStringList> rightGroups(leftSize + rightSize);
+  for (int i = 0; i < leftSize; ++i) {
+    leftGroups[root(i)].append(left.words[i]);
+  }
+  for (int j = 0; j < rightSize; ++j) {
+    rightGroups[root(leftSize + j)].append(right.words[j]);
   }
   leftDifferent.assign(leftSize, true);
   rightDifferent.assign(rightSize, true);
-  int i = 0;
-  int j = 0;
-  while (i < leftSize && j < rightSize) {
-    if (left[i] == right[j]) {
-      leftDifferent[i++] = false;
-      rightDifferent[j++] = false;
-    } else if (at(i + 1, j) >= at(i, j + 1)) {
-      ++i;
-    } else {
-      ++j;
-    }
+  for (int i = 0; i < leftSize; ++i) {
+    const int group = root(i);
+    leftDifferent[i] = leftGroups[group] != rightGroups[group];
+  }
+  for (int j = 0; j < rightSize; ++j) {
+    const int group = root(leftSize + j);
+    rightDifferent[j] = leftGroups[group] != rightGroups[group];
   }
   return true;
 }
@@ -634,7 +672,7 @@ class Editor::Impl {
     auto* layout = new QVBoxLayout(dialog);
     auto* description = new QLabel(
         tr("Yellow: differences between OCR engines. Blue: differences between the Tesseract original and editable "
-           "text. Comparisons follow word order; different segmentation may produce additional highlights."),
+           "text. Words are compared by overlapping boxes; different segmentation may produce additional highlights."),
         dialog);
     description->setWordWrap(true);
     layout->addWidget(description);
@@ -686,7 +724,7 @@ class Editor::Impl {
     std::vector<bool> rightDifferent;
     bool tooLarge = false;
     if (originalCurrent && alternativeCurrent) {
-      if (comparisonDifferences(originalText.words, alternativeText.words, leftDifferent, rightDifferent)) {
+      if (comparisonDifferences(originalText, alternativeText, leftDifferent, rightDifferent)) {
         addHighlights(originalView, originalText, leftDifferent, QColor(QStringLiteral("#fff0a8")), originalHighlights);
         addHighlights(alternativeView, alternativeText, rightDifferent, QColor(QStringLiteral("#fff0a8")),
                       alternativeHighlights);
@@ -695,7 +733,7 @@ class Editor::Impl {
       }
     }
     if (originalCurrent) {
-      if (comparisonDifferences(originalText.words, editedText.words, leftDifferent, rightDifferent)) {
+      if (comparisonDifferences(originalText, editedText, leftDifferent, rightDifferent)) {
         addHighlights(originalView, originalText, leftDifferent, QColor(QStringLiteral("#bde6ff")), originalHighlights);
         addHighlights(editedView, editedText, rightDifferent, QColor(QStringLiteral("#bde6ff")), editedHighlights);
       } else {
@@ -707,7 +745,8 @@ class Editor::Impl {
     editedView->setExtraSelections(editedHighlights);
     if (tooLarge) {
       auto* warning
-          = new QLabel(tr("Some differences are not highlighted because the page contains too many words."), dialog);
+          = new QLabel(tr("Some differences are not highlighted because too many word boxes need comparison."), dialog);
+      warning->setObjectName(QStringLiteral("documentOcrComparisonWarning"));
       warning->setWordWrap(true);
       layout->addWidget(warning);
     }
