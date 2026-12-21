@@ -14,15 +14,18 @@
 #include <QHBoxLayout>
 #include <QImage>
 #include <QInputDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QTextEdit>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -30,6 +33,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <vector>
 
 #include "Model.h"
 
@@ -247,6 +251,91 @@ void reframe(Line& line) {
   line.box = box;
 }
 
+struct ComparisonText {
+  QString text;
+  QStringList words;
+  QList<QPair<int, int>> ranges;
+};
+
+ComparisonText comparisonText(const QList<Paragraph>& paragraphs) {
+  ComparisonText result;
+  for (const Paragraph& paragraph : paragraphs) {
+    for (const Line& line : paragraph.lines) {
+      if (!result.text.isEmpty()) {
+        result.text.append(QLatin1Char('\n'));
+      }
+      bool first = true;
+      for (const Word& word : line.words) {
+        if (word.text.isEmpty()) {
+          continue;
+        }
+        if (!first) {
+          result.text.append(QLatin1Char(' '));
+        }
+        const int start = result.text.size();
+        result.text.append(word.text);
+        result.words.append(word.text);
+        result.ranges.append({start, int(result.text.size())});
+        first = false;
+      }
+    }
+  }
+  return result;
+}
+
+bool comparisonDifferences(const QStringList& left,
+                           const QStringList& right,
+                           std::vector<bool>& leftDifferent,
+                           std::vector<bool>& rightDifferent) {
+  const int leftSize = left.size();
+  const int rightSize = right.size();
+  if (qint64(leftSize + 1) * qint64(rightSize + 1) > 2000000) {
+    return false;
+  }
+  const int columns = rightSize + 1;
+  std::vector<int> lengths(std::size_t(leftSize + 1) * std::size_t(columns), 0);
+  const auto at = [&](int row, int column) -> int& { return lengths[std::size_t(row) * columns + column]; };
+  for (int i = leftSize - 1; i >= 0; --i) {
+    for (int j = rightSize - 1; j >= 0; --j) {
+      at(i, j) = left[i] == right[j] ? 1 + at(i + 1, j + 1) : std::max(at(i + 1, j), at(i, j + 1));
+    }
+  }
+  leftDifferent.assign(leftSize, true);
+  rightDifferent.assign(rightSize, true);
+  int i = 0;
+  int j = 0;
+  while (i < leftSize && j < rightSize) {
+    if (left[i] == right[j]) {
+      leftDifferent[i++] = false;
+      rightDifferent[j++] = false;
+    } else if (at(i + 1, j) >= at(i, j + 1)) {
+      ++i;
+    } else {
+      ++j;
+    }
+  }
+  return true;
+}
+
+void addHighlights(QPlainTextEdit* editor,
+                   const ComparisonText& text,
+                   const std::vector<bool>& different,
+                   const QColor& color,
+                   QList<QTextEdit::ExtraSelection>& selections) {
+  for (int i = 0; i < text.ranges.size(); ++i) {
+    if (!different[std::size_t(i)]) {
+      continue;
+    }
+    QTextEdit::ExtraSelection selection;
+    selection.cursor = editor->textCursor();
+    selection.cursor.setPosition(text.ranges[i].first);
+    selection.cursor.setPosition(text.ranges[i].second, QTextCursor::KeepAnchor);
+    selection.format.setBackground(color);
+    selection.format.setForeground(Qt::black);
+    selections.append(selection);
+  }
+}
+
 }  // namespace
 
 class Editor::Impl {
@@ -298,6 +387,10 @@ class Editor::Impl {
         = button(section, tr("Split before selection"), tr("Split this paragraph before the selected line or word."),
                  [this] { splitAtSelection(); });
     splitParagraph->setObjectName(QStringLiteral("documentOcrSplitParagraph"));
+    compare = button(section, tr("Compare OCR results…"),
+                     tr("Compare original Tesseract and docTR results with the editable text."),
+                     [this] { compareResults(); });
+    compare->setObjectName(QStringLiteral("documentOcrCompareResults"));
     controls->addStretch();
     connect(paragraphs, &QComboBox::currentIndexChanged, &owner, [this](int p) { select(p); });
     connect(words, &QTreeWidget::currentItemChanged, &owner, [this](QTreeWidgetItem* item) {
@@ -466,6 +559,7 @@ class Editor::Impl {
     paragraphs->setEnabled(selected);
     editWord->setEnabled(!page.confirmed && view->word >= 0);
     splitParagraph->setEnabled(!page.confirmed && (view->line > 0 || view->word > 0));
+    compare->setEnabled(!page.paragraphs.isEmpty());
     emit owner.pageControlsChanged(page, project, installed, view->paragraph, hasImage, statusMessage);
     view->viewport()->update();
   }
@@ -510,24 +604,144 @@ class Editor::Impl {
       return;
     }
     input(tr("Correct word"), tr("Text:"), page.paragraphs[view->paragraph].lines[view->line].words[view->word].text,
-          [this](const QString& value) {
-            if (page.confirmed) {
-              return;
-            }
-            Line& line = page.paragraphs[view->paragraph].lines[view->line];
-            QString& old = line.words[view->word].text;
-            if (old != value) {
-              old = value;
-              auto* row = words->topLevelItem(view->line);
-              row->child(view->word)->setText(0, value);
-              QStringList text;
-              for (const auto& word : line.words) {
-                text.append(word.text);
-              }
-              row->setText(0, text.join(' '));
-              changed();
-            }
-          });
+          [this](const QString& value) { replaceSelectedWord(value); });
+  }
+
+  void replaceSelectedWord(const QString& value) {
+    if (page.confirmed || view->paragraph < 0 || view->line < 0 || view->word < 0) {
+      return;
+    }
+    Line& line = page.paragraphs[view->paragraph].lines[view->line];
+    QString& old = line.words[view->word].text;
+    if (old != value) {
+      old = value;
+      auto* row = words->topLevelItem(view->line);
+      row->child(view->word)->setText(0, value);
+      QStringList text;
+      for (const auto& word : line.words) {
+        text.append(word.text);
+      }
+      row->setText(0, text.join(' '));
+      changed();
+    }
+  }
+
+  void compareResults() {
+    auto* dialog = new QDialog(&owner);
+    dialog->setObjectName(QStringLiteral("documentOcrComparisonDialog"));
+    dialog->setWindowTitle(tr("Compare OCR results"));
+    dialog->resize(1050, 620);
+    auto* layout = new QVBoxLayout(dialog);
+    auto* description = new QLabel(
+        tr("Yellow: differences between OCR engines. Blue: differences between the Tesseract original and editable "
+           "text. Comparisons follow word order; different segmentation may produce additional highlights."),
+        dialog);
+    description->setWordWrap(true);
+    layout->addWidget(description);
+    auto* columns = new QSplitter(dialog);
+    layout->addWidget(columns, 1);
+    const auto addColumn = [columns](const QString& title, const QString& name, const ComparisonText& text) {
+      auto* panel = new QWidget(columns);
+      auto* column = new QVBoxLayout(panel);
+      auto* label = new QLabel(title, panel);
+      label->setWordWrap(true);
+      column->addWidget(label);
+      auto* edit = new QPlainTextEdit(panel);
+      edit->setObjectName(name);
+      edit->setReadOnly(true);
+      edit->setPlainText(text.text);
+      column->addWidget(edit);
+      columns->addWidget(panel);
+      return edit;
+    };
+
+    const auto original = page.modelResults.find(QStringLiteral("tesseract"));
+    const auto alternative = page.modelResults.find(QStringLiteral("doctr"));
+    const bool originalAvailable = original != page.modelResults.end() && !original->second.paragraphs.isEmpty();
+    const bool alternativeAvailable
+        = alternative != page.modelResults.end() && !alternative->second.paragraphs.isEmpty();
+    const bool originalCurrent = originalAvailable && !page.stale && original->second.geometryKey == page.geometryKey;
+    const bool alternativeCurrent
+        = alternativeAvailable && !page.stale && alternative->second.geometryKey == page.geometryKey;
+    const ComparisonText originalText
+        = originalAvailable ? comparisonText(original->second.paragraphs) : ComparisonText{};
+    const ComparisonText alternativeText
+        = alternativeAvailable ? comparisonText(alternative->second.paragraphs) : ComparisonText{};
+    const ComparisonText editedText = comparisonText(page.paragraphs);
+    auto* originalView = addColumn(
+        originalAvailable ? (originalCurrent ? tr("Tesseract original") : tr("Tesseract original (outdated)"))
+                          : tr("Tesseract original not available"),
+        QStringLiteral("documentOcrCompareTesseract"), originalText);
+    auto* alternativeView
+        = addColumn(alternativeAvailable ? (alternativeCurrent ? tr("docTR original") : tr("docTR original (outdated)"))
+                                         : tr("docTR original not available"),
+                    QStringLiteral("documentOcrCompareDoctr"), alternativeText);
+    auto* editedView
+        = addColumn(tr("Editable text (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
+
+    QList<QTextEdit::ExtraSelection> originalHighlights;
+    QList<QTextEdit::ExtraSelection> alternativeHighlights;
+    QList<QTextEdit::ExtraSelection> editedHighlights;
+    std::vector<bool> leftDifferent;
+    std::vector<bool> rightDifferent;
+    bool tooLarge = false;
+    if (originalCurrent && alternativeCurrent) {
+      if (comparisonDifferences(originalText.words, alternativeText.words, leftDifferent, rightDifferent)) {
+        addHighlights(originalView, originalText, leftDifferent, QColor(QStringLiteral("#fff0a8")), originalHighlights);
+        addHighlights(alternativeView, alternativeText, rightDifferent, QColor(QStringLiteral("#fff0a8")),
+                      alternativeHighlights);
+      } else {
+        tooLarge = true;
+      }
+    }
+    if (originalCurrent) {
+      if (comparisonDifferences(originalText.words, editedText.words, leftDifferent, rightDifferent)) {
+        addHighlights(originalView, originalText, leftDifferent, QColor(QStringLiteral("#bde6ff")), originalHighlights);
+        addHighlights(editedView, editedText, rightDifferent, QColor(QStringLiteral("#bde6ff")), editedHighlights);
+      } else {
+        tooLarge = true;
+      }
+    }
+    originalView->setExtraSelections(originalHighlights);
+    alternativeView->setExtraSelections(alternativeHighlights);
+    editedView->setExtraSelections(editedHighlights);
+    if (tooLarge) {
+      auto* warning
+          = new QLabel(tr("Some differences are not highlighted because the page contains too many words."), dialog);
+      warning->setWordWrap(true);
+      layout->addWidget(warning);
+    }
+
+    const bool selected = view->paragraph >= 0 && view->line >= 0 && view->word >= 0;
+    const QString target
+        = selected ? page.paragraphs[view->paragraph].lines[view->line].words[view->word].text : QString();
+    auto* targetLabel = new QLabel(selected ? tr("Selected editable word: %1").arg(target)
+                                            : tr("Select an editable word before opening this comparison."),
+                                   dialog);
+    targetLabel->setTextFormat(Qt::PlainText);
+    targetLabel->setWordWrap(true);
+    layout->addWidget(targetLabel);
+    auto* actions = new QHBoxLayout;
+    layout->addLayout(actions);
+    auto* apply = new QPushButton(tr("Replace selected word with docTR selection"), dialog);
+    apply->setObjectName(QStringLiteral("documentOcrApplyDoctrWord"));
+    actions->addWidget(apply);
+    auto* close = new QPushButton(tr("Close"), dialog);
+    actions->addWidget(close);
+    const auto updateApply = [this, apply, alternativeView, selected, alternativeCurrent] {
+      const QString text = alternativeView->textCursor().selectedText();
+      const bool singleWord
+          = !text.isEmpty() && std::none_of(text.cbegin(), text.cend(), [](QChar c) { return c.isSpace(); });
+      apply->setEnabled(selected && alternativeCurrent && !page.confirmed && singleWord);
+    };
+    connect(alternativeView, &QPlainTextEdit::selectionChanged, dialog, updateApply);
+    connect(apply, &QPushButton::clicked, dialog, [this, dialog, alternativeView] {
+      replaceSelectedWord(alternativeView->textCursor().selectedText());
+      dialog->accept();
+    });
+    connect(close, &QPushButton::clicked, dialog, &QDialog::accept);
+    updateApply();
+    open(dialog);
   }
 
   void splitAtSelection() {
@@ -579,6 +793,7 @@ class Editor::Impl {
   QTreeWidget* words = new QTreeWidget;
   QPushButton* editWord;
   QPushButton* splitParagraph;
+  QPushButton* compare;
 };
 
 Editor::Editor(QWidget* parent) : QWidget(parent), m_impl(std::make_unique<Impl>(*this)) {}

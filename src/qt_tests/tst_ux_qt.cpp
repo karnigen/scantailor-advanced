@@ -624,6 +624,84 @@ void TestUxQt::testDocumentOcrControls() {
   QVERIFY(!editor.findChild<QCheckBox*>(QStringLiteral("documentOcrCompareOverlay")));
 }
 
+void TestUxQt::testDocumentOcrComparisonAndApply() {
+  document_ocr::Editor editor;
+  QImage image(100, 100, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QRect box(5, 5, 80, 30);
+  document_ocr::Paragraph paragraph;
+  paragraph.box = box;
+  paragraph.lines.append(document_ocr::Line{box, 0, 0, {{QStringLiteral("edited"), box}}});
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.paragraphs.append(paragraph);
+  auto original = page.paragraphs;
+  original.first().lines.first().words.first().text = QStringLiteral("tesseract");
+  auto alternative = page.paragraphs;
+  alternative.first().lines.first().words.first().text = QStringLiteral("doctr");
+  document_ocr::OcrModelResult tesseractResult;
+  tesseractResult.geometryKey = page.geometryKey;
+  tesseractResult.paragraphs = original;
+  document_ocr::OcrModelResult doctrResult;
+  doctrResult.geometryKey = page.geometryKey;
+  doctrResult.paragraphs = alternative;
+  page.modelResults.emplace(QStringLiteral("tesseract"), tesseractResult);
+  page.modelResults.emplace(QStringLiteral("doctr"), doctrResult);
+  document_ocr::Page changedPage;
+  bool changed = false;
+  connect(&editor, &document_ocr::Editor::edited, &editor, [&](const document_ocr::Page& edited) {
+    changedPage = edited;
+    changed = true;
+  });
+  editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  auto* words = editor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+  auto* compare = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(words && words->topLevelItem(0) && words->topLevelItem(0)->child(0));
+  QVERIFY(compare && compare->isEnabled());
+  words->setCurrentItem(words->topLevelItem(0)->child(0));
+  compare->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* tesseractView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareTesseract"));
+  auto* doctrView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
+  auto* editedView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
+  auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyDoctrWord"));
+  QVERIFY(tesseractView && doctrView && editedView && apply);
+  QCOMPARE(tesseractView->toPlainText(), QStringLiteral("tesseract"));
+  QCOMPARE(doctrView->toPlainText(), QStringLiteral("doctr"));
+  QCOMPARE(editedView->toPlainText(), QStringLiteral("edited"));
+  QVERIFY(!tesseractView->extraSelections().isEmpty());
+  QVERIFY(!doctrView->extraSelections().isEmpty());
+  QVERIFY(!editedView->extraSelections().isEmpty());
+  QVERIFY(!apply->isEnabled());
+  QTextCursor cursor = doctrView->textCursor();
+  cursor.select(QTextCursor::Document);
+  doctrView->setTextCursor(cursor);
+  QVERIFY(apply->isEnabled());
+  apply->click();
+  QVERIFY(changed);
+  QCOMPARE(changedPage.paragraphs.first().lines.first().words.first().text, QStringLiteral("doctr"));
+  QCOMPARE(changedPage.modelResults.at(QStringLiteral("tesseract")).paragraphs.first().lines.first().words.first().text,
+           QStringLiteral("tesseract"));
+  QCOMPARE(changedPage.modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
+           QStringLiteral("doctr"));
+
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  changedPage.modelResults.at(QStringLiteral("doctr")).geometryKey = QByteArrayLiteral("old");
+  editor.display(image, changedPage, changedPage.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  words->setCurrentItem(words->topLevelItem(0)->child(0));
+  compare->click();
+  dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  doctrView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
+  apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyDoctrWord"));
+  QVERIFY(doctrView && apply);
+  cursor = doctrView->textCursor();
+  cursor.select(QTextCursor::Document);
+  doctrView->setTextCursor(cursor);
+  QVERIFY(!apply->isEnabled());
+}
+
 void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   document_ocr::Editor editor;
   document_ocr::OptionsWidget options;
