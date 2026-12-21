@@ -848,6 +848,14 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   QVERIFY(writeExecutable(pdfImages,
                           "#!/bin/sh\nif [ \"$1\" = '-v' ]; then echo 'pdfimages 1'; exit 0; fi\n"
                           "echo 'cannot extract' >&2; exit 7\n"));
+  const QString doctr = directory.filePath(QStringLiteral("fake doctr"));
+  const QByteArray doctrScript
+      = "#!/bin/sh\n"
+        "touch \"$(dirname \"$0\")/doctr-ran\"\n"
+        "printf '%s' '{\"pages\":[{\"dimensions\":[160,480],\"blocks\":[{\"geometry\":[[0,0],[1,1]],"
+        "\"lines\":[{\"geometry\":[[0,0],[1,1]],\"words\":[{\"value\":\"123\","
+        "\"confidence\":0.9,\"geometry\":[[0,0],[1,1]]}]}]}]}]}' > \"$3\"\n";
+  QVERIFY(writeExecutable(doctr, doctrScript));
 
   ApplicationSettings& settings = ApplicationSettings::getInstance();
   const ExternalToolSettings original = settings.getExternalToolSettings();
@@ -864,16 +872,29 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   auto* doctrEdit = dialog.findChild<QLineEdit*>(QStringLiteral("doctrExecutableEdit"));
   auto* checkTesseract = dialog.findChild<QPushButton*>(QStringLiteral("tesseractCheckButton"));
   auto* checkPdf = dialog.findChild<QPushButton*>(QStringLiteral("pdfImagesCheckButton"));
+  auto* checkDoctr = dialog.findChild<QPushButton*>(QStringLiteral("doctrCheckButton"));
   auto* tesseractStatus = dialog.findChild<QLabel*>(QStringLiteral("tesseractStatusLabel"));
   auto* pdfStatus = dialog.findChild<QLabel*>(QStringLiteral("pdfImagesStatusLabel"));
+  auto* doctrStatus = dialog.findChild<QLabel*>(QStringLiteral("doctrStatusLabel"));
   auto* tesseractStatusIcon = dialog.findChild<QLabel*>(QStringLiteral("tesseractStatusIcon"));
   auto* pdfStatusIcon = dialog.findChild<QLabel*>(QStringLiteral("pdfImagesStatusIcon"));
-  QVERIFY(tesseractEdit && dataEdit && pdfEdit && doctrEdit && checkTesseract && checkPdf && tesseractStatus
-          && pdfStatus && tesseractStatusIcon && pdfStatusIcon);
+  QVERIFY(tesseractEdit && dataEdit && pdfEdit && doctrEdit && checkTesseract && checkPdf && checkDoctr
+          && tesseractStatus && pdfStatus && doctrStatus && tesseractStatusIcon && pdfStatusIcon);
   tesseractEdit->setText(tesseract);
   dataEdit->setText(dataPath);
   pdfEdit->setText(pdfImages);
   doctrEdit->setText(directory.filePath(QStringLiteral("docTR launcher")));
+  QVERIFY(doctrStatus->text().contains(QStringLiteral("not found")));
+  doctrEdit->setText(doctr);
+  QVERIFY(doctrStatus->text().contains(QStringLiteral("model not tested")));
+  QVERIFY(!QFileInfo::exists(directory.filePath(QStringLiteral("doctr-ran"))));
+  checkDoctr->click();
+  QTRY_VERIFY(doctrStatus->text().startsWith(QStringLiteral("OK:")));
+  QVERIFY(doctrStatus->text().contains(QStringLiteral("OCR test succeeded")));
+  QVERIFY(QFileInfo::exists(directory.filePath(QStringLiteral("doctr-ran"))));
+  QVERIFY(writeExecutable(doctr, "#!/bin/sh\nprintf '%s' '{}' > \"$3\"\n"));
+  checkDoctr->click();
+  QTRY_VERIFY(doctrStatus->text().startsWith(QStringLiteral("Failed:")));
   checkTesseract->click();
   checkPdf->click();
   QTRY_VERIFY(tesseractStatus->text().startsWith(QStringLiteral("OK:")));

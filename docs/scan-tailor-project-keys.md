@@ -54,7 +54,9 @@ Runtime validation and migration must be verified with real project files.
 Configure the local docTR launcher under **Settings → External tools**, or make
 `doctr` available on the application's `PATH`. The launcher accepts an input PNG
 and `--output` JSON in the docTR export format; models and Python dependencies
-are managed separately. After full-page Tesseract OCR, **Run docTR on this page**
+are managed separately. The green launcher status only checks whether it is
+executable; **Test OCR** runs a sample through the models and may take longer.
+After full-page Tesseract OCR, **Run docTR on this page**
 saves its result without changing editable text or manual corrections. A failed
 or empty run keeps the previous result. Confirmed pages must first be unlocked.
 The results are stored in the project; model weights and credentials are not.

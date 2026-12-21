@@ -25,6 +25,7 @@
 #include <QNetworkRequest>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QStyle>
 #include <QTransform>
 #include <QUrl>
@@ -262,23 +263,12 @@ void SettingsDialog::setupExternalTools() {
   };
 
   addTool(tr("Tesseract OCR"), QStringLiteral("tesseract"), ExternalToolCheck::Tool::Tesseract, m_tesseractWidgets);
-  auto* doctrGroup = new QGroupBox(tr("docTR OCR (optional)"), m_externalToolsTab);
-  auto* doctrLayout = new QHBoxLayout(doctrGroup);
-  m_doctrEdit = new QLineEdit(doctrGroup);
-  m_doctrEdit->setObjectName(QStringLiteral("doctrExecutableEdit"));
-  m_doctrEdit->setPlaceholderText(tr("Automatic (PATH: doctr)"));
-  m_doctrEdit->setToolTip(tr("Path to the docTR launcher. The model configuration remains in the docTR project."));
-  setPlaceholderPalette(m_doctrEdit);
-  auto* doctrBrowse = new QPushButton(tr("Browse…"), doctrGroup);
-  doctrLayout->addWidget(m_doctrEdit, 1);
-  doctrLayout->addWidget(doctrBrowse);
-  connect(doctrBrowse, &QPushButton::clicked, this, [this]() {
-    const QString path = QFileDialog::getOpenFileName(this, tr("Select docTR executable"), m_doctrEdit->text());
-    if (!path.isEmpty()) {
-      m_doctrEdit->setText(path);
-    }
-  });
-  layout->addWidget(doctrGroup);
+  addTool(tr("docTR OCR (optional)"), QStringLiteral("doctr"), ExternalToolCheck::Tool::Doctr, m_doctrWidgets);
+  m_doctrWidgets.executable->setPlaceholderText(tr("Automatic (PATH: doctr)"));
+  m_doctrWidgets.executable->setToolTip(
+      tr("Path to the docTR launcher. The model configuration remains in the docTR project."));
+  m_doctrWidgets.check->setText(tr("Test OCR"));
+  m_doctrWidgets.check->setToolTip(tr("Run OCR on a test image. This loads the docTR models."));
   addTool(tr("PDF image extraction (pdfimages)"), QStringLiteral("pdfImages"), ExternalToolCheck::Tool::PdfImages,
           m_pdfImagesWidgets);
   addTool(tr("PDF page rendering (pdftocairo)"), QStringLiteral("pdfToCairo"), ExternalToolCheck::Tool::PdfToCairo,
@@ -287,7 +277,9 @@ void SettingsDialog::setupExternalTools() {
   ui.tabWidget->addTab(m_externalToolsTab, tr("External tools"));
 
   m_tesseractWidgets.executable->setText(m_originalToolSettings.tesseract);
-  m_doctrEdit->setText(m_originalToolSettings.doctr);
+  m_doctrWidgets.executable->setText(m_originalToolSettings.doctr);
+  connect(m_doctrWidgets.executable, &QLineEdit::textChanged, this, [this] { checkDoctrLauncher(); });
+  checkDoctrLauncher();
   m_tessdataEdit->setText(m_originalToolSettings.tessdata);
   m_pdfImagesWidgets.executable->setText(m_originalToolSettings.pdfImages);
   m_pdfToCairoWidgets.executable->setText(m_originalToolSettings.pdfToCairo);
@@ -307,7 +299,19 @@ void SettingsDialog::setupExternalTools() {
 ExternalToolSettings SettingsDialog::externalToolSettings() const {
   return {m_tesseractWidgets.executable->text().trimmed(), m_tessdataEdit->text().trimmed(),
           m_pdfImagesWidgets.executable->text().trimmed(), m_pdfToCairoWidgets.executable->text().trimmed(),
-          m_doctrEdit->text().trimmed()};
+          m_doctrWidgets.executable->text().trimmed()};
+}
+
+void SettingsDialog::checkDoctrLauncher() {
+  const QString executable = externalToolSettings().doctrExecutable();
+  const QString resolved = QStandardPaths::findExecutable(executable);
+  if (resolved.isEmpty()) {
+    setExternalToolStatus(m_doctrWidgets, tr("Launcher not found or not executable: %1").arg(executable),
+                          ToolStatus::Error);
+  } else {
+    setExternalToolStatus(m_doctrWidgets, tr("Launcher found: %1. OCR model not tested.").arg(resolved),
+                          ToolStatus::Success);
+  }
 }
 
 void SettingsDialog::setExternalToolStatus(ToolWidgets& widgets, const QString& text, ToolStatus status) {
@@ -343,10 +347,10 @@ void SettingsDialog::setExternalToolStatus(ToolWidgets& widgets, const QString& 
 }
 
 void SettingsDialog::checkExternalTool(ExternalToolCheck::Tool tool) {
-  ToolWidgets* widgets
-      = tool == ExternalToolCheck::Tool::Tesseract
-            ? &m_tesseractWidgets
-            : (tool == ExternalToolCheck::Tool::PdfImages ? &m_pdfImagesWidgets : &m_pdfToCairoWidgets);
+  ToolWidgets* widgets = tool == ExternalToolCheck::Tool::Tesseract   ? &m_tesseractWidgets
+                         : tool == ExternalToolCheck::Tool::Doctr     ? &m_doctrWidgets
+                         : tool == ExternalToolCheck::Tool::PdfImages ? &m_pdfImagesWidgets
+                                                                      : &m_pdfToCairoWidgets;
   if (!widgets->check->isEnabled()) {
     return;
   }
@@ -358,11 +362,11 @@ void SettingsDialog::checkExternalTool(ExternalToolCheck::Tool tool) {
       [this, widgets, checked, tool](bool success, const QString& detail) {
         widgets->check->setEnabled(true);
         const ExternalToolSettings current = externalToolSettings();
-        const bool changed
-            = tool == ExternalToolCheck::Tool::Tesseract
-                  ? current.tesseract != checked.tesseract || current.tessdata != checked.tessdata
-                  : (tool == ExternalToolCheck::Tool::PdfImages ? current.pdfImages != checked.pdfImages
-                                                                : current.pdfToCairo != checked.pdfToCairo);
+        const bool changed = tool == ExternalToolCheck::Tool::Tesseract
+                                 ? current.tesseract != checked.tesseract || current.tessdata != checked.tessdata
+                             : tool == ExternalToolCheck::Tool::Doctr     ? current.doctr != checked.doctr
+                             : tool == ExternalToolCheck::Tool::PdfImages ? current.pdfImages != checked.pdfImages
+                                                                          : current.pdfToCairo != checked.pdfToCairo;
         if (changed) {
           setExternalToolStatus(*widgets, tr("Settings changed; check again."), ToolStatus::Neutral);
         } else {

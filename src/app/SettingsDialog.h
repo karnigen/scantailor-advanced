@@ -45,6 +45,7 @@ class SettingsDialog : public QDialog {
   bool commitChanges();
   void setupExternalTools();
   void checkExternalTool(ExternalToolCheck::Tool tool);
+  void checkDoctrLauncher();
   void setExternalToolStatus(ToolWidgets& widgets, const QString& text, ToolStatus status);
   ExternalToolSettings externalToolSettings() const;
   void refreshOllamaModels();
@@ -59,10 +60,10 @@ class SettingsDialog : public QDialog {
   QNetworkReply* m_ollamaModelReply = nullptr;
   QWidget* m_externalToolsTab = nullptr;
   ToolWidgets m_tesseractWidgets;
+  ToolWidgets m_doctrWidgets;
   ToolWidgets m_pdfImagesWidgets;
   ToolWidgets m_pdfToCairoWidgets;
   QLineEdit* m_tessdataEdit = nullptr;
-  QLineEdit* m_doctrEdit = nullptr;
   ExternalToolSettings m_originalToolSettings;
   bool m_externalToolsChecked = false;
 };

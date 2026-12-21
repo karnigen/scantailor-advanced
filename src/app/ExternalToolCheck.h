@@ -14,7 +14,7 @@
 
 class ExternalToolCheck : public QObject {
  public:
-  enum class Tool { Tesseract, PdfImages, PdfToCairo };
+  enum class Tool { Tesseract, Doctr, PdfImages, PdfToCairo };
   using Callback = std::function<void(bool, const QString&)>;
 
   ExternalToolCheck(Tool tool, const ExternalToolSettings& settings, Callback callback, QObject* parent);
