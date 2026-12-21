@@ -24,7 +24,7 @@ ExternalToolCheck::ExternalToolCheck(Tool tool,
   if (tool == Tool::Tesseract) {
     m_program = settings.tesseractExecutable();
     m_process.setProcessEnvironment(settings.tesseractEnvironment());
-  } else if (tool == Tool::Doctr) {
+  } else if (tool == Tool::Doctr || tool == Tool::DoctrStop) {
     m_program = settings.doctrExecutable();
   } else {
     const QProcessEnvironment environment = settings.pdfEnvironment();
@@ -55,6 +55,11 @@ ExternalToolCheck::~ExternalToolCheck() {
 }
 
 void ExternalToolCheck::start() {
+  if (m_tool == Tool::DoctrStop) {
+    m_stage = Stage::Functional;
+    run({QStringLiteral("--stop-server")});
+    return;
+  }
   if (!m_directory.isValid() || !createSample()) {
     finish(false, tr("Could not create the temporary test files."));
     return;
@@ -109,6 +114,16 @@ void ExternalToolCheck::processFinished(int exitCode, QProcess::ExitStatus exitS
   const QString errors = QString::fromLocal8Bit(m_process.readAllStandardError()).trimmed();
   if (exitStatus != QProcess::NormalExit || exitCode != 0) {
     finish(false, errors.isEmpty() ? tr("The check exited with code %1.").arg(exitCode) : errors);
+    return;
+  }
+
+  if (m_tool == Tool::DoctrStop) {
+    if (output != QLatin1String("The docTR server was stopped.")
+        && output != QLatin1String("The docTR server is not running.")) {
+      finish(false, tr("The launcher did not confirm that the docTR server was stopped."));
+    } else {
+      finish(true, output);
+    }
     return;
   }
 

@@ -56,6 +56,9 @@ Configure the local docTR launcher under **Settings → External tools**, or mak
 and `--output` JSON in the docTR export format; models and Python dependencies
 are managed separately. The green launcher status only checks whether it is
 executable; **Test OCR** runs a sample through the models and may take longer.
+With a compatible docTR launcher on POSIX, the local server reuses the loaded
+models and exits after five minutes idle or after its last client exits.
+**Stop docTR server** refuses to stop it while another client or OCR is using it.
 After full-page Tesseract OCR, **Run docTR on this page**
 saves its result without changing editable text or manual corrections. A failed
 or empty run keeps the previous result. Confirmed pages must first be unlocked.

@@ -269,6 +269,11 @@ void SettingsDialog::setupExternalTools() {
       tr("Path to the docTR launcher. The model configuration remains in the docTR project."));
   m_doctrWidgets.check->setText(tr("Test OCR"));
   m_doctrWidgets.check->setToolTip(tr("Run OCR on a test image. This loads the docTR models."));
+  m_doctrStop = new QPushButton(tr("Stop docTR server"), m_doctrWidgets.check->parentWidget());
+  m_doctrStop->setObjectName(QStringLiteral("doctrStopServerButton"));
+  m_doctrStop->setToolTip(tr("Stop the server if no other ScanTailor instance or OCR request is using it."));
+  m_doctrWidgets.check->parentWidget()->layout()->addWidget(m_doctrStop);
+  connect(m_doctrStop, &QPushButton::clicked, this, &SettingsDialog::stopDoctrServer);
   addTool(tr("PDF image extraction (pdfimages)"), QStringLiteral("pdfImages"), ExternalToolCheck::Tool::PdfImages,
           m_pdfImagesWidgets);
   addTool(tr("PDF page rendering (pdftocairo)"), QStringLiteral("pdfToCairo"), ExternalToolCheck::Tool::PdfToCairo,
@@ -312,6 +317,25 @@ void SettingsDialog::checkDoctrLauncher() {
     setExternalToolStatus(m_doctrWidgets, tr("Launcher found: %1. OCR model not tested.").arg(resolved),
                           ToolStatus::Success);
   }
+}
+
+void SettingsDialog::stopDoctrServer() {
+  const ExternalToolSettings checked = externalToolSettings();
+  m_doctrStop->setEnabled(false);
+  setExternalToolStatus(m_doctrWidgets, tr("Stopping docTR server…"), ToolStatus::Checking);
+  auto* check = new ExternalToolCheck(
+      ExternalToolCheck::Tool::DoctrStop, checked,
+      [this, checked](bool success, const QString& detail) {
+        m_doctrStop->setEnabled(true);
+        if (externalToolSettings().doctr != checked.doctr) {
+          checkDoctrLauncher();
+        } else {
+          setExternalToolStatus(m_doctrWidgets, success ? tr("OK: %1").arg(detail) : tr("Failed: %1").arg(detail),
+                                success ? ToolStatus::Success : ToolStatus::Error);
+        }
+      },
+      this);
+  check->start();
 }
 
 void SettingsDialog::setExternalToolStatus(ToolWidgets& widgets, const QString& text, ToolStatus status) {

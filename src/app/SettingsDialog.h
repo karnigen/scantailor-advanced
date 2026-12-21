@@ -46,6 +46,7 @@ class SettingsDialog : public QDialog {
   void setupExternalTools();
   void checkExternalTool(ExternalToolCheck::Tool tool);
   void checkDoctrLauncher();
+  void stopDoctrServer();
   void setExternalToolStatus(ToolWidgets& widgets, const QString& text, ToolStatus status);
   ExternalToolSettings externalToolSettings() const;
   void refreshOllamaModels();
@@ -64,6 +65,7 @@ class SettingsDialog : public QDialog {
   ToolWidgets m_pdfImagesWidgets;
   ToolWidgets m_pdfToCairoWidgets;
   QLineEdit* m_tessdataEdit = nullptr;
+  QPushButton* m_doctrStop = nullptr;
   ExternalToolSettings m_originalToolSettings;
   bool m_externalToolsChecked = false;
 };

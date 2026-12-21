@@ -929,6 +929,7 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   const QString doctr = directory.filePath(QStringLiteral("fake doctr"));
   const QByteArray doctrScript
       = "#!/bin/sh\n"
+        "if [ \"$1\" = '--stop-server' ]; then echo 'The docTR server was stopped.'; exit 0; fi\n"
         "touch \"$(dirname \"$0\")/doctr-ran\"\n"
         "printf '%s' '{\"pages\":[{\"dimensions\":[160,480],\"blocks\":[{\"geometry\":[[0,0],[1,1]],"
         "\"lines\":[{\"geometry\":[[0,0],[1,1]],\"words\":[{\"value\":\"123\","
@@ -951,12 +952,13 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   auto* checkTesseract = dialog.findChild<QPushButton*>(QStringLiteral("tesseractCheckButton"));
   auto* checkPdf = dialog.findChild<QPushButton*>(QStringLiteral("pdfImagesCheckButton"));
   auto* checkDoctr = dialog.findChild<QPushButton*>(QStringLiteral("doctrCheckButton"));
+  auto* stopDoctr = dialog.findChild<QPushButton*>(QStringLiteral("doctrStopServerButton"));
   auto* tesseractStatus = dialog.findChild<QLabel*>(QStringLiteral("tesseractStatusLabel"));
   auto* pdfStatus = dialog.findChild<QLabel*>(QStringLiteral("pdfImagesStatusLabel"));
   auto* doctrStatus = dialog.findChild<QLabel*>(QStringLiteral("doctrStatusLabel"));
   auto* tesseractStatusIcon = dialog.findChild<QLabel*>(QStringLiteral("tesseractStatusIcon"));
   auto* pdfStatusIcon = dialog.findChild<QLabel*>(QStringLiteral("pdfImagesStatusIcon"));
-  QVERIFY(tesseractEdit && dataEdit && pdfEdit && doctrEdit && checkTesseract && checkPdf && checkDoctr
+  QVERIFY(tesseractEdit && dataEdit && pdfEdit && doctrEdit && checkTesseract && checkPdf && checkDoctr && stopDoctr
           && tesseractStatus && pdfStatus && doctrStatus && tesseractStatusIcon && pdfStatusIcon);
   tesseractEdit->setText(tesseract);
   dataEdit->setText(dataPath);
@@ -970,6 +972,12 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   QTRY_VERIFY(doctrStatus->text().startsWith(QStringLiteral("OK:")));
   QVERIFY(doctrStatus->text().contains(QStringLiteral("OCR test succeeded")));
   QVERIFY(QFileInfo::exists(directory.filePath(QStringLiteral("doctr-ran"))));
+  stopDoctr->click();
+  QTRY_VERIFY(doctrStatus->text().contains(QStringLiteral("server was stopped")));
+  QVERIFY(writeExecutable(doctr, "#!/bin/sh\necho 'server is in use' >&2\nexit 1\n"));
+  stopDoctr->click();
+  QTRY_VERIFY(doctrStatus->text().startsWith(QStringLiteral("Failed:")));
+  QVERIFY(doctrStatus->text().contains(QStringLiteral("server is in use")));
   QVERIFY(writeExecutable(doctr, "#!/bin/sh\nprintf '%s' '{}' > \"$3\"\n"));
   checkDoctr->click();
   QTRY_VERIFY(doctrStatus->text().startsWith(QStringLiteral("Failed:")));
