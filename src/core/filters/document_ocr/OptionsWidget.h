@@ -61,6 +61,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void confirmationDialogRequested();
   void projectLanguagesRequested();
   void pageRecognitionRequested();
+  void doctrRecognitionRequested();
   void paragraphLanguagesRequested();
   void paragraphRecognitionRequested();
   void confirmationChanged(bool confirmed);
@@ -79,6 +80,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QPushButton* m_applyConfirmation;
   QPushButton* m_projectLanguagesButton;
   QPushButton* m_recognizePage;
+  QPushButton* m_recognizeDoctr;
   QPushButton* m_paragraphLanguages;
   QPushButton* m_recognizeParagraph;
   QPushButton* m_exportRasters;

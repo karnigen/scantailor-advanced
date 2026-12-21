@@ -17,6 +17,7 @@ namespace document_ocr {
 struct Word {
   QString text;
   QRect box;
+  std::optional<double> confidence = std::nullopt;
 };
 struct Line {
   QRect box;
@@ -68,9 +69,13 @@ struct OcrModelResult {
   QByteArray geometryKey;
   QString model;
   QString markdown;
+  QString engineVersion;
+  QString detectionModel;
+  QString recognitionModel;
   QSize rasterSize;
   int rasterDpiX = 0;
   int rasterDpiY = 0;
+  QList<Paragraph> paragraphs;
   QList<Word> words;
   QList<UncertainReading> uncertain;
   QString usageError;

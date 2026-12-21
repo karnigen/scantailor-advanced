@@ -28,12 +28,14 @@ class Editor : public QWidget {
                const QString& status);
   void editProjectLanguages();
   void recognizePageFromOptions();
+  void recognizeDoctrFromOptions();
   void editSelectedParagraphLanguages();
   void recognizeSelectedParagraph();
   void setPageConfirmed(bool confirmed);
 
  signals:
   void recognizePage(QString languages);
+  void recognizeDoctr();
   void recognizeParagraph(int index, QString languages);
   void edited(document_ocr::Page page);
   void projectLanguagesChanged(QString languages);

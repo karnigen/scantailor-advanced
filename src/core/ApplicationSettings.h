@@ -20,8 +20,10 @@ struct ExternalToolSettings {
   QString tessdata;
   QString pdfImages;
   QString pdfToCairo;
+  QString doctr;
 
   QString tesseractExecutable() const;
+  QString doctrExecutable() const;
   QProcessEnvironment tesseractEnvironment() const;
   QProcessEnvironment pdfEnvironment() const;
 };

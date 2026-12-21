@@ -601,10 +601,11 @@ void TestUxQt::testOutputPdfIncludesOcrTextLayer() {
   QVERIFY(pdfFile.readAll().contains("/Font"));
 }
 
-void TestUxQt::testDocumentOcrOnlyUsesTesseract() {
+void TestUxQt::testDocumentOcrControls() {
   document_ocr::Editor editor;
   document_ocr::OptionsWidget options;
   QVERIFY(options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage")));
+  QVERIFY(options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr")));
   QVERIFY(options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph")));
   QVERIFY(options.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed")));
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage")));
@@ -647,6 +648,7 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   auto* reviewGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrReviewGroup"));
   auto* statisticsGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrStatisticsGroup"));
   auto* recognizePage = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage"));
+  auto* recognizeDoctr = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
   auto* recognizeParagraph = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph"));
   auto* words = editor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
   auto* correctWord = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCorrectWord"));
@@ -659,6 +661,7 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QCOMPARE(options.layout()->indexOf(statisticsGroup), options.layout()->count() - 2);
   QVERIFY(reviewStatus && reviewStatus->text().isEmpty());
   QVERIFY(recognizePage && recognizePage->isEnabled());
+  QVERIFY(recognizeDoctr && recognizeDoctr->isEnabled());
   QVERIFY(recognizeParagraph && recognizeParagraph->isEnabled());
   QVERIFY(correctWord && correctWord->isEnabled());
   QVERIFY(!checkbox->isChecked());
@@ -711,11 +714,13 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QVERIFY(checkbox->isChecked());
   QVERIFY(reviewStatus->text().isEmpty());
   QVERIFY(!recognizePage->isEnabled());
+  QVERIFY(!recognizeDoctr->isEnabled());
   QVERIFY(!recognizeParagraph->isEnabled());
   QVERIFY(!correctWord->isEnabled());
   checkbox->setChecked(false);
   QVERIFY(!confirmed);
   QVERIFY(recognizePage->isEnabled());
+  QVERIFY(recognizeDoctr->isEnabled());
   QVERIFY(recognizeParagraph->isEnabled());
   QVERIFY(correctWord->isEnabled());
 
@@ -856,17 +861,19 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   auto* tesseractEdit = dialog.findChild<QLineEdit*>(QStringLiteral("tesseractExecutableEdit"));
   auto* dataEdit = dialog.findChild<QLineEdit*>(QStringLiteral("tessdataDirectoryEdit"));
   auto* pdfEdit = dialog.findChild<QLineEdit*>(QStringLiteral("pdfImagesExecutableEdit"));
+  auto* doctrEdit = dialog.findChild<QLineEdit*>(QStringLiteral("doctrExecutableEdit"));
   auto* checkTesseract = dialog.findChild<QPushButton*>(QStringLiteral("tesseractCheckButton"));
   auto* checkPdf = dialog.findChild<QPushButton*>(QStringLiteral("pdfImagesCheckButton"));
   auto* tesseractStatus = dialog.findChild<QLabel*>(QStringLiteral("tesseractStatusLabel"));
   auto* pdfStatus = dialog.findChild<QLabel*>(QStringLiteral("pdfImagesStatusLabel"));
   auto* tesseractStatusIcon = dialog.findChild<QLabel*>(QStringLiteral("tesseractStatusIcon"));
   auto* pdfStatusIcon = dialog.findChild<QLabel*>(QStringLiteral("pdfImagesStatusIcon"));
-  QVERIFY(tesseractEdit && dataEdit && pdfEdit && checkTesseract && checkPdf && tesseractStatus && pdfStatus
-          && tesseractStatusIcon && pdfStatusIcon);
+  QVERIFY(tesseractEdit && dataEdit && pdfEdit && doctrEdit && checkTesseract && checkPdf && tesseractStatus
+          && pdfStatus && tesseractStatusIcon && pdfStatusIcon);
   tesseractEdit->setText(tesseract);
   dataEdit->setText(dataPath);
   pdfEdit->setText(pdfImages);
+  doctrEdit->setText(directory.filePath(QStringLiteral("docTR launcher")));
   checkTesseract->click();
   checkPdf->click();
   QTRY_VERIFY(tesseractStatus->text().startsWith(QStringLiteral("OK:")));
@@ -882,6 +889,7 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   dialog.accept();
   QCOMPARE(changed.count(), 1);
   QCOMPARE(settings.getExternalToolSettings().pdfEnvironment().value(QStringLiteral("PDFIMAGES")), pdfImages);
+  QCOMPARE(settings.getExternalToolSettings().doctrExecutable(), doctrEdit->text());
 
   QString error;
   QCOMPARE(page_number::OcrEngine::availableLanguages(&error), QStringList{QStringLiteral("ces")});
@@ -896,6 +904,7 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   SettingsDialog reopened;
   QCOMPARE(reopened.findChild<QLineEdit*>(QStringLiteral("tesseractExecutableEdit"))->text(), tesseract);
   QCOMPARE(reopened.findChild<QLineEdit*>(QStringLiteral("tessdataDirectoryEdit"))->text(), dataPath);
+  QCOMPARE(reopened.findChild<QLineEdit*>(QStringLiteral("doctrExecutableEdit"))->text(), doctrEdit->text());
 
   const QString invalidTesseract = directory.filePath(QStringLiteral("invalid tesseract"));
   QVERIFY(writeExecutable(invalidTesseract, "#!/bin/sh\ncat >/dev/null\nprintf 'plain text\\n'\n"));

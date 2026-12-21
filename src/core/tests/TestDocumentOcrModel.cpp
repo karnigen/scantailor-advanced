@@ -62,6 +62,52 @@ TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific re
   CHECK_FALSE(fromXml(doc.documentElement()));
 }
 
+TEST_CASE("Document OCR persists independent raw results and editable corrections", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = "same-image";
+  page.rasterSize = QSize(100, 200);
+  Paragraph paragraph;
+  paragraph.box = QRect(5, 10, 80, 20);
+  paragraph.lines.append(Line{paragraph.box, 0, 0, {{QStringLiteral("číslo"), paragraph.box}}});
+  page.paragraphs.append(paragraph);
+  OcrModelResult tesseract;
+  tesseract.model = "tesseract";
+  tesseract.geometryKey = page.geometryKey;
+  tesseract.rasterSize = page.rasterSize;
+  tesseract.paragraphs = page.paragraphs;
+  page.modelResults.emplace(tesseract.model, tesseract);
+  page.paragraphs.first().lines.first().words.first().text = QStringLiteral("opraveno");
+  OcrModelResult doctr;
+  doctr.model = "doctr";
+  doctr.geometryKey = page.geometryKey;
+  doctr.rasterSize = page.rasterSize;
+  doctr.engineVersion = "0.11.0";
+  doctr.recognitionModel = "multilingual";
+  doctr.paragraphs = tesseract.paragraphs;
+  doctr.paragraphs.first().lines.first().words.first().confidence = 0.91;
+  page.modelResults.emplace(doctr.model, doctr);
+
+  QDomDocument doc;
+  doc.appendChild(toXml(page, doc));
+  const auto restored = fromXml(doc.documentElement());
+  REQUIRE(restored);
+  CHECK(restored->paragraphs.first().lines.first().words.first().text == QStringLiteral("opraveno"));
+  const auto& original = restored->modelResults.at(QStringLiteral("tesseract"));
+  CHECK(original.paragraphs.first().lines.first().words.first().text == QStringLiteral("číslo"));
+  const auto& alternative = restored->modelResults.at(QStringLiteral("doctr"));
+  CHECK(alternative.geometryKey == page.geometryKey);
+  CHECK(alternative.engineVersion == "0.11.0");
+  CHECK(alternative.recognitionModel == "multilingual");
+  REQUIRE(alternative.paragraphs.first().lines.first().words.first().confidence);
+  CHECK(*alternative.paragraphs.first().lines.first().words.first().confidence == 0.91);
+  Page scaled = *restored;
+  scalePageForRaster(scaled, QSize(50, 100));
+  CHECK(scaled.modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().box
+        == QRect(3, 5, 40, 10));
+  CHECK(alternative.paragraphs.first().lines.first().words.first().box == paragraph.box);
+}
+
 TEST_CASE("Document OCR parses legacy empty confirmations for recovery", "[document-ocr]") {
   using namespace document_ocr;
   Page confirmedPage;

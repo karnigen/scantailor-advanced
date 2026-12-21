@@ -4,6 +4,7 @@
 #include "Filter.h"
 
 #include <QCryptographicHash>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QImageWriter>
 #include <QMetaObject>
@@ -15,6 +16,7 @@
 #include <utility>
 
 #include "AbstractRelinker.h"
+#include "ApplicationSettings.h"
 #include "Dpi.h"
 #include "Dpm.h"
 #include "Editor.h"
@@ -162,6 +164,11 @@ Filter::Filter() : m_options(new OptionsWidget) {
   QObject::connect(m_options.get(), &OptionsWidget::pageRecognitionRequested, m_options.get(), [this] {
     if (m_editor) {
       m_editor->recognizePageFromOptions();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::doctrRecognitionRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->recognizeDoctrFromOptions();
     }
   });
   QObject::connect(m_options.get(), &OptionsWidget::paragraphLanguagesRequested, m_options.get(), [this] {
@@ -347,9 +354,10 @@ class Task::Result final : public FilterResult {
                                                       &OptionsWidget::setPageContext);
     editor->display(image, page, key, owner->m_languages, languages, message);
     editor->setEnabled(!owner->m_options->recognitionActive());
-    const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs) {
+    const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs, bool doctr) {
       editor->setEnabled(false);
-      filter->m_options->setProgress(Filter::tr("Starting Document OCR…"));
+      filter->m_options->setProgress(doctr ? Filter::tr("docTR is recognizing the page…")
+                                           : Filter::tr("Starting Document OCR…"));
 
       const auto progressActive = std::make_shared<std::atomic_bool>(true);
       const QPointer<OptionsWidget> options(filter->m_options.get());
@@ -367,12 +375,14 @@ class Task::Result final : public FilterResult {
                   },
                   Qt::QueuedConnection);
             };
-      filter->m_request = Filter::Request{id, index, langs, key, std::move(progress), progressActive};
+      filter->m_request = Filter::Request{id, index, langs, key, std::move(progress), progressActive, doctr};
       emit filter->m_options->reloadRequested();
     };
-    QObject::connect(editor, &Editor::recognizePage, editor, [request](const QString& langs) { request(-1, langs); });
+    QObject::connect(editor, &Editor::recognizePage, editor,
+                     [request](const QString& langs) { request(-1, langs, false); });
+    QObject::connect(editor, &Editor::recognizeDoctr, editor, [request] { request(-1, {}, true); });
     QObject::connect(editor, &Editor::recognizeParagraph, editor,
-                     [request](const int index, const QString& langs) { request(index, langs); });
+                     [request](const int index, const QString& langs) { request(index, langs, false); });
     QObject::connect(editor, &Editor::projectLanguagesChanged, editor, [filter = owner](const QString& langs) {
       filter->m_languages = langs;
       emit filter->m_options->projectSettingsChanged();
@@ -415,7 +425,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     return result;
   }
   result->page = m_page;
-  const bool fullPageAttempt = m_forceRecognition || (m_request && m_request->paragraph < 0);
+  const bool fullPageAttempt = m_forceRecognition || (m_request && !m_request->doctr && m_request->paragraph < 0);
   const auto recordAttemptFailure = [&] {
     if (fullPageAttempt) {
       result->page.lastOcrAttempt = OcrAttemptStatus::Failed;
@@ -489,6 +499,33 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     if (m_request && result->key != m_request->geometry) {
       result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
       recordAttemptFailure();
+    } else if (m_request && m_request->doctr) {
+      if (page.stale || page.geometryKey != result->key || page.model != QStringLiteral("tesseract")
+          || page.paragraphs.isEmpty()) {
+        result->message = Filter::tr("Run full-page Tesseract OCR on the current image before using docTR.");
+      } else {
+        OcrModelResult doctr;
+        QString error;
+        QElapsedTimer timer;
+        timer.start();
+        const QString executable = ApplicationSettings::getInstance().getExternalToolSettings().doctrExecutable();
+        if (!recognizeDoctr(result->image, executable, doctr, error, status)) {
+          result->message = error;
+          result->failed = true;
+        } else if (doctr.paragraphs.isEmpty()) {
+          result->message = Filter::tr("docTR found no text. Existing results were kept.");
+        } else {
+          const Dpi dpi(Dpm(result->image));
+          doctr.geometryKey = result->key;
+          doctr.rasterSize = result->image.size();
+          doctr.rasterDpiX = dpi.horizontal();
+          doctr.rasterDpiY = dpi.vertical();
+          doctr.elapsedMilliseconds = timer.elapsed();
+          page.modelResults.insert_or_assign(QStringLiteral("doctr"), std::move(doctr));
+          result->message = Filter::tr("docTR result saved separately. Editable text and corrections were kept.");
+          result->changed = true;
+        }
+      }
     } else if (index >= 0 && page.model != QStringLiteral("tesseract")) {
       result->message = Filter::tr("Run full-page Tesseract OCR before recognizing a paragraph from this model.");
     } else if (index >= 0 && (page.stale || index >= page.paragraphs.size())) {
@@ -519,6 +556,15 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           page.rasterDpiY = recognizedDpi.vertical();
           if (index < 0) {
             preserveCurrentModelResult(page);
+            OcrModelResult original;
+            original.model = QStringLiteral("tesseract");
+            original.geometryKey = result->key;
+            original.rasterSize = result->image.size();
+            original.rasterDpiX = recognizedDpi.horizontal();
+            original.rasterDpiY = recognizedDpi.vertical();
+            original.elapsedMilliseconds = statistics.totalMilliseconds;
+            original.paragraphs = recognized;
+            page.modelResults.insert_or_assign(QStringLiteral("tesseract"), std::move(original));
             page.paragraphs = std::move(recognized);
             page.model = QStringLiteral("tesseract");
             page.recognitionStatistics = statistics;

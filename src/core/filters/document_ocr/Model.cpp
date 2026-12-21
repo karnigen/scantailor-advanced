@@ -31,6 +31,87 @@ QRect readBox(const QDomElement& element) {
   return {x, y, w, h};
 }
 
+QDomElement wordElement(QDomDocument& doc, const Word& word) {
+  auto element = boxElement(doc, "word", word.box);
+  if (word.confidence) {
+    element.setAttribute("confidence", QString::number(*word.confidence, 'g', 17));
+  }
+  element.appendChild(doc.createTextNode(word.text));
+  return element;
+}
+
+bool readWord(const QDomElement& element, Word& word) {
+  word.box = readBox(element);
+  word.text = element.text();
+  if (word.box.isEmpty()) {
+    return false;
+  }
+  if (element.hasAttribute("confidence")) {
+    bool ok;
+    const double confidence = element.attribute("confidence").toDouble(&ok);
+    if (!ok || !std::isfinite(confidence) || confidence < 0 || confidence > 1) {
+      return false;
+    }
+    word.confidence = confidence;
+  }
+  return true;
+}
+
+void appendParagraphs(QDomElement& parent, const QList<Paragraph>& paragraphs, QDomDocument& doc) {
+  for (const Paragraph& p : paragraphs) {
+    auto par = boxElement(doc, "paragraph", p.box);
+    par.setAttribute("block", p.block);
+    par.setAttribute("ocr-language", p.recognizedWith);
+    if (!p.languageOverride.isEmpty()) {
+      par.setAttribute("language-override", p.languageOverride);
+    }
+    for (const Line& l : p.lines) {
+      auto line = boxElement(doc, "line", l.box);
+      line.setAttribute("slope", QString::number(l.slope, 'g', 17));
+      line.setAttribute("intercept", QString::number(l.intercept, 'g', 17));
+      for (const Word& w : l.words) {
+        line.appendChild(wordElement(doc, w));
+      }
+      par.appendChild(line);
+    }
+    parent.appendChild(par);
+  }
+}
+
+bool readParagraphs(const QDomElement& parent, QList<Paragraph>& paragraphs) {
+  for (auto par = parent.firstChildElement("paragraph"); !par.isNull(); par = par.nextSiblingElement("paragraph")) {
+    Paragraph p;
+    p.box = readBox(par);
+    if (p.box.isEmpty()) {
+      return false;
+    }
+    p.block = par.attribute("block").toInt();
+    p.recognizedWith = par.attribute("ocr-language");
+    p.languageOverride = par.attribute("language-override");
+    for (auto line = par.firstChildElement("line"); !line.isNull(); line = line.nextSiblingElement("line")) {
+      Line l;
+      l.box = readBox(line);
+      bool okSlope, okIntercept;
+      l.slope = line.attribute("slope").toDouble(&okSlope);
+      l.intercept = line.attribute("intercept").toDouble(&okIntercept);
+      if (l.box.isEmpty() || !okSlope || !okIntercept || !std::isfinite(l.slope) || !std::isfinite(l.intercept)) {
+        return false;
+      }
+      for (auto element = line.firstChildElement("word"); !element.isNull();
+           element = element.nextSiblingElement("word")) {
+        Word word;
+        if (!readWord(element, word)) {
+          return false;
+        }
+        l.words.append(std::move(word));
+      }
+      p.lines.append(std::move(l));
+    }
+    paragraphs.append(std::move(p));
+  }
+  return true;
+}
+
 bool readBoolAttribute(const QDomElement& element, const QString& name, bool& value) {
   const QString attribute = element.attribute(name);
   if (attribute != "0" && attribute != "1") {
@@ -106,6 +187,15 @@ QDomElement modelResultElement(const OcrModelResult& result, QDomDocument& doc) 
   auto element = doc.createElement("result");
   element.setAttribute("geometry", QString::fromLatin1(result.geometryKey));
   element.setAttribute("model", result.model);
+  if (!result.engineVersion.isEmpty()) {
+    element.setAttribute("engine-version", result.engineVersion);
+  }
+  if (!result.detectionModel.isEmpty()) {
+    element.setAttribute("detection-model", result.detectionModel);
+  }
+  if (!result.recognitionModel.isEmpty()) {
+    element.setAttribute("recognition-model", result.recognitionModel);
+  }
   if (!result.rasterSize.isEmpty()) {
     element.setAttribute("raster-width", result.rasterSize.width());
     element.setAttribute("raster-height", result.rasterSize.height());
@@ -131,11 +221,14 @@ QDomElement modelResultElement(const OcrModelResult& result, QDomDocument& doc) 
   element.appendChild(markdown);
   auto words = doc.createElement("words");
   for (const Word& word : result.words) {
-    auto wordElement = boxElement(doc, "word", word.box);
-    wordElement.appendChild(doc.createTextNode(word.text));
-    words.appendChild(wordElement);
+    words.appendChild(wordElement(doc, word));
   }
   element.appendChild(words);
+  if (!result.paragraphs.isEmpty()) {
+    auto paragraphs = doc.createElement("paragraphs");
+    appendParagraphs(paragraphs, result.paragraphs, doc);
+    element.appendChild(paragraphs);
+  }
   auto uncertain = doc.createElement("uncertain");
   for (const UncertainReading& reading : result.uncertain) {
     auto readingElement = doc.createElement("reading");
@@ -158,6 +251,9 @@ bool readOptionalInt(const QDomElement& element, const QString& name, int& value
 bool readModelResult(const QDomElement& element, OcrModelResult& result) {
   result.geometryKey = element.attribute("geometry").toLatin1();
   result.model = element.attribute("model");
+  result.engineVersion = element.attribute("engine-version");
+  result.detectionModel = element.attribute("detection-model");
+  result.recognitionModel = element.attribute("recognition-model");
   bool rasterWidthOk = true;
   bool rasterHeightOk = true;
   bool rasterDpiXOk = true;
@@ -191,12 +287,15 @@ bool readModelResult(const QDomElement& element, OcrModelResult& result) {
   const auto words = element.firstChildElement("words");
   if (!words.isNull()) {
     for (auto word = words.firstChildElement("word"); !word.isNull(); word = word.nextSiblingElement("word")) {
-      const QRect box = readBox(word);
-      if (box.isEmpty() || word.text().isEmpty()) {
+      Word parsed;
+      if (!readWord(word, parsed) || parsed.text.isEmpty()) {
         return false;
       }
-      result.words.append({word.text(), box});
+      result.words.append(std::move(parsed));
     }
+  }
+  if (!readParagraphs(element.firstChildElement("paragraphs"), result.paragraphs)) {
+    return false;
   }
   const auto uncertain = element.firstChildElement("uncertain");
   for (auto reading = uncertain.firstChildElement("reading"); !reading.isNull();
@@ -266,26 +365,34 @@ QRect scaleRectForRaster(const QRect& rect, const QSize& sourceSize, const QSize
 
 void scalePageForRaster(Page& page, const QSize& targetSize) {
   const QSize sourceSize = page.rasterSize;
-  if (sourceSize.isEmpty() || targetSize.isEmpty() || sourceSize == targetSize) {
+  if (sourceSize.isEmpty() || targetSize.isEmpty()) {
     return;
   }
-  const double sx = double(targetSize.width()) / sourceSize.width();
-  const double sy = double(targetSize.height()) / sourceSize.height();
-  for (Paragraph& paragraph : page.paragraphs) {
-    paragraph.box = scaleRectForRaster(paragraph.box, sourceSize, targetSize);
-    for (Line& line : paragraph.lines) {
-      line.box = scaleRectForRaster(line.box, sourceSize, targetSize);
-      line.intercept *= sy;
-      line.slope *= sy / sx;
-      for (Word& word : line.words) {
-        word.box = scaleRectForRaster(word.box, sourceSize, targetSize);
+  const auto scaleParagraphs = [&targetSize](QList<Paragraph>& paragraphs, const QSize& size) {
+    const double sx = double(targetSize.width()) / size.width();
+    const double sy = double(targetSize.height()) / size.height();
+    for (Paragraph& paragraph : paragraphs) {
+      paragraph.box = scaleRectForRaster(paragraph.box, size, targetSize);
+      for (Line& line : paragraph.lines) {
+        line.box = scaleRectForRaster(line.box, size, targetSize);
+        line.intercept *= sy;
+        line.slope *= sy / sx;
+        for (Word& word : line.words) {
+          word.box = scaleRectForRaster(word.box, size, targetSize);
+        }
       }
     }
-  }
+  };
+  scaleParagraphs(page.paragraphs, sourceSize);
   for (auto& entry : page.modelResults) {
     OcrModelResult& result = entry.second;
+    const QSize resultSize = result.rasterSize.isEmpty() ? sourceSize : result.rasterSize;
+    scaleParagraphs(result.paragraphs, resultSize);
     for (Word& word : result.words) {
-      word.box = scaleRectForRaster(word.box, sourceSize, targetSize);
+      word.box = scaleRectForRaster(word.box, resultSize, targetSize);
+    }
+    if (!result.rasterSize.isEmpty()) {
+      result.rasterSize = targetSize;
     }
   }
   page.rasterSize = targetSize;
@@ -311,26 +418,7 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
     root.setAttribute("raster-dpi-x", page.rasterDpiX);
     root.setAttribute("raster-dpi-y", page.rasterDpiY);
   }
-  for (const Paragraph& p : page.paragraphs) {
-    auto par = boxElement(doc, "paragraph", p.box);
-    par.setAttribute("block", p.block);
-    par.setAttribute("ocr-language", p.recognizedWith);
-    if (!p.languageOverride.isEmpty()) {
-      par.setAttribute("language-override", p.languageOverride);
-    }
-    for (const Line& l : p.lines) {
-      auto line = boxElement(doc, "line", l.box);
-      line.setAttribute("slope", QString::number(l.slope, 'g', 17));
-      line.setAttribute("intercept", QString::number(l.intercept, 'g', 17));
-      for (const Word& w : l.words) {
-        auto word = boxElement(doc, "word", w.box);
-        word.appendChild(doc.createTextNode(w.text));
-        line.appendChild(word);
-      }
-      par.appendChild(line);
-    }
-    root.appendChild(par);
-  }
+  appendParagraphs(root, page.paragraphs, doc);
   if (page.hasRecognitionStatistics) {
     root.appendChild(statisticsElement(page.recognitionStatistics, doc));
   }
@@ -376,34 +464,8 @@ std::optional<Page> fromXml(const QDomElement& root) {
   } else if (!lastOcrAttempt.isEmpty()) {
     return std::nullopt;
   }
-  for (auto par = root.firstChildElement("paragraph"); !par.isNull(); par = par.nextSiblingElement("paragraph")) {
-    Paragraph p;
-    p.box = readBox(par);
-    if (p.box.isEmpty()) {
-      return std::nullopt;
-    }
-    p.block = par.attribute("block").toInt();
-    p.recognizedWith = par.attribute("ocr-language");
-    p.languageOverride = par.attribute("language-override");
-    for (auto line = par.firstChildElement("line"); !line.isNull(); line = line.nextSiblingElement("line")) {
-      Line l;
-      l.box = readBox(line);
-      bool okSlope, okIntercept;
-      l.slope = line.attribute("slope").toDouble(&okSlope);
-      l.intercept = line.attribute("intercept").toDouble(&okIntercept);
-      if (l.box.isEmpty() || !okSlope || !okIntercept || !std::isfinite(l.slope) || !std::isfinite(l.intercept)) {
-        return std::nullopt;
-      }
-      for (auto word = line.firstChildElement("word"); !word.isNull(); word = word.nextSiblingElement("word")) {
-        const QRect box = readBox(word);
-        if (box.isEmpty()) {
-          return std::nullopt;
-        }
-        l.words.append({word.text(), box});
-      }
-      p.lines.append(std::move(l));
-    }
-    page.paragraphs.append(std::move(p));
+  if (!readParagraphs(root, page.paragraphs)) {
+    return std::nullopt;
   }
   const auto statistics = root.firstChildElement("recognition-statistics");
   if (!statistics.isNull()) {

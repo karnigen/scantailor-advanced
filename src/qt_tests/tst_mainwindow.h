@@ -58,6 +58,7 @@ class TestMainWindowAsync : public QObject {
   void deskewModeSwitchRefreshesStageStatus();
   void dewarpPersistsAndInvalidatesOutput();
   void documentOcrRetainsOtherParagraphs();
+  void documentOcrKeepsIndependentModelResults();
   void documentOcrRasterExportUsesCancelableModalDialog();
   void stageSwitchBenchmark();
 };

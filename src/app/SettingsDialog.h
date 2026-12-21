@@ -62,6 +62,7 @@ class SettingsDialog : public QDialog {
   ToolWidgets m_pdfImagesWidgets;
   ToolWidgets m_pdfToCairoWidgets;
   QLineEdit* m_tessdataEdit = nullptr;
+  QLineEdit* m_doctrEdit = nullptr;
   ExternalToolSettings m_originalToolSettings;
   bool m_externalToolsChecked = false;
 };

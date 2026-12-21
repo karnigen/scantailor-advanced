@@ -33,6 +33,7 @@ OptionsWidget::OptionsWidget()
       m_applyConfirmation(new QPushButton(tr("Apply confirmation to…"), this)),
       m_projectLanguagesButton(new QPushButton(this)),
       m_recognizePage(new QPushButton(tr("OCR this page"), this)),
+      m_recognizeDoctr(new QPushButton(tr("Run docTR on this page"), this)),
       m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
       m_exportRasters(new QPushButton(tr("Export PNG…"), this)),
@@ -58,6 +59,7 @@ OptionsWidget::OptionsWidget()
   m_recognize->setToolTip(tr("Choose which pages to run OCR on. Confirmed pages are skipped."));
   pageLayout->addWidget(m_status);
   pageLayout->addWidget(m_review);
+  m_status->setObjectName(QStringLiteral("documentOcrStatus"));
   m_status->setTextFormat(Qt::PlainText);
   m_status->setWordWrap(true);
   m_status->setToolTip(tr("Current OCR status for this page."));
@@ -69,12 +71,15 @@ OptionsWidget::OptionsWidget()
   m_projectLanguagesButton->setToolTip(tr("Choose the installed Tesseract languages for full-page OCR."));
   m_recognizePage->setObjectName(QStringLiteral("documentOcrRecognizePage"));
   m_recognizePage->setToolTip(tr("Run full-page OCR on this page."));
+  m_recognizeDoctr->setObjectName(QStringLiteral("documentOcrRecognizeDoctr"));
+  m_recognizeDoctr->setToolTip(tr("Run docTR separately without changing the editable Tesseract text."));
   m_runStats->setObjectName(QStringLiteral("documentOcrRunStatistics"));
   m_runStats->setAccessibleName(tr("OCR run statistics"));
   m_runStats->setWordWrap(true);
   m_runStats->setToolTip(tr("Statistics from the latest full-page OCR run."));
   pageLayout->addWidget(m_projectLanguagesButton);
   pageLayout->addWidget(m_recognizePage);
+  pageLayout->addWidget(m_recognizeDoctr);
   pageLayout->addWidget(m_runStats);
   pageLayout->addWidget(m_recognize);
   layout->addWidget(m_pageGroup);
@@ -145,6 +150,7 @@ OptionsWidget::OptionsWidget()
   connect(m_applyConfirmation, &QPushButton::clicked, this, &OptionsWidget::confirmationDialogRequested);
   connect(m_projectLanguagesButton, &QPushButton::clicked, this, &OptionsWidget::projectLanguagesRequested);
   connect(m_recognizePage, &QPushButton::clicked, this, &OptionsWidget::pageRecognitionRequested);
+  connect(m_recognizeDoctr, &QPushButton::clicked, this, &OptionsWidget::doctrRecognitionRequested);
   connect(m_paragraphLanguages, &QPushButton::clicked, this, &OptionsWidget::paragraphLanguagesRequested);
   connect(m_recognizeParagraph, &QPushButton::clicked, this, &OptionsWidget::paragraphRecognitionRequested);
   connect(m_confirm, &QCheckBox::toggled, this, &OptionsWidget::confirmationChanged);
@@ -317,6 +323,11 @@ void OptionsWidget::refreshPageControls() {
   m_recognizePage->setToolTip(locked                          ? tr("Unconfirm this page before rerunning OCR.")
                               : available(m_projectLanguages) ? tr("Run full-page OCR on the current page.")
                                                               : tr("Select installed project OCR languages first."));
+  m_recognizeDoctr->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive && !m_page.stale
+                               && m_page.model == QStringLiteral("tesseract") && !m_page.paragraphs.isEmpty());
+  m_recognizeDoctr->setToolTip(
+      locked ? tr("Unconfirm this page before running docTR.")
+             : tr("Run docTR separately after Tesseract. The editable text and corrections are kept."));
   m_paragraphLanguages->setEnabled(selected && !locked && !m_recognitionActive);
   m_recognizeParagraph->setEnabled(selected && m_hasImage && !m_page.stale && !m_recognitionActive && !locked
                                    && m_page.model == QStringLiteral("tesseract") && available(languages));
@@ -348,6 +359,12 @@ void OptionsWidget::refreshPageControls() {
                                  : tr("%1 s").arg(double(run.totalMilliseconds) / 1000.0, 0, 'f', 1);
     statistics.append(
         tr("Tesseract (%1): %2 word boxes; %3.").arg(m_page.model, QString::number(run.otsuBoxes), duration));
+  }
+  const auto doctr = m_page.modelResults.find(QStringLiteral("doctr"));
+  if (m_hasPageContext && doctr != m_page.modelResults.end()) {
+    statistics.append(m_page.stale || doctr->second.geometryKey != m_page.geometryKey
+                          ? tr("docTR: saved result is from a different OCR input.")
+                          : tr("docTR: a separate result is saved; editable text was not changed."));
   }
   m_runStats->setText(statistics.join(QLatin1Char('\n')));
   m_runStats->setVisible(!statistics.isEmpty());

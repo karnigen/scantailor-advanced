@@ -4,14 +4,125 @@
 #include "../NullTaskStatus.h"
 #include "../filters/document_ocr/Engine.h"
 
+#include <QFile>
 #include <QImage>
 #include <QPainter>
+#include <QTemporaryDir>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <vector>
+
+TEST_CASE("Document OCR converts docTR JSON geometry and validates its input", "[document-ocr]") {
+  const QByteArray json = R"({
+    "doctr_info": {"version":"0.11.0", "detection_model":"det", "recognition_model":"multilingual"},
+    "pages": [{"dimensions":[200,100], "blocks":[
+      {"geometry":[[0.1,0.2],[0.9,0.5]], "lines":[
+        {"geometry":[[0.1,0.2],[0.9,0.4]], "words":[
+          {"value":"číslo", "confidence":0.95, "geometry":[[0.11,0.21],[0.5,0.39]]}
+        ]}
+      ]}
+    ]}]
+  })";
+  document_ocr::OcrModelResult result;
+  QString error;
+  REQUIRE(document_ocr::parseDoctrJson(json, QSize(100, 200), result, error));
+  CHECK(error.isEmpty());
+  CHECK(result.model == "doctr");
+  CHECK(result.engineVersion == "0.11.0");
+  CHECK(result.detectionModel == "det");
+  CHECK(result.recognitionModel == "multilingual");
+  REQUIRE(result.paragraphs.size() == 1);
+  const auto& paragraph = result.paragraphs.first();
+  CHECK(paragraph.box == QRect(10, 40, 80, 60));
+  REQUIRE(paragraph.lines.size() == 1);
+  REQUIRE(paragraph.lines.first().words.size() == 1);
+  const auto& word = paragraph.lines.first().words.first();
+  CHECK(word.text == QStringLiteral("číslo"));
+  CHECK(word.box == QRect(11, 42, 39, 36));
+  REQUIRE(word.confidence);
+  CHECK(*word.confidence == Catch::Approx(0.95));
+
+  REQUIRE_FALSE(document_ocr::parseDoctrJson(json, QSize(200, 100), result, error));
+  CHECK(result.paragraphs.isEmpty());
+  CHECK_FALSE(error.isEmpty());
+  QByteArray invalid = json;
+  invalid.replace("[0.11,0.21],[0.5,0.39]", "[0.11,0.21],[1.5,0.39]");
+  REQUIRE_FALSE(document_ocr::parseDoctrJson(invalid, QSize(100, 200), result, error));
+  CHECK(result.paragraphs.isEmpty());
+  invalid = json;
+  invalid.replace("\"confidence\":0.95", "\"confidence\":1.95");
+  REQUIRE_FALSE(document_ocr::parseDoctrJson(invalid, QSize(100, 200), result, error));
+  CHECK_FALSE(error.isEmpty());
+
+  REQUIRE(document_ocr::parseDoctrJson(R"({"pages":[{"dimensions":[200,100],"blocks":[]}]})", QSize(100, 200), result,
+                                       error));
+  CHECK(result.paragraphs.isEmpty());
+}
+
+TEST_CASE("Document OCR invokes docTR and reports failures", "[document-ocr]") {
+#if defined(Q_OS_WIN)
+  SKIP("The fixture uses POSIX executable scripts.");
+#else
+  QTemporaryDir directory;
+  REQUIRE(directory.isValid());
+  const QString executable = directory.filePath(QStringLiteral("fake doctr"));
+  QFile script(executable);
+  REQUIRE(script.open(QIODevice::WriteOnly));
+  const QByteArray contents
+      = "#!/bin/sh\n"
+        "test -f \"$1\" && test \"$2\" = --output || exit 3\n"
+        "printf '%s' '{\"pages\":[{\"dimensions\":[20,10],\"blocks\":[{\"geometry\":[[0,0],[1,1]],"
+        "\"lines\":[{\"geometry\":[[0,0],[1,1]],\"words\":[{\"value\":\"text\",\"confidence\":0.8,"
+        "\"geometry\":[[0,0],[1,1]]}]}]}]}]}' > \"$3\"\n";
+  REQUIRE(script.write(contents) == contents.size());
+  script.close();
+  REQUIRE(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+  QImage image(10, 20, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  NullTaskStatus status;
+  document_ocr::OcrModelResult result;
+  QString error;
+  REQUIRE(document_ocr::recognizeDoctr(image, executable, result, error, status));
+  REQUIRE(result.paragraphs.size() == 1);
+  CHECK(result.paragraphs.first().lines.first().words.first().text == "text");
+  REQUIRE_FALSE(document_ocr::recognizeDoctr(image, directory.filePath("missing"), result, error, status));
+  CHECK(result.paragraphs.isEmpty());
+  CHECK_FALSE(error.isEmpty());
+#endif
+}
+
+TEST_CASE("Document OCR runs the configured local docTR helper", "[document-ocr-integration]") {
+  const QString executable = qEnvironmentVariable("SCANTAILOR_TEST_DOCTR");
+  if (executable.isEmpty()) {
+    SKIP("Set SCANTAILOR_TEST_DOCTR to a locally configured docTR launcher.");
+  }
+  constexpr const char* rows[]
+      = {"X...X...XXX...X......X.......XXX.", "X...X..X...X..X......X......X...X", "X...X..X...X..X......X......X...X",
+         "XXXXX..XXXXX..X......X......X...X", "X...X..X...X..X......X......X...X", "X...X..X...X..X......X......X...X",
+         "X...X..X...X..XXXXX..XXXXX...XXX."};
+  QImage image(500, 220, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  QPainter painter(&image);
+  for (int y = 0; y < 7; ++y) {
+    for (int x = 0; rows[y][x]; ++x) {
+      if (rows[y][x] == 'X') {
+        painter.fillRect(100 + x * 8, 70 + y * 8, 8, 8, Qt::black);
+      }
+    }
+  }
+  painter.end();
+  NullTaskStatus status;
+  document_ocr::OcrModelResult result;
+  QString error;
+  const bool recognized = document_ocr::recognizeDoctr(image, executable, result, error, status);
+  INFO(error.toStdString());
+  REQUIRE(recognized);
+  REQUIRE_FALSE(result.paragraphs.isEmpty());
+  CHECK_FALSE(result.paragraphs.first().lines.first().words.isEmpty());
+}
 
 TEST_CASE("Document OCR preserves reading order, block identity and crop geometry") {
   const QByteArray hocr = R"(<html lang="en"><body><div class="ocr_page">

@@ -42,11 +42,23 @@ Runtime validation and migration must be verified with real project files.
 | `<document-ocr languages><page id geometry model confirmed>` | Not written | Optional document OCR | `id` maps to the original project `PageId` (source image, source page and logical sub-page), not to a recognized text position. `model` identifies the editable result, normally `tesseract`. `geometry` fingerprints the processed OCR raster pixels, dimensions and DPI. |
 | `<paragraph block ocr-language language-override text-language><line><word>` | Not written | Editable document text | Paragraphs, lines and words are stored in reading order with pixel boxes on the OCR page. Line baselines use hOCR slope and intercept. A paragraph's requested model override, models actually used and human language label are distinct. |
 | `<recognition-statistics>` under a document OCR page | Not written | Optional Tesseract run metadata | Stores the single Tesseract pass's word-box count and elapsed time. Legacy Otsu/Ovis statistics remain readable for existing projects. |
-| `<ocr-results><result model geometry>` under a document OCR page | Not written | Optional named OCR results | Results are keyed by model name and kept separate from the editable Tesseract result. A result may contain Markdown without geometry, or word boxes tied to a processed-raster `geometry` key. Results are nested under the page's original project `PageId`, so text-only conversions remain linked to their source scan. Legacy `<gpt-6-luna>` entries are loaded into this collection. |
+| `<ocr-results><result model geometry>` under a document OCR page | Not written | Optional named OCR results | Results are keyed by engine and kept separate from editable text. New full-page Tesseract runs save their original paragraph, line, and word structure; docTR runs save a separate structure, word confidence, raster size and DPI, and model identifiers when supplied by the helper. The `geometry` key identifies the exact processed raster for each result. A legacy result may instead contain Markdown or a flat word list. Legacy `<gpt-6-luna>` entries are loaded into this collection. Older application versions may discard the new structured results when saving. |
+
 | `<color-or-grayscale fillOutsidePageBox>` | Not written | `1` or `0`; default `0` | Fill areas outside the original page box instead of only regular margins/offcut areas. |
 | `<color-or-grayscale wienerCoef>` | Already written by `v1.1.1` | Present | Wiener denoising coefficient. Valid range is approximately `0..1`; values outside the range are reset to `0`. |
 | `<color-or-grayscale wienerWinSize>` | Already written by `v1.1.1` | Present | Wiener filter window size. Values below `3` are reset to the default `5`. |
 | `<color-or-grayscale fillingColor>` | `background`, `white`, or `black` | Same | Requested filling color. |
+
+### Optional docTR OCR
+
+Configure the local docTR launcher under **Settings → External tools**, or make
+`doctr` available on the application's `PATH`. The launcher accepts an input PNG
+and `--output` JSON in the docTR export format; models and Python dependencies
+are managed separately. After full-page Tesseract OCR, **Run docTR on this page**
+saves its result without changing editable text or manual corrections. A failed
+or empty run keeps the previous result. Confirmed pages must first be unlocked.
+The results are stored in the project; model weights and credentials are not.
+Comparison and selection of docTR text are not yet provided.
 
 ## Common project keys
 

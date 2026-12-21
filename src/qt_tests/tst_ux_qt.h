@@ -24,7 +24,7 @@ class TestUxQt : public QObject {
   void testDocumentOcrRasterExportControl();
   void testDocumentOcrRasterExportWritesPngAtProjectDpi();
   void testOutputPdfIncludesOcrTextLayer();
-  void testDocumentOcrOnlyUsesTesseract();
+  void testDocumentOcrControls();
   void testDocumentOcrConfirmationAndBatchActions();
   void testDocumentOcrApplyDialogScopes();
   void testExternalToolSettingsAndChecks();

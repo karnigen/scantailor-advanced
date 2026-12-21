@@ -262,6 +262,23 @@ void SettingsDialog::setupExternalTools() {
   };
 
   addTool(tr("Tesseract OCR"), QStringLiteral("tesseract"), ExternalToolCheck::Tool::Tesseract, m_tesseractWidgets);
+  auto* doctrGroup = new QGroupBox(tr("docTR OCR (optional)"), m_externalToolsTab);
+  auto* doctrLayout = new QHBoxLayout(doctrGroup);
+  m_doctrEdit = new QLineEdit(doctrGroup);
+  m_doctrEdit->setObjectName(QStringLiteral("doctrExecutableEdit"));
+  m_doctrEdit->setPlaceholderText(tr("Automatic (PATH: doctr)"));
+  m_doctrEdit->setToolTip(tr("Path to the docTR launcher. The model configuration remains in the docTR project."));
+  setPlaceholderPalette(m_doctrEdit);
+  auto* doctrBrowse = new QPushButton(tr("Browse…"), doctrGroup);
+  doctrLayout->addWidget(m_doctrEdit, 1);
+  doctrLayout->addWidget(doctrBrowse);
+  connect(doctrBrowse, &QPushButton::clicked, this, [this]() {
+    const QString path = QFileDialog::getOpenFileName(this, tr("Select docTR executable"), m_doctrEdit->text());
+    if (!path.isEmpty()) {
+      m_doctrEdit->setText(path);
+    }
+  });
+  layout->addWidget(doctrGroup);
   addTool(tr("PDF image extraction (pdfimages)"), QStringLiteral("pdfImages"), ExternalToolCheck::Tool::PdfImages,
           m_pdfImagesWidgets);
   addTool(tr("PDF page rendering (pdftocairo)"), QStringLiteral("pdfToCairo"), ExternalToolCheck::Tool::PdfToCairo,
@@ -270,6 +287,7 @@ void SettingsDialog::setupExternalTools() {
   ui.tabWidget->addTab(m_externalToolsTab, tr("External tools"));
 
   m_tesseractWidgets.executable->setText(m_originalToolSettings.tesseract);
+  m_doctrEdit->setText(m_originalToolSettings.doctr);
   m_tessdataEdit->setText(m_originalToolSettings.tessdata);
   m_pdfImagesWidgets.executable->setText(m_originalToolSettings.pdfImages);
   m_pdfToCairoWidgets.executable->setText(m_originalToolSettings.pdfToCairo);
@@ -288,7 +306,8 @@ void SettingsDialog::setupExternalTools() {
 
 ExternalToolSettings SettingsDialog::externalToolSettings() const {
   return {m_tesseractWidgets.executable->text().trimmed(), m_tessdataEdit->text().trimmed(),
-          m_pdfImagesWidgets.executable->text().trimmed(), m_pdfToCairoWidgets.executable->text().trimmed()};
+          m_pdfImagesWidgets.executable->text().trimmed(), m_pdfToCairoWidgets.executable->text().trimmed(),
+          m_doctrEdit->text().trimmed()};
 }
 
 void SettingsDialog::setExternalToolStatus(ToolWidgets& widgets, const QString& text, ToolStatus status) {

@@ -36,4 +36,12 @@ bool parseHocr(const QByteArray& hocr,
                const QString& languages,
                QList<Paragraph>& result,
                QString& error);
+
+bool parseDoctrJson(const QByteArray& json, const QSize& rasterSize, OcrModelResult& result, QString& error);
+
+bool recognizeDoctr(const QImage& page,
+                    const QString& executable,
+                    OcrModelResult& result,
+                    QString& error,
+                    const TaskStatus& status);
 }  // namespace document_ocr

@@ -89,6 +89,10 @@ QString ExternalToolSettings::tesseractExecutable() const {
   return tesseract.isEmpty() ? QStringLiteral("tesseract") : tesseract;
 }
 
+QString ExternalToolSettings::doctrExecutable() const {
+  return doctr.isEmpty() ? QStringLiteral("doctr") : doctr;
+}
+
 QProcessEnvironment ExternalToolSettings::tesseractEnvironment() const {
   QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
   if (!tessdata.isEmpty()) {
@@ -112,7 +116,8 @@ ExternalToolSettings ApplicationSettings::getExternalToolSettings() const {
   SettingsStore settings;
   ExternalToolSettings tools{
       settings.stringValue(getKey("tesseract_executable")), settings.stringValue(getKey("tesseract_data_directory")),
-      settings.stringValue(getKey("pdfimages_executable")), settings.stringValue(getKey("pdftocairo_executable"))};
+      settings.stringValue(getKey("pdfimages_executable")), settings.stringValue(getKey("pdftocairo_executable")),
+      settings.stringValue(getKey("doctr_executable"))};
   if (settings.hasError()) {
     qWarning() << "Unable to read external tool settings.";
   }
@@ -125,6 +130,7 @@ bool ApplicationSettings::setExternalToolSettings(const ExternalToolSettings& to
   settings.setValue(getKey("tesseract_data_directory"), tools.tessdata.trimmed());
   settings.setValue(getKey("pdfimages_executable"), tools.pdfImages.trimmed());
   settings.setValue(getKey("pdftocairo_executable"), tools.pdfToCairo.trimmed());
+  settings.setValue(getKey("doctr_executable"), tools.doctr.trimmed());
   settings.sync();
   if (settings.hasError()) {
     qWarning() << "Unable to save external tool settings.";

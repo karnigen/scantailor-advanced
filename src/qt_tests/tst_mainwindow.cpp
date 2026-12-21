@@ -1420,6 +1420,145 @@ void TestMainWindowAsync::documentOcrRetainsOtherParagraphs() {
   QCOMPARE(restored->paragraphs.last().languageOverride, QString("deu"));
 }
 
+void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
+#if defined(Q_OS_WIN)
+  QSKIP("The fixture uses POSIX executable scripts.");
+#else
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const auto writeExecutable = [](const QString& path, const QByteArray& contents) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size()) {
+      return false;
+    }
+    file.close();
+    return file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+  };
+  const QString tesseractPath = directory.filePath(QStringLiteral("fake-tesseract"));
+  const QByteArray tesseractScript
+      = "#!/bin/sh\n"
+        "if [ \"$1\" = --list-langs ]; then printf 'List of available languages (1):\\nces\\n'; exit 0; fi\n"
+        "cat >/dev/null\n"
+        "printf '%s' '<html><body><div class=\"ocr_page\"><div class=\"ocr_carea\">"
+        "<p class=\"ocr_par\" title=\"bbox 10 10 80 40\"><span class=\"ocr_line\" title=\"bbox 10 10 80 40\">"
+        "<span class=\"ocrx_word\" title=\"bbox 10 10 80 40\">tesseract</span>"
+        "</span></p></div></div></body></html>'\n";
+  QVERIFY(writeExecutable(tesseractPath, tesseractScript));
+  const ExternalToolSettings originalTools = ApplicationSettings::getInstance().getExternalToolSettings();
+  struct RestoreTools {
+    ExternalToolSettings original;
+    ~RestoreTools() { ApplicationSettings::getInstance().setExternalToolSettings(original); }
+  } restoreTools{originalTools};
+  ExternalToolSettings tools = originalTools;
+  tools.tesseract = tesseractPath;
+  tools.doctr = directory.filePath(QStringLiteral("fake-doctr"));
+  QVERIFY(ApplicationSettings::getInstance().setExternalToolSettings(tools));
+
+  QImage scan(800, 600, QImage::Format_RGB32);
+  scan.fill(Qt::white);
+  const QString imagePath = directory.filePath(QStringLiteral("page.png"));
+  QVERIFY(scan.save(imagePath));
+  const QString projectPath = directory.filePath(QStringLiteral("project.ScanTailor"));
+  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(imagePath)),
+                                                ImageMetadata(scan.size(), Dpi(300, 300)), 1, false, false)};
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  const auto editor = [&] { return window.findChild<document_ocr::Editor*>(); };
+  QTRY_VERIFY_WITH_TIMEOUT(editor(), 15000);
+  const auto stored = [&] {
+    QDomDocument doc;
+    if (window.saveProjectWithFeedback(core::toFileSystemPath(projectPath))) {
+      QFile file(projectPath);
+      if (file.open(QIODevice::ReadOnly)) {
+        doc.setContent(&file);
+      }
+    }
+    return document_ocr::fromXml(doc.elementsByTagName("document-ocr").at(0).toElement().firstChildElement("page"));
+  };
+  editor()->projectLanguagesChanged(QStringLiteral("ces"));
+  QPointer<document_ocr::Editor> old(editor());
+  editor()->recognizePage(QStringLiteral("ces"));
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  auto page = stored();
+  QVERIFY(page);
+  QVERIFY(!page->paragraphs.isEmpty());
+  const auto tesseract = page->modelResults.find(QStringLiteral("tesseract"));
+  QVERIFY(tesseract != page->modelResults.end());
+  QCOMPARE(tesseract->second.paragraphs.first().lines.first().words.first().text, QString("tesseract"));
+  page->paragraphs.first().lines.first().words.first().text = QStringLiteral("Opravené");
+  editor()->edited(*page);
+
+  const QString json
+      = QStringLiteral(R"({"doctr_info":{"version":"test","detection_model":"det","recognition_model":"cs"},)"
+                       R"("pages":[{"dimensions":[%1,%2],"blocks":[{"geometry":[[0,0],[1,1]],)"
+                       R"("lines":[{"geometry":[[0,0],[1,1]],"words":[{"value":"alternativa",)"
+                       R"("confidence":0.9,"geometry":[[0,0],[1,1]]}]}]}]}]})")
+            .arg(page->rasterSize.height())
+            .arg(page->rasterSize.width());
+  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nprintf '%s' '" + json.toUtf8() + "' > \"$3\"\n"));
+  auto* doctrButton = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
+  QVERIFY(doctrButton && doctrButton->isEnabled());
+  old = editor();
+  doctrButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  const auto withDoctr = stored();
+  QVERIFY(withDoctr);
+  QCOMPARE(withDoctr->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  const auto original = withDoctr->modelResults.find(QStringLiteral("tesseract"));
+  QVERIFY(original != withDoctr->modelResults.end());
+  QCOMPARE(original->second.paragraphs.first().lines.first().words.first().text, QString("tesseract"));
+  const auto alternative = withDoctr->modelResults.find(QStringLiteral("doctr"));
+  QVERIFY(alternative != withDoctr->modelResults.end());
+  QCOMPARE(alternative->second.geometryKey, withDoctr->geometryKey);
+  QCOMPARE(alternative->second.paragraphs.first().lines.first().words.first().text, QString("alternativa"));
+
+  const QString emptyJson = QStringLiteral(R"({"pages":[{"dimensions":[%1,%2],"blocks":[]}]})")
+                                .arg(page->rasterSize.height())
+                                .arg(page->rasterSize.width());
+  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nprintf '%s' '" + emptyJson.toUtf8() + "' > \"$3\"\n"));
+  old = editor();
+  doctrButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  auto* status = window.findChild<QLabel*>(QStringLiteral("documentOcrStatus"));
+  QVERIFY(status && status->text().contains(QStringLiteral("found no text")));
+  const auto afterEmpty = stored();
+  QVERIFY(afterEmpty);
+  QCOMPARE(afterEmpty->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(afterEmpty->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
+           QString("alternativa"));
+
+  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\necho 'test docTR failure' >&2\nexit 17\n"));
+  doctrButton = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
+  QVERIFY(doctrButton && doctrButton->isEnabled());
+  old = editor();
+  doctrButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  status = window.findChild<QLabel*>(QStringLiteral("documentOcrStatus"));
+  QVERIFY(status && status->text().contains(QStringLiteral("test docTR failure")));
+  const auto afterFailure = stored();
+  QVERIFY(afterFailure);
+  QCOMPARE(afterFailure->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(afterFailure->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
+           QString("alternativa"));
+
+  old = editor();
+  window.openProject(projectPath);
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && window.m_workerThreadPool->isIdle(), 10000);
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  QTRY_VERIFY_WITH_TIMEOUT(editor(), 10000);
+  const auto reopened = stored();
+  QVERIFY(reopened);
+  QCOMPARE(reopened->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  const auto restoredDoctr = reopened->modelResults.find(QStringLiteral("doctr"));
+  QVERIFY(restoredDoctr != reopened->modelResults.end());
+  QCOMPARE(restoredDoctr->second.recognitionModel, QString("cs"));
+  QCOMPARE(restoredDoctr->second.paragraphs.first().lines.first().words.first().text, QString("alternativa"));
+#endif
+}
+
 void TestMainWindowAsync::documentOcrRasterExportUsesCancelableModalDialog() {
   QTemporaryDir directory;
   QVERIFY(directory.isValid());

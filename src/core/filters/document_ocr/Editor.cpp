@@ -380,6 +380,12 @@ class Editor::Impl {
     }
   }
 
+  void recognizeDoctrFromOptions() {
+    if (!page.confirmed && !page.stale && page.model == QStringLiteral("tesseract") && !page.paragraphs.isEmpty()) {
+      emit owner.recognizeDoctr();
+    }
+  }
+
   void editSelectedParagraphLanguages() {
     if (page.confirmed || view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
       return;
@@ -593,6 +599,10 @@ void Editor::editProjectLanguages() {
 
 void Editor::recognizePageFromOptions() {
   m_impl->recognizePageFromOptions();
+}
+
+void Editor::recognizeDoctrFromOptions() {
+  m_impl->recognizeDoctrFromOptions();
 }
 
 void Editor::editSelectedParagraphLanguages() {
