@@ -87,6 +87,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
+#include <QTreeWidget>
 #include <QWheelEvent>
 #include <QWidget>
 #include <QtTest/QtTest>
@@ -1494,8 +1495,40 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   const auto tesseract = page->modelResults.find(QStringLiteral("tesseract"));
   QVERIFY(tesseract != page->modelResults.end());
   QCOMPARE(tesseract->second.paragraphs.first().lines.first().words.first().text, QString("tesseract"));
+  const auto checkWordNavigation = [&window](document_ocr::Editor* currentEditor) {
+    auto* words = currentEditor->findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+    QVERIFY(words);
+    auto* line = words->topLevelItem(0);
+    QVERIFY(line && line->childCount() > 0);
+    line->setExpanded(true);
+    words->setCurrentItem(line);
+    words->setFocus();
+    QApplication::processEvents();
+    window.m_projectModifiedTimer.stop();
+    QTest::keyClick(words, Qt::Key_Down);
+    QCOMPARE(words->currentItem(), line->child(0));
+    QVERIFY(!window.m_projectModifiedTimer.isActive());
+    QTest::mouseClick(words->viewport(), Qt::LeftButton, Qt::NoModifier, words->visualItemRect(line).center());
+    QCOMPARE(words->currentItem(), line);
+    QVERIFY(!window.m_projectModifiedTimer.isActive());
+    QTest::mouseClick(words->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      words->visualItemRect(line->child(0)).center());
+    QCOMPARE(words->currentItem(), line->child(0));
+    QVERIFY(!window.m_projectModifiedTimer.isActive());
+
+    window.m_projectModifiedTimer.start(60000);
+    QTest::keyClick(words, Qt::Key_Up);
+    QVERIFY(window.m_projectModifiedTimer.isActive());
+    QVERIFY(window.m_projectModifiedTimer.remainingTime() > 10000);
+    window.m_projectModifiedTimer.stop();
+    QTest::keyClick(words, Qt::Key_A);
+    QVERIFY(window.m_projectModifiedTimer.isActive());
+    window.m_projectModifiedTimer.stop();
+  };
+  checkWordNavigation(editor());
   page->paragraphs.first().lines.first().words.first().text = QStringLiteral("Opravené");
   editor()->edited(*page);
+  QVERIFY(window.m_projectModifiedTimer.isActive());
 
   const QString json
       = QStringLiteral(R"({"doctr_info":{"version":"test","detection_model":"det","recognition_model":"cs"},)"
@@ -1522,6 +1555,8 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(alternative != withDoctr->modelResults.end());
   QCOMPARE(alternative->second.geometryKey, withDoctr->geometryKey);
   QCOMPARE(alternative->second.paragraphs.first().lines.first().words.first().text, QString("alternativa"));
+  editor()->setActiveModel(QStringLiteral("doctr"));
+  checkWordNavigation(editor());
 
   window.requestDocumentOcrRecognition({ocrPageId}, true);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);

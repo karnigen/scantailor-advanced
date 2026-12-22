@@ -802,7 +802,10 @@ void MainWindow::setupThumbView() {
 bool MainWindow::eventFilter(QObject* obj, QEvent* ev) {
   if (isProjectLoaded() && !m_closing
       && (ev->type() == QEvent::MouseButtonRelease || ev->type() == QEvent::KeyRelease)) {
-    m_projectModifiedTimer.start(300);
+    auto* editor = qobject_cast<document_ocr::Editor*>(m_imageFrameLayout->currentWidget());
+    if (!editor || !editor->isWordNavigationEvent(obj, ev)) {
+      m_projectModifiedTimer.start(300);
+    }
   }
 
   if ((obj == thumbView) && (ev->type() == QEvent::Resize)) {
