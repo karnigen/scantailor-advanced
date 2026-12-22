@@ -9,6 +9,7 @@
 #include <QCursor>
 #include <QDebug>
 #include <QFileInfo>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
 #include <QPalette>
@@ -32,8 +33,8 @@ OptionsWidget::OptionsWidget()
       m_recognize(new QPushButton(tr("Run OCR on pages…"), this)),
       m_applyConfirmation(new QPushButton(tr("Apply confirmation to…"), this)),
       m_projectLanguagesButton(new QPushButton(this)),
-      m_recognizePage(new QPushButton(tr("OCR this page"), this)),
-      m_recognizeDoctr(new QPushButton(tr("Run docTR on this page"), this)),
+      m_recognizePage(new QPushButton(tr("Tesseract this page"), this)),
+      m_recognizeDoctr(new QPushButton(tr("docTR this page"), this)),
       m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
       m_exportRasters(new QPushButton(tr("Export PNG…"), this)),
@@ -78,8 +79,13 @@ OptionsWidget::OptionsWidget()
   m_runStats->setWordWrap(true);
   m_runStats->setToolTip(tr("Statistics from the latest full-page OCR run."));
   pageLayout->addWidget(m_projectLanguagesButton);
-  pageLayout->addWidget(m_recognizePage);
-  pageLayout->addWidget(m_recognizeDoctr);
+  auto* pageRecognitionButtons = new QHBoxLayout;
+  pageRecognitionButtons->setObjectName(QStringLiteral("documentOcrPageRecognitionButtons"));
+  pageRecognitionButtons->setContentsMargins(0, 0, 0, 0);
+  pageRecognitionButtons->setSpacing(6);
+  pageRecognitionButtons->addWidget(m_recognizePage, 1);
+  pageRecognitionButtons->addWidget(m_recognizeDoctr, 1);
+  pageLayout->addLayout(pageRecognitionButtons);
   pageLayout->addWidget(m_runStats);
   pageLayout->addWidget(m_recognize);
   layout->addWidget(m_pageGroup);

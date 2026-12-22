@@ -50,6 +50,7 @@
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QHBoxLayout>
 #include <QImage>
 #include <QKeySequence>
 #include <QLabel>
@@ -604,8 +605,15 @@ void TestUxQt::testOutputPdfIncludesOcrTextLayer() {
 void TestUxQt::testDocumentOcrControls() {
   document_ocr::Editor editor;
   document_ocr::OptionsWidget options;
-  QVERIFY(options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage")));
-  QVERIFY(options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr")));
+  auto* recognizePage = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage"));
+  auto* recognizeDoctr = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
+  auto* pageRecognitionButtons = options.findChild<QHBoxLayout*>(QStringLiteral("documentOcrPageRecognitionButtons"));
+  QVERIFY(recognizePage && recognizeDoctr && pageRecognitionButtons);
+  QCOMPARE(pageRecognitionButtons->count(), 2);
+  QCOMPARE(pageRecognitionButtons->indexOf(recognizePage), 0);
+  QCOMPARE(pageRecognitionButtons->indexOf(recognizeDoctr), 1);
+  QCOMPARE(recognizePage->text(), QStringLiteral("Tesseract this page"));
+  QCOMPARE(recognizeDoctr->text(), QStringLiteral("docTR this page"));
   QVERIFY(options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph")));
   QVERIFY(options.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed")));
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage")));
@@ -915,7 +923,7 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   auto* applyButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrApplyConfirmation"));
   QVERIFY(ocrButton && applyButton);
   QCOMPARE(ocrButton->text(), QStringLiteral("Run OCR on pages…"));
-  QCOMPARE(recognizePage->text(), QStringLiteral("OCR this page"));
+  QCOMPARE(recognizePage->text(), QStringLiteral("Tesseract this page"));
   ocrButton->click();
   applyButton->click();
   QCOMPARE(recognitionRequested.count(), 1);
