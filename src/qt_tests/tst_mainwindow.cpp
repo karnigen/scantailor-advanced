@@ -1591,11 +1591,12 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(alternative->second.geometryKey, withDoctr->geometryKey);
   QCOMPARE(alternative->second.paragraphs.first().lines.first().words.first().text, QString("alternativa"));
   editor()->setActiveModel(QStringLiteral("doctr"));
-  const auto selectedDoctr = stored();
-  QVERIFY(selectedDoctr && selectedDoctr->outputModel);
-  QCOMPARE(*selectedDoctr->outputModel, document_ocr::OutputModel::DocTR);
-  QCOMPARE(document_ocr::outputParagraphs(*selectedDoctr).first().lines.first().words.first().text,
-           QStringLiteral("alternativa"));
+  const auto displayDoctr = stored();
+  QVERIFY(displayDoctr);
+  QVERIFY(!displayDoctr->outputModel);
+  QCOMPARE(document_ocr::outputModelForPage(*displayDoctr), document_ocr::OutputModel::Tesseract);
+  QCOMPARE(document_ocr::outputParagraphs(*displayDoctr).first().lines.first().words.first().text,
+           QStringLiteral("Opravené"));
   checkWordNavigation(editor());
 
   const qint64 doctrInvocationsBeforeSkip = invocationCount(doctrInvocationLog);

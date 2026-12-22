@@ -449,8 +449,9 @@ class Editor::Impl {
     auto* section = new QVBoxLayout(group);
     section->addWidget(modelSelector);
     modelSelector->setObjectName(QStringLiteral("documentOcrModelSelector"));
-    modelSelector->setAccessibleName(tr("OCR result used for output"));
-    modelSelector->setToolTip(tr("Choose which saved OCR result is used for output."));
+    modelSelector->setAccessibleName(tr("OCR result to display"));
+    modelSelector->setToolTip(
+        tr("Choose which saved OCR result to display. This does not change the page's selected output result."));
     modelSelector->addItem(tr("Tesseract"), QStringLiteral("tesseract"));
     modelSelector->addItem(tr("docTR"), QStringLiteral("doctr"));
     section->addWidget(paragraphs);
@@ -486,20 +487,12 @@ class Editor::Impl {
       const QRect previousBox = selectedParagraphBox();
       const int previousIndex = view->paragraph;
       doctrActive = index == 1;
-      const OutputModel outputModel = doctrActive ? OutputModel::DocTR : OutputModel::Tesseract;
-      const bool outputModelChanged = page.outputModel != outputModel;
-      page.outputModel = outputModel;
-      updateOcrStaleness(page, geometryKey);
       const QList<Paragraph>& visible = activeParagraphs();
       int corresponding = correspondingParagraph(previousBox, visible);
       if (corresponding < 0 && !visible.isEmpty()) {
         corresponding = std::clamp(previousIndex, 0, int(visible.size()) - 1);
       }
       rebuild(corresponding);
-      if (outputModelChanged) {
-        publishPageContext();
-        emit owner.edited(page);
-      }
     });
     connect(paragraphs, &QComboBox::currentIndexChanged, &owner, [this](int p) { select(p); });
     connect(words, &QTreeWidget::currentItemChanged, &owner, [this](QTreeWidgetItem* item) {
@@ -671,11 +664,11 @@ class Editor::Impl {
       if (auto* item = model->item(1)) {
         item->setEnabled(hasDoctr || tesseractFoundNoText
                          || (page.outputModel && *page.outputModel == OutputModel::DocTR));
-        item->setToolTip(hasDoctr ? tr("Use the saved docTR result for output.")
-                                  : tr("Select docTR as the output source and run it to generate text."));
+        item->setToolTip(hasDoctr ? tr("Display the saved docTR result.")
+                                  : tr("Display docTR text after running docTR recognition."));
       }
     }
-    modelSelector->setEnabled(!page.confirmed);
+    modelSelector->setEnabled(true);
     const QSignalBlocker guard(modelSelector);
     modelSelector->setCurrentIndex(doctrActive ? 1 : 0);
   }
@@ -684,13 +677,19 @@ class Editor::Impl {
     refreshModelSelector();
     const QList<Paragraph>& visible = activeParagraphs();
     const auto modelResult = page.modelResults.find(QStringLiteral("doctr"));
+    const auto tesseractResult = page.modelResults.find(QStringLiteral("tesseract"));
     const QSize rasterSize
         = doctrActive && modelResult != page.modelResults.end() && !modelResult->second.rasterSize.isEmpty()
               ? modelResult->second.rasterSize
               : page.rasterSize;
-    const bool stale
-        = page.stale
-          || (doctrActive && modelResult != page.modelResults.end() && modelResult->second.geometryKey != geometryKey);
+    bool stale = false;
+    if (doctrActive && modelResult != page.modelResults.end()) {
+      stale = modelResult->second.geometryKey != geometryKey;
+    } else if (!doctrActive && tesseractResult != page.modelResults.end()) {
+      stale = tesseractResult->second.geometryKey != geometryKey;
+    } else if (!doctrActive && !page.paragraphs.isEmpty()) {
+      stale = page.geometryKey != geometryKey;
+    }
     view->setParagraphs(&visible, rasterSize, stale);
     const QSignalBlocker guard(paragraphs);
     paragraphs->clear();

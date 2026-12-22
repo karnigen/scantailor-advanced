@@ -747,6 +747,7 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
           &document_ocr::OptionsWidget::setSelectedParagraph);
   QSignalSpy pageContextUpdates(&editor, &document_ocr::Editor::pageControlsChanged);
   QSignalSpy selectionUpdates(&editor, &document_ocr::Editor::selectionChanged);
+  QSignalSpy pageEdits(&editor, &document_ocr::Editor::edited);
   QImage image(240, 100, QImage::Format_RGB32);
   image.fill(Qt::white);
 
@@ -789,12 +790,13 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("tesseract"));
   modelSelector->setCurrentIndex(1);
   QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("doctr"));
+  QVERIFY(!selectionUpdates.isEmpty());
+  QVERIFY(pageContextUpdates.isEmpty());
+  QVERIFY(pageEdits.isEmpty());
   QVERIFY(words->topLevelItem(0));
   QCOMPARE(words->topLevelItem(0)->text(0), QStringLiteral("docTR-other docTR-result"));
   QCOMPARE(recognizeParagraph->text(), QStringLiteral("Recognize docTR paragraph"));
   QVERIFY(recognizeParagraph->isEnabled());
-  QCOMPARE(pageContextUpdates.count(), 1);
-  pageContextUpdates.clear();
 
   words->expandAll();
   words->setCurrentItem(words->topLevelItem(0)->child(1));
@@ -829,8 +831,8 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   pageContextUpdates.clear();
   modelSelector->setCurrentIndex(0);
   QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("tesseract"));
-  QCOMPARE(pageContextUpdates.count(), 1);
-  pageContextUpdates.clear();
+  QVERIFY(pageContextUpdates.isEmpty());
+  QVERIFY(pageEdits.isEmpty());
   QVERIFY(paragraphSelector->isEnabled());
   QCOMPARE(paragraphSelector->currentIndex(), 0);
   words->setCurrentItem(words->topLevelItem(0)->child(0));
