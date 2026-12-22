@@ -27,6 +27,7 @@ class Editor : public QWidget {
                const QStringList& installedLanguages,
                const QString& status);
   void editProjectLanguages();
+  void setActiveModel(const QString& model);
   void recognizePageFromOptions();
   void recognizeDoctrFromOptions();
   void editSelectedParagraphLanguages();
@@ -37,12 +38,14 @@ class Editor : public QWidget {
   void recognizePage(QString languages);
   void recognizeDoctr();
   void recognizeParagraph(int index, QString languages);
+  void recognizeDoctrParagraph(int index);
   void edited(document_ocr::Page page);
   void projectLanguagesChanged(QString languages);
   void pageControlsChanged(document_ocr::Page page,
                            QString projectLanguages,
                            QStringList installedLanguages,
                            int selectedParagraph,
+                           QString selectedModel,
                            bool hasImage,
                            QString statusMessage);
 

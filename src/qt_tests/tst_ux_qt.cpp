@@ -527,7 +527,7 @@ void TestUxQt::testDocumentOcrRasterExportControl() {
   QVERIFY(exportButton->toolTip().contains(QStringLiteral("out/ocr_input")));
   QVERIFY(!options.findChild<QComboBox*>(QStringLiteral("documentOcrPdfResolution")));
 
-  options.setPageContext({}, QStringLiteral("ces"), {}, -1, true, {});
+  options.setPageContext({}, QStringLiteral("ces"), {}, -1, QStringLiteral("tesseract"), true, {});
   QVERIFY(exportButton->isEnabled());
   QSignalSpy exportRequested(&options, &document_ocr::OptionsWidget::rasterExportRequested);
   QTest::mouseClick(exportButton, Qt::LeftButton);
@@ -717,6 +717,81 @@ void TestUxQt::testDocumentOcrComparisonAndApply() {
   cursor.select(QTextCursor::Document);
   doctrView->setTextCursor(cursor);
   QVERIFY(!apply->isEnabled());
+}
+
+void TestUxQt::testDocumentOcrActiveModelSelection() {
+  document_ocr::Editor editor;
+  document_ocr::OptionsWidget options;
+  connect(&editor, &document_ocr::Editor::pageControlsChanged, &options, &document_ocr::OptionsWidget::setPageContext);
+  QImage image(240, 100, QImage::Format_RGB32);
+  image.fill(Qt::white);
+
+  document_ocr::Paragraph tesseractFirst;
+  tesseractFirst.box = QRect(10, 10, 50, 25);
+  tesseractFirst.lines.append(
+      document_ocr::Line{tesseractFirst.box, 0, 0, {{QStringLiteral("manual"), QRect(12, 12, 40, 20)}}});
+  document_ocr::Paragraph tesseractSecond;
+  tesseractSecond.box = QRect(120, 10, 50, 25);
+  tesseractSecond.lines.append(
+      document_ocr::Line{tesseractSecond.box, 0, 0, {{QStringLiteral("other"), QRect(122, 12, 40, 20)}}});
+
+  document_ocr::Paragraph doctrFirst;
+  doctrFirst.box = tesseractSecond.box;
+  doctrFirst.lines.append(
+      document_ocr::Line{doctrFirst.box, 0, 0, {{QStringLiteral("docTR-other"), QRect(122, 12, 40, 20)}}});
+  document_ocr::Paragraph doctrSecond;
+  doctrSecond.box = tesseractFirst.box;
+  doctrSecond.lines.append(
+      document_ocr::Line{doctrSecond.box, 0, 0, {{QStringLiteral("docTR-result"), QRect(12, 12, 40, 20)}}});
+
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.paragraphs = {tesseractFirst, tesseractSecond};
+  document_ocr::OcrModelResult tesseract;
+  tesseract.geometryKey = page.geometryKey;
+  tesseract.paragraphs = page.paragraphs;
+  page.modelResults.emplace(QStringLiteral("tesseract"), tesseract);
+  document_ocr::OcrModelResult doctr;
+  doctr.geometryKey = page.geometryKey;
+  doctr.paragraphs = {doctrFirst, doctrSecond};
+  page.modelResults.emplace(QStringLiteral("doctr"), doctr);
+  document_ocr::Page changedPage;
+  connect(&editor, &document_ocr::Editor::edited, &editor,
+          [&](const document_ocr::Page& edited) { changedPage = edited; });
+  editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+
+  auto* modelSelector = editor.findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  auto* words = editor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+  auto* compare = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  auto* recognizeParagraph = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph"));
+  QVERIFY(modelSelector && words && compare && recognizeParagraph);
+  QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("tesseract"));
+  modelSelector->setCurrentIndex(1);
+  QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("doctr"));
+  QVERIFY(words->topLevelItem(0));
+  QCOMPARE(words->topLevelItem(0)->text(0), QStringLiteral("docTR-result"));
+  QCOMPARE(recognizeParagraph->text(), QStringLiteral("Recognize docTR paragraph"));
+  QVERIFY(recognizeParagraph->isEnabled());
+
+  words->setCurrentItem(words->topLevelItem(0)->child(0));
+  compare->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* doctrView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
+  auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyDoctrWord"));
+  auto* targetLabel = dialog->findChild<QLabel*>(QStringLiteral("documentOcrComparisonTarget"));
+  QVERIFY(doctrView && apply && targetLabel);
+  QTextCursor cursor = doctrView->textCursor();
+  const QString selectedText = QStringLiteral("docTR-result");
+  const int selectedStart = doctrView->toPlainText().lastIndexOf(selectedText);
+  QVERIFY(selectedStart >= 0);
+  cursor.setPosition(selectedStart);
+  cursor.setPosition(selectedStart + selectedText.size(), QTextCursor::KeepAnchor);
+  doctrView->setTextCursor(cursor);
+  QVERIFY2(apply->isEnabled(), qPrintable(targetLabel->text()));
+  apply->click();
+  QCOMPARE(changedPage.paragraphs.first().lines.first().words.first().text, QStringLiteral("docTR-result"));
+  QCOMPARE(changedPage.paragraphs.last().lines.first().words.first().text, QStringLiteral("other"));
 }
 
 void TestUxQt::testDocumentOcrComparisonUsesGeometry() {

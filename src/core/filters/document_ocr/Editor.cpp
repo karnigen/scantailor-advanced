@@ -25,6 +25,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSplitter>
+#include <QStandardItemModel>
 #include <QTextEdit>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -33,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <vector>
 
 #include "Model.h"
@@ -41,7 +43,7 @@ namespace document_ocr {
 namespace {
 class PageView : public QGraphicsView {
  public:
-  explicit PageView(const Page& page) : m_page(page) {
+  PageView() {
     setScene(new QGraphicsScene(this));
     setDragMode(ScrollHandDrag);
     setTransformationAnchor(AnchorUnderMouse);
@@ -66,7 +68,12 @@ class PageView : public QGraphicsView {
     return true;
   }
 
-  void setOcrRasterSize(const QSize& rasterSize) { m_ocrRasterSize = rasterSize; }
+  void setParagraphs(const QList<Paragraph>* paragraphs, const QSize& rasterSize, const bool stale) {
+    m_paragraphs = paragraphs;
+    m_ocrRasterSize = rasterSize;
+    m_stale = stale;
+    viewport()->update();
+  }
 
   QRect scaledBox(const QRect& box) const { return scaleRectForRaster(box, m_ocrRasterSize, m_currentRasterSize); }
 
@@ -91,12 +98,12 @@ class PageView : public QGraphicsView {
 
  protected:
   void drawForeground(QPainter* painter, const QRectF& exposed) override {
-    if (m_page.stale) {
+    if (m_stale || !m_paragraphs) {
       return;
     }
     painter->setBrush(Qt::NoBrush);
-    for (int p = 0; p < m_page.paragraphs.size(); ++p) {
-      const auto& para = m_page.paragraphs[p];
+    for (int p = 0; p < m_paragraphs->size(); ++p) {
+      const auto& para = m_paragraphs->at(p);
       const QRect paragraphBox = scaledBox(para.box);
       if (!exposed.intersects(paragraphBox)) {
         continue;
@@ -133,12 +140,12 @@ class PageView : public QGraphicsView {
   void mouseReleaseEvent(QMouseEvent* event) override {
     const QPointF point = mapToScene(event->position().toPoint());
     QGraphicsView::mouseReleaseEvent(event);
-    if (event->button() != Qt::LeftButton || m_dragged || m_page.stale) {
+    if (event->button() != Qt::LeftButton || m_dragged || m_stale || !m_paragraphs) {
       return;
     }
     int hit = -1;
-    for (int p = 0; p < m_page.paragraphs.size(); ++p) {
-      const auto& para = m_page.paragraphs[p];
+    for (int p = 0; p < m_paragraphs->size(); ++p) {
+      const auto& para = m_paragraphs->at(p);
       if (!QRectF(scaledBox(para.box)).contains(point)) {
         continue;
       }
@@ -174,14 +181,46 @@ class PageView : public QGraphicsView {
   }
 
  private:
-  const Page& m_page;
+  const QList<Paragraph>* m_paragraphs = nullptr;
   qint64 m_imageKey = 0;
   QSize m_ocrRasterSize;
   QSize m_currentRasterSize;
   QPoint m_press;
   bool m_fit = true;
   bool m_dragged = false;
+  bool m_stale = false;
 };
+
+double overlapRatio(const QRect& first, const QRect& second) {
+  const QRect overlap = first.intersected(second);
+  if (overlap.isEmpty()) {
+    return 0;
+  }
+  const qint64 firstArea = qint64(first.width()) * first.height();
+  const qint64 secondArea = qint64(second.width()) * second.height();
+  const qint64 smallerArea = std::min(firstArea, secondArea);
+  return smallerArea > 0 ? double(qint64(overlap.width()) * overlap.height()) / smallerArea : 0;
+}
+
+int correspondingParagraph(const QRect& source, const QList<Paragraph>& target) {
+  if (source.isEmpty()) {
+    return -1;
+  }
+  int bestIndex = -1;
+  double bestScore = 0.25;
+  bool ambiguous = false;
+  for (int i = 0; i < target.size(); ++i) {
+    const double score = overlapRatio(source, target[i].box);
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = i;
+      ambiguous = false;
+    } else if (bestIndex >= 0 && std::abs(score - bestScore) < 1e-6) {
+      ambiguous = true;
+    }
+  }
+  return ambiguous ? -1 : bestIndex;
+}
 
 QDialog* languageDialog(QWidget* parent,
                         const QStringList& installed,
@@ -378,7 +417,7 @@ void addHighlights(QPlainTextEdit* editor,
 
 class Editor::Impl {
  public:
-  explicit Impl(Editor& editor) : owner(editor), view(new PageView(page)) {
+  explicit Impl(Editor& editor) : owner(editor), view(new PageView) {
     auto* layout = new QVBoxLayout(&owner);
     layout->setContentsMargins(0, 0, 0, 0);
     auto* split = new QSplitter;
@@ -408,6 +447,12 @@ class Editor::Impl {
     group->setToolTip(tr("Select paragraphs and inspect or edit their recognized words."));
     controls->addWidget(group);
     auto* section = new QVBoxLayout(group);
+    section->addWidget(modelSelector);
+    modelSelector->setObjectName(QStringLiteral("documentOcrModelSelector"));
+    modelSelector->setAccessibleName(tr("OCR engine"));
+    modelSelector->setToolTip(tr("Switch between Tesseract's editable paragraphs and the saved docTR result."));
+    modelSelector->addItem(tr("Tesseract (editable)"), QStringLiteral("tesseract"));
+    modelSelector->addItem(tr("docTR (reference)"), QStringLiteral("doctr"));
     section->addWidget(paragraphs);
     paragraphs->setObjectName(QStringLiteral("documentOcrParagraphs"));
     paragraphs->setAccessibleName(tr("Selected paragraph"));
@@ -430,6 +475,15 @@ class Editor::Impl {
                      [this] { compareResults(); });
     compare->setObjectName(QStringLiteral("documentOcrCompareResults"));
     controls->addStretch();
+    connect(modelSelector, &QComboBox::currentIndexChanged, &owner, [this](const int index) {
+      if (index == 1 && page.modelResults.find(QStringLiteral("doctr")) == page.modelResults.end()) {
+        return;
+      }
+      const QRect previousBox = selectedParagraphBox();
+      doctrActive = index == 1;
+      const int corresponding = correspondingParagraph(previousBox, activeParagraphs());
+      rebuild(corresponding);
+    });
     connect(paragraphs, &QComboBox::currentIndexChanged, &owner, [this](int p) { select(p); });
     connect(words, &QTreeWidget::currentItemChanged, &owner, [this](QTreeWidgetItem* item) {
       view->line = item ? words->indexOfTopLevelItem(item->parent() ? item->parent() : item) : -1;
@@ -471,16 +525,26 @@ class Editor::Impl {
       activeDialog->reject();
     }
     const bool newImage = view->setImage(image);
-    view->setOcrRasterSize(data.rasterSize);
     geometryKey = geometry;
     hasImage = !image.isNull();
     page = data;
+    if (doctrActive && page.modelResults.find(QStringLiteral("doctr")) == page.modelResults.end()) {
+      doctrActive = false;
+    }
     project = langs;
     installed = available;
     installed.removeAll(QString());
     installed.removeDuplicates();
     statusMessage = message;
+    refreshModelSelector();
     rebuild(newImage ? 0 : view->paragraph);
+  }
+
+  void setActiveModel(const QString& model) {
+    const int index = modelSelector->findData(model);
+    if (index >= 0 && modelSelector->isEnabled()) {
+      modelSelector->setCurrentIndex(index);
+    }
   }
 
   void editProjectLanguages() {
@@ -535,7 +599,18 @@ class Editor::Impl {
   }
 
   void recognizeSelectedParagraph() {
-    if (page.confirmed || view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
+    if (page.confirmed || view->paragraph < 0 || view->paragraph >= activeParagraphs().size()) {
+      return;
+    }
+    if (doctrActive) {
+      overwrite(
+          tr("Rerunning docTR replaces its saved result for this paragraph. Tesseract text and manual corrections "
+             "are kept."),
+          [this] {
+            if (!page.confirmed && view->paragraph >= 0 && view->paragraph < activeParagraphs().size()) {
+              emit owner.recognizeDoctrParagraph(view->paragraph);
+            }
+          });
       return;
     }
     overwrite(tr("Recognizing this paragraph replaces its text, including manual corrections. Other paragraphs are "
@@ -556,23 +631,62 @@ class Editor::Impl {
   }
 
  private:
+  const QList<Paragraph>& activeParagraphs() const {
+    if (!doctrActive) {
+      return page.paragraphs;
+    }
+    const auto result = page.modelResults.find(QStringLiteral("doctr"));
+    return result == page.modelResults.end() ? emptyParagraphs : result->second.paragraphs;
+  }
+
+  QRect selectedParagraphBox() const {
+    const QList<Paragraph>& visible = activeParagraphs();
+    return view->paragraph >= 0 && view->paragraph < visible.size() ? visible[view->paragraph].box : QRect();
+  }
+
+  void refreshModelSelector() {
+    const auto result = page.modelResults.find(QStringLiteral("doctr"));
+    const bool hasDoctr = result != page.modelResults.end() && !result->second.paragraphs.isEmpty();
+    if (auto* model = qobject_cast<QStandardItemModel*>(modelSelector->model())) {
+      if (auto* item = model->item(1)) {
+        item->setEnabled(hasDoctr);
+        item->setToolTip(hasDoctr ? tr("Show the saved docTR paragraphs.")
+                                  : tr("Run docTR on this page before switching to its paragraphs."));
+      }
+    }
+    const QSignalBlocker guard(modelSelector);
+    modelSelector->setCurrentIndex(doctrActive ? 1 : 0);
+  }
+
   void rebuild(int index) {
+    refreshModelSelector();
+    const QList<Paragraph>& visible = activeParagraphs();
+    const auto modelResult = page.modelResults.find(QStringLiteral("doctr"));
+    const QSize rasterSize
+        = doctrActive && modelResult != page.modelResults.end() && !modelResult->second.rasterSize.isEmpty()
+              ? modelResult->second.rasterSize
+              : page.rasterSize;
+    const bool stale
+        = page.stale
+          || (doctrActive && modelResult != page.modelResults.end() && modelResult->second.geometryKey != geometryKey);
+    view->setParagraphs(&visible, rasterSize, stale);
     const QSignalBlocker guard(paragraphs);
     paragraphs->clear();
-    for (int i = 0; i < page.paragraphs.size(); ++i) {
+    for (int i = 0; i < visible.size(); ++i) {
       paragraphs->addItem(tr("Paragraph %1").arg(i + 1));
     }
-    paragraphs->setCurrentIndex(page.paragraphs.isEmpty() ? -1 : std::clamp(index, 0, int(page.paragraphs.size()) - 1));
+    paragraphs->setCurrentIndex(visible.isEmpty() || index < 0 ? -1 : std::clamp(index, 0, int(visible.size()) - 1));
     select(paragraphs->currentIndex());
   }
 
   void select(int p) {
+    const QList<Paragraph>& visible = activeParagraphs();
     const QSignalBlocker guard(words);
     view->paragraph = p;
     view->line = view->word = -1;
     words->clear();
-    if (p >= 0) {
-      for (const Line& line : page.paragraphs[p].lines) {
+    if (p >= 0 && p < visible.size()) {
+      for (const Line& line : visible[p].lines) {
         auto* row = new QTreeWidgetItem(words);
         QStringList text;
         for (const Word& word : line.words) {
@@ -586,6 +700,9 @@ class Editor::Impl {
   }
 
   QString effective() const {
+    if (doctrActive) {
+      return {};
+    }
     if (view->paragraph >= 0 && !page.paragraphs[view->paragraph].languageOverride.isEmpty()) {
       return page.paragraphs[view->paragraph].languageOverride;
     }
@@ -593,12 +710,15 @@ class Editor::Impl {
   }
 
   void refresh() {
-    const bool selected = view->paragraph >= 0;
+    const QList<Paragraph>& visible = activeParagraphs();
+    const bool selected = view->paragraph >= 0 && view->paragraph < visible.size();
     paragraphs->setEnabled(selected);
-    editWord->setEnabled(!page.confirmed && view->word >= 0);
-    splitParagraph->setEnabled(!page.confirmed && (view->line > 0 || view->word > 0));
-    compare->setEnabled(!page.paragraphs.isEmpty());
-    emit owner.pageControlsChanged(page, project, installed, view->paragraph, hasImage, statusMessage);
+    editWord->setEnabled(!doctrActive && !page.confirmed && view->word >= 0);
+    splitParagraph->setEnabled(!doctrActive && !page.confirmed && (view->line > 0 || view->word > 0));
+    compare->setEnabled(!page.paragraphs.isEmpty() || !activeParagraphs().isEmpty());
+    emit owner.pageControlsChanged(page, project, installed, view->paragraph,
+                                   doctrActive ? QStringLiteral("doctr") : QStringLiteral("tesseract"), hasImage,
+                                   statusMessage);
     view->viewport()->update();
   }
 
@@ -638,7 +758,7 @@ class Editor::Impl {
   }
 
   void correctWord() {
-    if (page.confirmed || view->word < 0) {
+    if (doctrActive || page.confirmed || view->word < 0) {
       return;
     }
     input(tr("Correct word"), tr("Text:"), page.paragraphs[view->paragraph].lines[view->line].words[view->word].text,
@@ -646,22 +766,73 @@ class Editor::Impl {
   }
 
   void replaceSelectedWord(const QString& value) {
-    if (page.confirmed || view->paragraph < 0 || view->line < 0 || view->word < 0) {
+    if (doctrActive || page.confirmed || view->paragraph < 0 || view->line < 0 || view->word < 0) {
       return;
     }
-    Line& line = page.paragraphs[view->paragraph].lines[view->line];
-    QString& old = line.words[view->word].text;
+    replaceWordAt(view->paragraph, view->line, view->word, value);
+  }
+
+  void replaceWordAt(const int paragraph, const int lineIndex, const int wordIndex, const QString& value) {
+    if (page.confirmed || paragraph < 0 || paragraph >= page.paragraphs.size() || lineIndex < 0
+        || lineIndex >= page.paragraphs[paragraph].lines.size() || wordIndex < 0
+        || wordIndex >= page.paragraphs[paragraph].lines[lineIndex].words.size()) {
+      return;
+    }
+    Line& line = page.paragraphs[paragraph].lines[lineIndex];
+    QString& old = line.words[wordIndex].text;
     if (old != value) {
       old = value;
-      auto* row = words->topLevelItem(view->line);
-      row->child(view->word)->setText(0, value);
-      QStringList text;
-      for (const auto& word : line.words) {
-        text.append(word.text);
+      if (!doctrActive && paragraph == view->paragraph && lineIndex == view->line) {
+        auto* row = words->topLevelItem(lineIndex);
+        if (row && row->child(wordIndex)) {
+          row->child(wordIndex)->setText(0, value);
+          QStringList text;
+          for (const auto& word : line.words) {
+            text.append(word.text);
+          }
+          row->setText(0, text.join(' '));
+        }
       }
-      row->setText(0, text.join(' '));
       changed();
     }
+  }
+
+  struct WordPosition {
+    int paragraph = -1;
+    int line = -1;
+    int word = -1;
+  };
+
+  std::optional<WordPosition> editableWordSelection() const {
+    const QList<Paragraph>& visible = activeParagraphs();
+    if (view->paragraph < 0 || view->paragraph >= visible.size() || view->line < 0
+        || view->line >= visible[view->paragraph].lines.size() || view->word < 0
+        || view->word >= visible[view->paragraph].lines[view->line].words.size()) {
+      return std::nullopt;
+    }
+    if (!doctrActive) {
+      return WordPosition{view->paragraph, view->line, view->word};
+    }
+
+    const QRect source = visible[view->paragraph].lines[view->line].words[view->word].box;
+    std::optional<WordPosition> best;
+    double bestScore = 0.25;
+    bool ambiguous = false;
+    for (int p = 0; p < page.paragraphs.size(); ++p) {
+      for (int l = 0; l < page.paragraphs[p].lines.size(); ++l) {
+        for (int w = 0; w < page.paragraphs[p].lines[l].words.size(); ++w) {
+          const double score = overlapRatio(source, page.paragraphs[p].lines[l].words[w].box);
+          if (score > bestScore) {
+            bestScore = score;
+            best = WordPosition{p, l, w};
+            ambiguous = false;
+          } else if (best && std::abs(score - bestScore) < 1e-6) {
+            ambiguous = true;
+          }
+        }
+      }
+    }
+    return ambiguous ? std::nullopt : best;
   }
 
   void compareResults() {
@@ -751,12 +922,16 @@ class Editor::Impl {
       layout->addWidget(warning);
     }
 
-    const bool selected = view->paragraph >= 0 && view->line >= 0 && view->word >= 0;
-    const QString target
-        = selected ? page.paragraphs[view->paragraph].lines[view->line].words[view->word].text : QString();
-    auto* targetLabel = new QLabel(selected ? tr("Selected editable word: %1").arg(target)
-                                            : tr("Select an editable word before opening this comparison."),
+    const std::optional<WordPosition> editableSelection = editableWordSelection();
+    const QString target = editableSelection ? page.paragraphs[editableSelection->paragraph]
+                                                   .lines[editableSelection->line]
+                                                   .words[editableSelection->word]
+                                                   .text
+                                             : QString();
+    auto* targetLabel = new QLabel(editableSelection ? tr("Selected editable word: %1").arg(target)
+                                                     : tr("Select a word that matches an editable Tesseract word."),
                                    dialog);
+    targetLabel->setObjectName(QStringLiteral("documentOcrComparisonTarget"));
     targetLabel->setTextFormat(Qt::PlainText);
     targetLabel->setWordWrap(true);
     layout->addWidget(targetLabel);
@@ -767,15 +942,18 @@ class Editor::Impl {
     actions->addWidget(apply);
     auto* close = new QPushButton(tr("Close"), dialog);
     actions->addWidget(close);
-    const auto updateApply = [this, apply, alternativeView, selected, alternativeCurrent] {
+    const auto updateApply = [this, apply, alternativeView, editableSelection, alternativeCurrent] {
       const QString text = alternativeView->textCursor().selectedText();
       const bool singleWord
           = !text.isEmpty() && std::none_of(text.cbegin(), text.cend(), [](QChar c) { return c.isSpace(); });
-      apply->setEnabled(selected && alternativeCurrent && !page.confirmed && singleWord);
+      apply->setEnabled(editableSelection.has_value() && alternativeCurrent && !page.confirmed && singleWord);
     };
     connect(alternativeView, &QPlainTextEdit::selectionChanged, dialog, updateApply);
-    connect(apply, &QPushButton::clicked, dialog, [this, dialog, alternativeView] {
-      replaceSelectedWord(alternativeView->textCursor().selectedText());
+    connect(apply, &QPushButton::clicked, dialog, [this, dialog, alternativeView, editableSelection] {
+      if (editableSelection) {
+        replaceWordAt(editableSelection->paragraph, editableSelection->line, editableSelection->word,
+                      alternativeView->textCursor().selectedText());
+      }
       dialog->accept();
     });
     connect(close, &QPushButton::clicked, dialog, &QDialog::accept);
@@ -784,7 +962,7 @@ class Editor::Impl {
   }
 
   void splitAtSelection() {
-    if (page.confirmed) {
+    if (doctrActive || page.confirmed) {
       return;
     }
     const int p = view->paragraph;
@@ -821,6 +999,7 @@ class Editor::Impl {
 
   Editor& owner;
   Page page;
+  const QList<Paragraph> emptyParagraphs;
   QByteArray geometryKey;
   QString project;
   QStringList installed;
@@ -828,11 +1007,13 @@ class Editor::Impl {
   bool hasImage = false;
   QPointer<QDialog> activeDialog;
   PageView* view;
+  QComboBox* modelSelector = new QComboBox;
   QComboBox* paragraphs = new QComboBox;
   QTreeWidget* words = new QTreeWidget;
   QPushButton* editWord;
   QPushButton* splitParagraph;
   QPushButton* compare;
+  bool doctrActive = false;
 };
 
 Editor::Editor(QWidget* parent) : QWidget(parent), m_impl(std::make_unique<Impl>(*this)) {}
@@ -849,6 +1030,10 @@ void Editor::display(const QImage& image,
 
 void Editor::editProjectLanguages() {
   m_impl->editProjectLanguages();
+}
+
+void Editor::setActiveModel(const QString& model) {
+  m_impl->setActiveModel(model);
 }
 
 void Editor::recognizePageFromOptions() {

@@ -1499,9 +1499,11 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
 
   const QString json
       = QStringLiteral(R"({"doctr_info":{"version":"test","detection_model":"det","recognition_model":"cs"},)"
-                       R"("pages":[{"dimensions":[%1,%2],"blocks":[{"geometry":[[0,0],[1,1]],)"
-                       R"("lines":[{"geometry":[[0,0],[1,1]],"words":[{"value":"alternativa",)"
-                       R"("confidence":0.9,"geometry":[[0,0],[1,1]]}]}]}]}]})")
+                       R"("pages":[{"dimensions":[%1,%2],"blocks":[)"
+                       R"({"geometry":[[0.1,0.1],[0.5,0.5]],"lines":[{"geometry":[[0.1,0.1],[0.5,0.5]],)"
+                       R"("words":[{"value":"alternativa","confidence":0.9,"geometry":[[0.1,0.1],[0.5,0.5]]}]}]},)"
+                       R"({"geometry":[[0.6,0.6],[0.8,0.8]],"lines":[{"geometry":[[0.6,0.6],[0.8,0.8]],)"
+                       R"("words":[{"value":"other-block","confidence":0.9,"geometry":[[0.6,0.6],[0.8,0.8]]}]}]}]}]})")
             .arg(page->rasterSize.height())
             .arg(page->rasterSize.width());
   QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nprintf '%s' '" + json.toUtf8() + "' > \"$3\"\n"));
@@ -1531,6 +1533,49 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(
       afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
       QString("alternativa"));
+  QCOMPARE(afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.size(), 2);
+
+  const QByteArray partialScript
+      = "#!/bin/sh\n"
+        "image=\"$1\"\n"
+        "output=\"$3\"\n"
+        "set -- $(od -An -tu4 --endian=big -N8 -j16 \"$image\")\n"
+        "width=\"$1\"\n"
+        "height=\"$2\"\n"
+        "printf '%s' '{\"doctr_info\":{\"version\":\"test\",\"detection_model\":\"det\","
+        "\"recognition_model\":\"cs\"},\"pages\":[{\"dimensions\":['\"$height\"','\"$width\"'],"
+        "\"blocks\":[{\"geometry\":[[0,0],[0.5,0.5]],\"lines\":[{\"geometry\":[[0,0],[0.5,0.5]],"
+        "\"words\":[{\"value\":\"paragraph-update\",\"confidence\":0.9,"
+        "\"geometry\":[[0,0],[0.5,0.5]]}]}]}]}]}' > \"$output\"\n";
+  QVERIFY(writeExecutable(tools.doctr, partialScript));
+  auto* modelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  auto* paragraphSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrParagraphs"));
+  auto* recognizeParagraph = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph"));
+  QVERIFY(modelSelector && paragraphSelector && recognizeParagraph);
+  modelSelector->setCurrentIndex(1);
+  paragraphSelector->setCurrentIndex(0);
+  QVERIFY(recognizeParagraph->isEnabled());
+  QTimer::singleShot(0, &window, [] {
+    if (auto* messageBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+      messageBox->button(QMessageBox::Yes)->click();
+    }
+  });
+  old = editor();
+  recognizeParagraph->click();
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  auto* partialStatus = window.findChild<QLabel*>(QStringLiteral("documentOcrStatus"));
+  QVERIFY(partialStatus && partialStatus->text().contains(QStringLiteral("updated"), Qt::CaseInsensitive));
+  const auto afterPartial = stored();
+  QVERIFY(afterPartial);
+  QCOMPARE(afterPartial->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  const auto& partialDoctr = afterPartial->modelResults.at(QStringLiteral("doctr"));
+  QCOMPARE(partialDoctr.paragraphs.size(), 2);
+  QCOMPARE(partialDoctr.paragraphs.first().lines.first().words.first().text, QStringLiteral("paragraph-update"));
+  const QRect previousParagraphBox = afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.first().box;
+  QCOMPARE(partialDoctr.paragraphs.first().box,
+           QRect(previousParagraphBox.topLeft(),
+                 QSize((previousParagraphBox.width() + 1) / 2, (previousParagraphBox.height() + 1) / 2)));
+  QCOMPARE(partialDoctr.paragraphs.last().lines.first().words.first().text, QStringLiteral("other-block"));
 
   const QString emptyJson = QStringLiteral(R"({"pages":[{"dimensions":[%1,%2],"blocks":[]}]})")
                                 .arg(page->rasterSize.height())
@@ -1545,7 +1590,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(afterEmpty);
   QCOMPARE(afterEmpty->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
   QCOMPARE(afterEmpty->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
-           QString("alternativa"));
+           QString("paragraph-update"));
 
   QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\necho 'test docTR failure' >&2\nexit 17\n"));
   doctrButton = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
@@ -1559,7 +1604,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(afterFailure);
   QCOMPARE(afterFailure->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
   QCOMPARE(afterFailure->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
-           QString("alternativa"));
+           QString("paragraph-update"));
 
   old = editor();
   window.openProject(projectPath);
@@ -1572,7 +1617,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   const auto restoredDoctr = reopened->modelResults.find(QStringLiteral("doctr"));
   QVERIFY(restoredDoctr != reopened->modelResults.end());
   QCOMPARE(restoredDoctr->second.recognitionModel, QString("cs"));
-  QCOMPARE(restoredDoctr->second.paragraphs.first().lines.first().words.first().text, QString("alternativa"));
+  QCOMPARE(restoredDoctr->second.paragraphs.first().lines.first().words.first().text, QString("paragraph-update"));
 #endif
 }
 

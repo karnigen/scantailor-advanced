@@ -52,6 +52,7 @@ class OptionsWidget : public FilterOptionsWidget {
                       QString projectLanguages,
                       QStringList installedLanguages,
                       int selectedParagraph,
+                      QString selectedModel,
                       bool hasImage,
                       QString statusMessage);
   void clearPageContext();
@@ -100,6 +101,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QString m_statusMessage;
   ProjectStatistics m_projectStatistics;
   int m_selectedParagraph = -1;
+  QString m_selectedModel{QStringLiteral("tesseract")};
   bool m_hasImage = false;
   bool m_hasPageContext = false;
   bool m_recognitionActive = false;

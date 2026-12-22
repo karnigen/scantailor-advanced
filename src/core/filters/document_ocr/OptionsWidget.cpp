@@ -297,12 +297,14 @@ void OptionsWidget::setPageContext(Page page,
                                    QString projectLanguages,
                                    QStringList installedLanguages,
                                    const int selectedParagraph,
+                                   QString selectedModel,
                                    const bool hasImage,
                                    QString statusMessage) {
   m_page = std::move(page);
   m_projectLanguages = std::move(projectLanguages);
   m_installedLanguages = std::move(installedLanguages);
   m_selectedParagraph = selectedParagraph;
+  m_selectedModel = std::move(selectedModel);
   m_hasImage = hasImage;
   m_statusMessage = std::move(statusMessage);
   m_hasPageContext = true;
@@ -315,6 +317,7 @@ void OptionsWidget::clearPageContext() {
   m_installedLanguages.clear();
   m_statusMessage.clear();
   m_selectedParagraph = -1;
+  m_selectedModel = QStringLiteral("tesseract");
   m_hasImage = false;
   m_hasPageContext = false;
   refreshPageControls();
@@ -328,10 +331,19 @@ bool OptionsWidget::available(const QString& languages) const {
 }
 
 void OptionsWidget::refreshPageControls() {
-  const bool selected = m_hasPageContext && m_selectedParagraph >= 0 && m_selectedParagraph < m_page.paragraphs.size();
-  const QString languages = selected && !m_page.paragraphs[m_selectedParagraph].languageOverride.isEmpty()
-                                ? m_page.paragraphs[m_selectedParagraph].languageOverride
-                                : m_projectLanguages;
+  const bool doctrSelected = m_selectedModel == QStringLiteral("doctr");
+  const auto doctrResult = m_page.modelResults.find(QStringLiteral("doctr"));
+  const bool doctrCurrent = doctrResult != m_page.modelResults.end()
+                            && doctrResult->second.geometryKey == m_page.geometryKey && !m_page.stale
+                            && !doctrResult->second.paragraphs.isEmpty();
+  const int paragraphCount
+      = doctrSelected ? (doctrResult == m_page.modelResults.end() ? 0 : doctrResult->second.paragraphs.size())
+                      : m_page.paragraphs.size();
+  const bool selected = m_hasPageContext && m_selectedParagraph >= 0 && m_selectedParagraph < paragraphCount;
+  const QString languages
+      = selected && !doctrSelected && !m_page.paragraphs[m_selectedParagraph].languageOverride.isEmpty()
+            ? m_page.paragraphs[m_selectedParagraph].languageOverride
+            : m_projectLanguages;
   m_projectLanguagesButton->setText(
       tr("Project OCR languages: %1…").arg(m_projectLanguages.isEmpty() ? tr("not set") : m_projectLanguages));
   m_projectLanguagesButton->setEnabled(m_hasPageContext && !m_recognitionActive && !m_installedLanguages.isEmpty());
@@ -346,11 +358,17 @@ void OptionsWidget::refreshPageControls() {
   m_recognizeDoctr->setToolTip(
       locked ? tr("Unconfirm this page before running docTR.")
              : tr("Run docTR separately after Tesseract. The editable text and corrections are kept."));
-  m_paragraphLanguages->setEnabled(selected && !locked && !m_recognitionActive);
+  m_paragraphLanguages->setEnabled(selected && !doctrSelected && !locked && !m_recognitionActive);
+  m_recognizeParagraph->setText(doctrSelected ? tr("Recognize docTR paragraph") : tr("Recognize Tesseract paragraph"));
   m_recognizeParagraph->setEnabled(selected && m_hasImage && !m_page.stale && !m_recognitionActive && !locked
-                                   && m_page.model == QStringLiteral("tesseract") && available(languages));
-  m_recognizeParagraph->setToolTip(locked ? tr("Unconfirm this page before rerunning OCR.")
-                                          : tr("Rerun OCR for the selected paragraph."));
+                                   && (doctrSelected
+                                           ? doctrCurrent && m_page.model == QStringLiteral("tesseract")
+                                           : m_page.model == QStringLiteral("tesseract") && available(languages)));
+  m_recognizeParagraph->setToolTip(
+      locked ? tr("Unconfirm this page before rerunning OCR.")
+      : doctrSelected
+          ? tr("Run docTR on the selected docTR paragraph. Tesseract text and corrections are kept.")
+          : tr("Rerun Tesseract on the selected paragraph; its text, including manual corrections, is replaced."));
   m_confirm->setEnabled(m_hasPageContext && m_hasImage && !m_recognitionActive
                         && (locked || (!m_page.stale && !m_page.paragraphs.isEmpty())));
   {
@@ -389,11 +407,15 @@ void OptionsWidget::refreshPageControls() {
 
   m_paragraphInfo->setVisible(selected);
   if (selected) {
-    const Paragraph& paragraph = m_page.paragraphs[m_selectedParagraph];
-    m_paragraphInfo->setText(
-        tr("OCR languages: %1\nRecognized with: %2")
-            .arg(paragraph.languageOverride.isEmpty() ? tr("project (%1)").arg(m_projectLanguages) : languages,
-                 paragraph.recognizedWith));
+    if (doctrSelected) {
+      m_paragraphInfo->setText(tr("docTR paragraph %1 (read-only reference).").arg(m_selectedParagraph + 1));
+    } else {
+      const Paragraph& paragraph = m_page.paragraphs[m_selectedParagraph];
+      m_paragraphInfo->setText(
+          tr("OCR languages: %1\nRecognized with: %2")
+              .arg(paragraph.languageOverride.isEmpty() ? tr("project (%1)").arg(m_projectLanguages) : languages,
+                   paragraph.recognizedWith));
+    }
   } else {
     m_paragraphInfo->clear();
   }

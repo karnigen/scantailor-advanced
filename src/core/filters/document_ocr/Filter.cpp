@@ -365,6 +365,9 @@ class Task::Result final : public FilterResult {
     owner->m_pageContextConnection = QObject::connect(editor, &Editor::pageControlsChanged, owner->m_options.get(),
                                                       &OptionsWidget::setPageContext);
     editor->display(image, page, key, owner->m_languages, languages, message);
+    if (!preferredModel.isEmpty()) {
+      editor->setActiveModel(preferredModel);
+    }
     editor->setEnabled(!owner->m_options->recognitionActive());
     const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs, bool doctr) {
       editor->setEnabled(false);
@@ -395,6 +398,8 @@ class Task::Result final : public FilterResult {
     QObject::connect(editor, &Editor::recognizeDoctr, editor, [request] { request(-1, {}, true); });
     QObject::connect(editor, &Editor::recognizeParagraph, editor,
                      [request](const int index, const QString& langs) { request(index, langs, false); });
+    QObject::connect(editor, &Editor::recognizeDoctrParagraph, editor,
+                     [request](const int index) { request(index, {}, true); });
     QObject::connect(editor, &Editor::projectLanguagesChanged, editor, [filter = owner](const QString& langs) {
       filter->m_languages = langs;
       emit filter->m_options->projectSettingsChanged();
@@ -419,6 +424,7 @@ class Task::Result final : public FilterResult {
   bool skipped = false;
   bool backgroundRecognition = false;
   bool rasterExport = false;
+  QString preferredModel;
 };
 
 FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, const QPolygonF& content) {
@@ -484,6 +490,9 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     return result;
   }
   auto& page = result->page;
+  if (m_request && m_request->doctr) {
+    result->preferredModel = QStringLiteral("doctr");
+  }
   updateOcrStaleness(page, result->key);
   if (!page.rasterSize.isEmpty()) {
     const Dpi currentDpi(Dpm(result->image));
@@ -522,27 +531,70 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         result->message = Filter::tr("Tesseract OCR is outdated for the current page. Run it again before docTR.");
         result->skipped = m_forceDoctrRecognition;
       } else {
-        OcrModelResult doctr;
-        QString error;
-        QElapsedTimer timer;
-        timer.start();
-        const QString executable = ApplicationSettings::getInstance().getExternalToolSettings().doctrExecutable();
-        if (!recognizeDoctr(result->image, executable, doctr, error, status)) {
-          result->message = error;
-          result->failed = true;
-        } else if (doctr.paragraphs.isEmpty()) {
-          result->message = Filter::tr("docTR found no text. Existing results were kept.");
-          result->skipped = m_forceDoctrRecognition;
+        auto& results = page.modelResults;
+        auto existing = results.find(QStringLiteral("doctr"));
+        if (index >= 0
+            && (existing == results.end() || existing->second.geometryKey != result->key
+                || index >= existing->second.paragraphs.size())) {
+          result->message = Filter::tr("The selected docTR paragraph is no longer available. Review the current page.");
         } else {
-          const Dpi dpi(Dpm(result->image));
-          doctr.geometryKey = result->key;
-          doctr.rasterSize = result->image.size();
-          doctr.rasterDpiX = dpi.horizontal();
-          doctr.rasterDpiY = dpi.vertical();
-          doctr.elapsedMilliseconds = timer.elapsed();
-          page.modelResults.insert_or_assign(QStringLiteral("doctr"), std::move(doctr));
-          result->message = Filter::tr("docTR result saved separately. Editable text and corrections were kept.");
-          result->changed = true;
+          const QRect region = index < 0 ? result->image.rect()
+                                         : existing->second.paragraphs[index].box.intersected(result->image.rect());
+          if (region.isEmpty()) {
+            result->message = Filter::tr("The selected docTR paragraph has no area on the current page.");
+          } else {
+            OcrModelResult recognized;
+            QString error;
+            QElapsedTimer timer;
+            timer.start();
+            const QString executable = ApplicationSettings::getInstance().getExternalToolSettings().doctrExecutable();
+            if (!recognizeDoctr(result->image.copy(region), executable, recognized, error, status)) {
+              result->message = error;
+              result->failed = true;
+            } else if (recognized.paragraphs.isEmpty()) {
+              result->message = index < 0
+                                    ? Filter::tr("docTR found no text. Existing results were kept.")
+                                    : Filter::tr("docTR found no text in this paragraph. Existing results were kept.");
+              result->skipped = m_forceDoctrRecognition;
+            } else {
+              const Dpi dpi(Dpm(result->image));
+              recognized.geometryKey = result->key;
+              recognized.rasterSize = result->image.size();
+              recognized.rasterDpiX = dpi.horizontal();
+              recognized.rasterDpiY = dpi.vertical();
+              recognized.elapsedMilliseconds = timer.elapsed();
+              if (index < 0) {
+                results.insert_or_assign(QStringLiteral("doctr"), std::move(recognized));
+              } else {
+                const auto translateParagraph = [&region](Paragraph& paragraph) {
+                  paragraph.box.translate(region.topLeft());
+                  for (Line& line : paragraph.lines) {
+                    line.box.translate(region.topLeft());
+                    for (Word& word : line.words) {
+                      word.box.translate(region.topLeft());
+                    }
+                  }
+                };
+                for (Paragraph& paragraph : recognized.paragraphs) {
+                  translateParagraph(paragraph);
+                }
+                auto& paragraphs = existing->second.paragraphs;
+                paragraphs.removeAt(index);
+                for (int i = recognized.paragraphs.size() - 1; i >= 0; --i) {
+                  paragraphs.insert(index, std::move(recognized.paragraphs[i]));
+                }
+                for (int i = 0; i < paragraphs.size(); ++i) {
+                  paragraphs[i].block = i;
+                }
+                existing->second.elapsedMilliseconds = recognized.elapsedMilliseconds;
+              }
+              result->message
+                  = index < 0
+                        ? Filter::tr("docTR result saved separately. Editable text and corrections were kept.")
+                        : Filter::tr("Selected docTR paragraph updated. Tesseract text and corrections were kept.");
+              result->changed = true;
+            }
+          }
         }
       }
     } else if (index >= 0 && page.model != QStringLiteral("tesseract")) {
