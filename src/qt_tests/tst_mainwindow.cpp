@@ -1490,10 +1490,6 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
     return document_ocr::fromXml(doc.elementsByTagName("document-ocr").at(0).toElement().firstChildElement("page"));
   };
   const PageId ocrPageId = window.allPages().pageAt(0).id();
-  window.requestDocumentOcrRecognition({ocrPageId}, true);
-  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
-  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
-  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
 
   editor()->projectLanguagesChanged(QStringLiteral("ces"));
   QPointer<document_ocr::Editor> old(editor());
@@ -1618,18 +1614,58 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.size(), 2);
 
   const PageId secondOcrPageId = window.allPages().pageAt(1).id();
+  editor()->setActiveModel(QStringLiteral("tesseract"));
+  const QByteArray noTextTesseractScript
+      = "#!/bin/sh\n"
+        "if [ \"$1\" = --list-langs ]; then printf 'List of available languages (1):\\nces\\n'; exit 0; fi\n"
+        "cat >/dev/null\n"
+        "printf '%s' '<html><body><div class=\"ocr_page\"></div></body></html>'\n";
+  QVERIFY(writeExecutable(tesseractPath, noTextTesseractScript));
+  window.requestDocumentOcrRecognition({secondOcrPageId}, false, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  const auto noTesseractPage = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
+  QVERIFY(noTesseractPage);
+  QVERIFY(noTesseractPage->paragraphs.isEmpty());
+  QCOMPARE(noTesseractPage->lastOcrAttempt, document_ocr::OcrAttemptStatus::NoText);
+
   old = editor();
   window.goToPage(secondOcrPageId);
   QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
   auto* pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
   QVERIFY(pageModelSelector);
-  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("tesseract"));
+  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
+  auto* noTextStatus = window.findChild<QLabel*>(QStringLiteral("documentOcrReviewStatus"));
+  auto* recognizeDoctr = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
+  QVERIFY(noTextStatus && recognizeDoctr);
+  QVERIFY(noTextStatus->text().contains(QStringLiteral("Tesseract found no text")));
+  QVERIFY(recognizeDoctr->isEnabled());
+  window.requestDocumentOcrRecognition({secondOcrPageId}, true, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  const auto doctrOnlyPage = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
+  QVERIFY(doctrOnlyPage);
+  QCOMPARE(doctrOnlyPage->lastOcrAttempt, document_ocr::OcrAttemptStatus::NoText);
+  QVERIFY(doctrOnlyPage->paragraphs.isEmpty());
+  QVERIFY(doctrOnlyPage->modelResults.find(QStringLiteral("doctr")) != doctrOnlyPage->modelResults.end());
+
+  old = editor();
+  window.goToPage(ocrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  old = editor();
+  window.goToPage(secondOcrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  QVERIFY(pageModelSelector);
+  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
   old = editor();
   window.goToPage(ocrPageId);
   QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
   pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
   QVERIFY(pageModelSelector);
-  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
+  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("tesseract"));
 
   const QByteArray partialScript
       = "#!/bin/sh\n"

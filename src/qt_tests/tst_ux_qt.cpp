@@ -641,7 +641,7 @@ void TestUxQt::testDocumentOcrControls() {
   QVERIFY(!editor.findChild<QCheckBox*>(QStringLiteral("documentOcrCompareOverlay")));
 }
 
-void TestUxQt::testDocumentOcrComparisonAndApply() {
+void TestUxQt::testDocumentOcrComparisonIsReadOnly() {
   document_ocr::Editor editor;
   QImage image(100, 100, QImage::Format_RGB32);
   image.fill(Qt::white);
@@ -690,22 +690,19 @@ void TestUxQt::testDocumentOcrComparisonAndApply() {
   QVERIFY(!tesseractView->extraSelections().isEmpty());
   QVERIFY(!doctrView->extraSelections().isEmpty());
   QVERIFY(!editedView->extraSelections().isEmpty());
+  QVERIFY(apply->isHidden());
   QVERIFY(!apply->isEnabled());
   QTextCursor cursor = doctrView->textCursor();
   cursor.select(QTextCursor::Document);
   doctrView->setTextCursor(cursor);
-  QVERIFY(apply->isEnabled());
+  QVERIFY(!apply->isEnabled());
   apply->click();
-  QVERIFY(changed);
-  QCOMPARE(changedPage.paragraphs.first().lines.first().words.first().text, QStringLiteral("doctr"));
-  QCOMPARE(changedPage.modelResults.at(QStringLiteral("tesseract")).paragraphs.first().lines.first().words.first().text,
-           QStringLiteral("tesseract"));
-  QCOMPARE(changedPage.modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
-           QStringLiteral("doctr"));
+  QVERIFY(!changed);
 
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-  changedPage.modelResults.at(QStringLiteral("doctr")).geometryKey = QByteArrayLiteral("old");
-  editor.display(image, changedPage, changedPage.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  document_ocr::Page stalePage = page;
+  stalePage.modelResults.at(QStringLiteral("doctr")).geometryKey = QByteArrayLiteral("old");
+  editor.display(image, stalePage, stalePage.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
   words->setCurrentItem(words->topLevelItem(0)->child(0));
   compare->click();
   dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
@@ -717,6 +714,29 @@ void TestUxQt::testDocumentOcrComparisonAndApply() {
   cursor.select(QTextCursor::Document);
   doctrView->setTextCursor(cursor);
   QVERIFY(!apply->isEnabled());
+}
+
+void TestUxQt::testDocumentOcrAllowsDoctrWithoutTesseract() {
+  document_ocr::Editor editor;
+  document_ocr::OptionsWidget options;
+  connect(&editor, &document_ocr::Editor::pageControlsChanged, &options, &document_ocr::OptionsWidget::setPageContext);
+  connect(&editor, &document_ocr::Editor::selectionChanged, &options,
+          &document_ocr::OptionsWidget::setSelectedParagraph);
+  QImage image(100, 100, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("geometry");
+  page.lastOcrAttempt = document_ocr::OcrAttemptStatus::NoText;
+  editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+
+  auto* modelSelector = editor.findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  auto* doctrButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
+  auto* reviewStatus = options.findChild<QLabel*>(QStringLiteral("documentOcrReviewStatus"));
+  QVERIFY(modelSelector && doctrButton && reviewStatus);
+  editor.setActiveModel(QStringLiteral("doctr"));
+  QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("doctr"));
+  QVERIFY(doctrButton->isEnabled());
+  QVERIFY(reviewStatus->text().contains(QStringLiteral("Tesseract found no text")));
 }
 
 void TestUxQt::testDocumentOcrActiveModelSelection() {
@@ -756,9 +776,6 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   doctr.geometryKey = page.geometryKey;
   doctr.paragraphs = {doctrParagraph};
   page.modelResults.emplace(QStringLiteral("doctr"), doctr);
-  document_ocr::Page changedPage;
-  connect(&editor, &document_ocr::Editor::edited, &editor,
-          [&](const document_ocr::Page& edited) { changedPage = edited; });
   editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
   pageContextUpdates.clear();
   selectionUpdates.clear();
@@ -789,8 +806,7 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   QVERIFY(dialog);
   auto* doctrView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
   auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyDoctrWord"));
-  auto* targetLabel = dialog->findChild<QLabel*>(QStringLiteral("documentOcrComparisonTarget"));
-  QVERIFY(doctrView && apply && targetLabel);
+  QVERIFY(doctrView && apply);
   QTextCursor cursor = doctrView->textCursor();
   const QString selectedText = QStringLiteral("docTR-result");
   const int selectedStart = doctrView->toPlainText().lastIndexOf(selectedText);
@@ -798,15 +814,15 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   cursor.setPosition(selectedStart);
   cursor.setPosition(selectedStart + selectedText.size(), QTextCursor::KeepAnchor);
   doctrView->setTextCursor(cursor);
-  QVERIFY2(apply->isEnabled(), qPrintable(targetLabel->text()));
+  QVERIFY(apply->isHidden());
+  QVERIFY(!apply->isEnabled());
   QVERIFY(pageContextUpdates.isEmpty());
   apply->click();
-  QCOMPARE(pageContextUpdates.size(), 1);
-  QCOMPARE(changedPage.paragraphs.first().lines.first().words.first().text, QStringLiteral("docTR-result"));
-  QCOMPARE(changedPage.paragraphs.first().lines.first().words.last().text, QStringLiteral("other"));
+  QVERIFY(pageContextUpdates.isEmpty());
 
-  changedPage.paragraphs.first().box.translate(120, 0);
-  editor.display(image, changedPage, changedPage.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  document_ocr::Page shiftedPage = page;
+  shiftedPage.paragraphs.first().box.translate(120, 0);
+  editor.display(image, shiftedPage, shiftedPage.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
   QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("doctr"));
   pageContextUpdates.clear();
   modelSelector->setCurrentIndex(0);
@@ -966,7 +982,7 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QVERIFY(recognizePage && recognizePage->isEnabled());
   QVERIFY(recognizeDoctr && recognizeDoctr->isEnabled());
   QVERIFY(recognizeParagraph && recognizeParagraph->isEnabled());
-  QVERIFY(correctWord && correctWord->isEnabled());
+  QVERIFY(correctWord && correctWord->isHidden() && !correctWord->isEnabled());
   QVERIFY(!checkbox->isChecked());
   document_ocr::ProjectStatistics statistics;
   statistics.totalPages = 5;
@@ -1025,7 +1041,7 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QVERIFY(recognizePage->isEnabled());
   QVERIFY(recognizeDoctr->isEnabled());
   QVERIFY(recognizeParagraph->isEnabled());
-  QVERIFY(correctWord->isEnabled());
+  QVERIFY(correctWord->isHidden() && !correctWord->isEnabled());
 
   QSignalSpy recognitionRequested(&options, &document_ocr::OptionsWidget::recognitionDialogRequested);
   QSignalSpy doctrBatchRequested(&options, &document_ocr::OptionsWidget::doctrBatchRecognitionRequested);

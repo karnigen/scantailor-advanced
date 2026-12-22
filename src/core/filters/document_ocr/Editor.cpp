@@ -444,39 +444,42 @@ class Editor::Impl {
     split->setSizes({800, 280});
 
     auto* group = new QGroupBox(tr("Paragraph"));
-    group->setToolTip(tr("Select paragraphs and inspect or edit their recognized words."));
+    group->setToolTip(tr("Select paragraphs and inspect their recognized words."));
     controls->addWidget(group);
     auto* section = new QVBoxLayout(group);
     section->addWidget(modelSelector);
     modelSelector->setObjectName(QStringLiteral("documentOcrModelSelector"));
-    modelSelector->setAccessibleName(tr("OCR engine"));
-    modelSelector->setToolTip(tr("Switch between Tesseract's editable paragraphs and the saved docTR result."));
-    modelSelector->addItem(tr("Tesseract (editable)"), QStringLiteral("tesseract"));
-    modelSelector->addItem(tr("docTR (reference)"), QStringLiteral("doctr"));
+    modelSelector->setAccessibleName(tr("OCR result"));
+    modelSelector->setToolTip(tr("Switch between the saved Tesseract and docTR results."));
+    modelSelector->addItem(tr("Tesseract"), QStringLiteral("tesseract"));
+    modelSelector->addItem(tr("docTR"), QStringLiteral("doctr"));
     section->addWidget(paragraphs);
     paragraphs->setObjectName(QStringLiteral("documentOcrParagraphs"));
     paragraphs->setAccessibleName(tr("Selected paragraph"));
-    paragraphs->setToolTip(tr("Choose the paragraph to review or edit."));
+    paragraphs->setToolTip(tr("Choose the paragraph to inspect."));
     paragraphs->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     section->addWidget(words);
     words->setObjectName(QStringLiteral("documentOcrWords"));
     words->setHeaderLabel(tr("Lines and words"));
     words->setAccessibleName(tr("Recognized text"));
-    words->setToolTip(tr("Select a line or word. Double-click a word to correct it."));
+    words->setToolTip(tr("Select a line or word to inspect its location."));
     words->setMinimumHeight(120);
     editWord = button(section, tr("Correct word…"), tr("Edit the selected OCR word."), [this] { correctWord(); });
     editWord->setObjectName(QStringLiteral("documentOcrCorrectWord"));
+    editWord->setVisible(manualEditingEnabled);
     splitParagraph
         = button(section, tr("Split before selection"), tr("Split this paragraph before the selected line or word."),
                  [this] { splitAtSelection(); });
     splitParagraph->setObjectName(QStringLiteral("documentOcrSplitParagraph"));
+    splitParagraph->setVisible(manualEditingEnabled);
     compare = button(section, tr("Compare OCR results…"),
-                     tr("Compare original Tesseract and docTR results with the editable text."),
+                     tr("Compare the saved Tesseract and docTR results with the current page text."),
                      [this] { compareResults(); });
     compare->setObjectName(QStringLiteral("documentOcrCompareResults"));
     controls->addStretch();
     connect(modelSelector, &QComboBox::currentIndexChanged, &owner, [this](const int index) {
-      if (index == 1 && page.modelResults.find(QStringLiteral("doctr")) == page.modelResults.end()) {
+      if (index == 1 && page.modelResults.find(QStringLiteral("doctr")) == page.modelResults.end()
+          && page.lastOcrAttempt != OcrAttemptStatus::NoText) {
         return;
       }
       const QRect previousBox = selectedParagraphBox();
@@ -574,7 +577,7 @@ class Editor::Impl {
     if (page.paragraphs.isEmpty() && !page.stale) {
       emit owner.recognizePage(project);
     } else {
-      overwrite(tr("Recognizing this page replaces all its OCR paragraphs, splits and manual corrections."), [this] {
+      overwrite(tr("Rerunning Tesseract replaces its current OCR result for this page."), [this] {
         if (!page.confirmed) {
           emit owner.recognizePage(project);
         }
@@ -583,7 +586,7 @@ class Editor::Impl {
   }
 
   void recognizeDoctrFromOptions() {
-    if (!page.confirmed && !page.stale && page.model == QStringLiteral("tesseract") && !page.paragraphs.isEmpty()) {
+    if (!page.confirmed && (!page.stale || page.paragraphs.isEmpty())) {
       emit owner.recognizeDoctr();
     }
   }
@@ -610,23 +613,19 @@ class Editor::Impl {
       return;
     }
     if (doctrActive) {
-      overwrite(
-          tr("Rerunning docTR replaces its saved result for this paragraph. Tesseract text and manual corrections "
-             "are kept."),
-          [this] {
-            if (!page.confirmed && view->paragraph >= 0 && view->paragraph < activeParagraphs().size()) {
-              emit owner.recognizeDoctrParagraph(view->paragraph);
-            }
-          });
+      overwrite(tr("Rerunning docTR replaces its saved result for this paragraph. The Tesseract result is kept."),
+                [this] {
+                  if (!page.confirmed && view->paragraph >= 0 && view->paragraph < activeParagraphs().size()) {
+                    emit owner.recognizeDoctrParagraph(view->paragraph);
+                  }
+                });
       return;
     }
-    overwrite(tr("Recognizing this paragraph replaces its text, including manual corrections. Other paragraphs are "
-                 "kept."),
-              [this] {
-                if (!page.confirmed) {
-                  emit owner.recognizeParagraph(view->paragraph, effective());
-                }
-              });
+    overwrite(tr("Rerunning Tesseract replaces this paragraph. Other paragraphs are kept."), [this] {
+      if (!page.confirmed) {
+        emit owner.recognizeParagraph(view->paragraph, effective());
+      }
+    });
   }
 
   void setPageConfirmed(const bool confirmed) {
@@ -655,11 +654,12 @@ class Editor::Impl {
   void refreshModelSelector() {
     const auto result = page.modelResults.find(QStringLiteral("doctr"));
     const bool hasDoctr = result != page.modelResults.end() && !result->second.paragraphs.isEmpty();
+    const bool tesseractFoundNoText = page.paragraphs.isEmpty() && page.lastOcrAttempt == OcrAttemptStatus::NoText;
     if (auto* model = qobject_cast<QStandardItemModel*>(modelSelector->model())) {
       if (auto* item = model->item(1)) {
-        item->setEnabled(hasDoctr);
-        item->setToolTip(hasDoctr ? tr("Show the saved docTR paragraphs.")
-                                  : tr("Run docTR on this page before switching to its paragraphs."));
+        item->setEnabled(hasDoctr || tesseractFoundNoText);
+        item->setToolTip(hasDoctr ? tr("Show the saved docTR result.")
+                                  : tr("Tesseract found no text. Run docTR to try another OCR engine."));
       }
     }
     const QSignalBlocker guard(modelSelector);
@@ -721,8 +721,9 @@ class Editor::Impl {
     const QList<Paragraph>& visible = activeParagraphs();
     const bool selected = view->paragraph >= 0 && view->paragraph < visible.size();
     paragraphs->setEnabled(selected);
-    editWord->setEnabled(!doctrActive && !page.confirmed && view->word >= 0);
-    splitParagraph->setEnabled(!doctrActive && !page.confirmed && (view->line > 0 || view->word > 0));
+    editWord->setEnabled(manualEditingEnabled && !doctrActive && !page.confirmed && view->word >= 0);
+    splitParagraph->setEnabled(manualEditingEnabled && !doctrActive && !page.confirmed
+                               && (view->line > 0 || view->word > 0));
     compare->setEnabled(!page.paragraphs.isEmpty() || !activeParagraphs().isEmpty());
     emit owner.selectionChanged(view->paragraph, doctrActive ? QStringLiteral("doctr") : QStringLiteral("tesseract"));
     view->viewport()->update();
@@ -770,7 +771,7 @@ class Editor::Impl {
   }
 
   void correctWord() {
-    if (doctrActive || page.confirmed || view->word < 0) {
+    if (!manualEditingEnabled || doctrActive || page.confirmed || view->word < 0) {
       return;
     }
     input(tr("Correct word"), tr("Text:"), page.paragraphs[view->paragraph].lines[view->line].words[view->word].text,
@@ -778,14 +779,15 @@ class Editor::Impl {
   }
 
   void replaceSelectedWord(const QString& value) {
-    if (doctrActive || page.confirmed || view->paragraph < 0 || view->line < 0 || view->word < 0) {
+    if (!manualEditingEnabled || doctrActive || page.confirmed || view->paragraph < 0 || view->line < 0
+        || view->word < 0) {
       return;
     }
     replaceWordAt(view->paragraph, view->line, view->word, value);
   }
 
   void replaceWordAt(const int paragraph, const int lineIndex, const int wordIndex, const QString& value) {
-    if (page.confirmed || paragraph < 0 || paragraph >= page.paragraphs.size() || lineIndex < 0
+    if (!manualEditingEnabled || page.confirmed || paragraph < 0 || paragraph >= page.paragraphs.size() || lineIndex < 0
         || lineIndex >= page.paragraphs[paragraph].lines.size() || wordIndex < 0
         || wordIndex >= page.paragraphs[paragraph].lines[lineIndex].words.size()) {
       return;
@@ -854,8 +856,9 @@ class Editor::Impl {
     dialog->resize(1050, 620);
     auto* layout = new QVBoxLayout(dialog);
     auto* description = new QLabel(
-        tr("Yellow: differences between OCR engines. Blue: differences between the Tesseract original and editable "
-           "text. Words are compared by overlapping boxes; different segmentation may produce additional highlights."),
+        tr("Yellow: differences between OCR engines. Blue: differences between the Tesseract original and current "
+           "page text. Words are compared by overlapping boxes; different segmentation may produce additional "
+           "highlights."),
         dialog);
     description->setWordWrap(true);
     layout->addWidget(description);
@@ -898,7 +901,7 @@ class Editor::Impl {
                                          : tr("docTR original not available"),
                     QStringLiteral("documentOcrCompareDoctr"), alternativeText);
     auto* editedView
-        = addColumn(tr("Editable text (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
+        = addColumn(tr("Current page text (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
 
     QList<QTextEdit::ExtraSelection> originalHighlights;
     QList<QTextEdit::ExtraSelection> alternativeHighlights;
@@ -941,16 +944,18 @@ class Editor::Impl {
                                                    .text
                                              : QString();
     auto* targetLabel = new QLabel(editableSelection ? tr("Selected editable word: %1").arg(target)
-                                                     : tr("Select a word that matches an editable Tesseract word."),
+                                                     : tr("Select a Tesseract word to compare it with docTR."),
                                    dialog);
     targetLabel->setObjectName(QStringLiteral("documentOcrComparisonTarget"));
     targetLabel->setTextFormat(Qt::PlainText);
     targetLabel->setWordWrap(true);
+    targetLabel->setVisible(manualEditingEnabled);
     layout->addWidget(targetLabel);
     auto* actions = new QHBoxLayout;
     layout->addLayout(actions);
     auto* apply = new QPushButton(tr("Replace selected word with docTR selection"), dialog);
     apply->setObjectName(QStringLiteral("documentOcrApplyDoctrWord"));
+    apply->setVisible(manualEditingEnabled);
     actions->addWidget(apply);
     auto* close = new QPushButton(tr("Close"), dialog);
     actions->addWidget(close);
@@ -958,7 +963,8 @@ class Editor::Impl {
       const QString text = alternativeView->textCursor().selectedText();
       const bool singleWord
           = !text.isEmpty() && std::none_of(text.cbegin(), text.cend(), [](QChar c) { return c.isSpace(); });
-      apply->setEnabled(editableSelection.has_value() && alternativeCurrent && !page.confirmed && singleWord);
+      apply->setEnabled(manualEditingEnabled && editableSelection.has_value() && alternativeCurrent && !page.confirmed
+                        && singleWord);
     };
     connect(alternativeView, &QPlainTextEdit::selectionChanged, dialog, updateApply);
     connect(apply, &QPushButton::clicked, dialog, [this, dialog, alternativeView, editableSelection] {
@@ -974,7 +980,7 @@ class Editor::Impl {
   }
 
   void splitAtSelection() {
-    if (doctrActive || page.confirmed) {
+    if (!manualEditingEnabled || doctrActive || page.confirmed) {
       return;
     }
     const int p = view->paragraph;
@@ -1027,6 +1033,7 @@ class Editor::Impl {
   QPushButton* splitParagraph;
   QPushButton* compare;
   bool doctrActive = false;
+  static constexpr bool manualEditingEnabled = false;
 };
 
 Editor::Editor(QWidget* parent) : QWidget(parent), m_impl(std::make_unique<Impl>(*this)) {}

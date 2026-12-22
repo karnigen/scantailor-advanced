@@ -398,12 +398,17 @@ class Task::Result final : public FilterResult {
     owner->m_selectionConnection = QObject::connect(editor, &Editor::selectionChanged, owner->m_options.get(),
                                                     &OptionsWidget::setSelectedParagraph);
     editor->display(image, page, key, owner->m_languages, languages, message);
-    const QString modelToActivate = preferredModel.isEmpty() ? owner->m_activeModel : preferredModel;
+    const bool tesseractFoundNoText = page.paragraphs.isEmpty() && page.lastOcrAttempt == OcrAttemptStatus::NoText;
+    const QString modelToActivate = tesseractFoundNoText       ? QStringLiteral("doctr")
+                                    : preferredModel.isEmpty() ? owner->m_activeModel
+                                                               : preferredModel;
     const auto doctrResult = page.modelResults.find(QStringLiteral("doctr"));
-    if (modelToActivate == QStringLiteral("doctr") && doctrResult != page.modelResults.end()
-        && !doctrResult->second.paragraphs.isEmpty()) {
+    const bool hasDoctrResult = doctrResult != page.modelResults.end() && !doctrResult->second.paragraphs.isEmpty();
+    if (modelToActivate == QStringLiteral("doctr") && (hasDoctrResult || tesseractFoundNoText)) {
       editor->setActiveModel(QStringLiteral("doctr"));
-      owner->m_activeModel = QStringLiteral("doctr");
+      if (!tesseractFoundNoText || !preferredModel.isEmpty()) {
+        owner->m_activeModel = QStringLiteral("doctr");
+      }
     } else {
       editor->setActiveModel(QStringLiteral("tesseract"));
       if (modelToActivate == QStringLiteral("tesseract")) {
@@ -622,76 +627,71 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
       recordAttemptFailure();
     } else if (m_request && m_request->doctr) {
-      if (page.model != QStringLiteral("tesseract") || page.paragraphs.isEmpty()) {
-        result->message = Filter::tr("Run full-page Tesseract OCR on the current image before using docTR.");
-        result->skipped = m_forceDoctrRecognition;
-      } else if (page.stale || page.geometryKey != result->key) {
-        result->message = Filter::tr("Tesseract OCR is outdated for the current page. Run it again before docTR.");
-        result->skipped = m_forceDoctrRecognition;
+      auto& results = page.modelResults;
+      auto existing = results.find(QStringLiteral("doctr"));
+      if (index >= 0
+          && (existing == results.end() || existing->second.geometryKey != result->key
+              || index >= existing->second.paragraphs.size())) {
+        result->message = Filter::tr("The selected docTR paragraph is no longer available. Review the current page.");
       } else {
-        auto& results = page.modelResults;
-        auto existing = results.find(QStringLiteral("doctr"));
-        if (index >= 0
-            && (existing == results.end() || existing->second.geometryKey != result->key
-                || index >= existing->second.paragraphs.size())) {
-          result->message = Filter::tr("The selected docTR paragraph is no longer available. Review the current page.");
+        const QRect region = index < 0 ? result->image.rect()
+                                       : existing->second.paragraphs[index].box.intersected(result->image.rect());
+        if (region.isEmpty()) {
+          result->message = Filter::tr("The selected docTR paragraph has no area on the current page.");
         } else {
-          const QRect region = index < 0 ? result->image.rect()
-                                         : existing->second.paragraphs[index].box.intersected(result->image.rect());
-          if (region.isEmpty()) {
-            result->message = Filter::tr("The selected docTR paragraph has no area on the current page.");
+          OcrModelResult recognized;
+          QString error;
+          QElapsedTimer timer;
+          timer.start();
+          const QString executable = ApplicationSettings::getInstance().getExternalToolSettings().doctrExecutable();
+          if (!recognizeDoctr(result->image.copy(region), executable, recognized, error, status)) {
+            result->message = error;
+            result->failed = true;
+          } else if (recognized.paragraphs.isEmpty()) {
+            result->message = index < 0
+                                  ? Filter::tr("docTR found no text. Existing results were kept.")
+                                  : Filter::tr("docTR found no text in this paragraph. Existing results were kept.");
+            result->skipped = m_forceDoctrRecognition;
           } else {
-            OcrModelResult recognized;
-            QString error;
-            QElapsedTimer timer;
-            timer.start();
-            const QString executable = ApplicationSettings::getInstance().getExternalToolSettings().doctrExecutable();
-            if (!recognizeDoctr(result->image.copy(region), executable, recognized, error, status)) {
-              result->message = error;
-              result->failed = true;
-            } else if (recognized.paragraphs.isEmpty()) {
-              result->message = index < 0
-                                    ? Filter::tr("docTR found no text. Existing results were kept.")
-                                    : Filter::tr("docTR found no text in this paragraph. Existing results were kept.");
-              result->skipped = m_forceDoctrRecognition;
-            } else {
-              const Dpi dpi(Dpm(result->image));
-              recognized.geometryKey = result->key;
-              recognized.rasterSize = result->image.size();
-              recognized.rasterDpiX = dpi.horizontal();
-              recognized.rasterDpiY = dpi.vertical();
-              recognized.elapsedMilliseconds = timer.elapsed();
-              if (index < 0) {
-                results.insert_or_assign(QStringLiteral("doctr"), std::move(recognized));
-              } else {
-                const auto translateParagraph = [&region](Paragraph& paragraph) {
-                  paragraph.box.translate(region.topLeft());
-                  for (Line& line : paragraph.lines) {
-                    line.box.translate(region.topLeft());
-                    for (Word& word : line.words) {
-                      word.box.translate(region.topLeft());
-                    }
-                  }
-                };
-                for (Paragraph& paragraph : recognized.paragraphs) {
-                  translateParagraph(paragraph);
-                }
-                auto& paragraphs = existing->second.paragraphs;
-                paragraphs.removeAt(index);
-                for (int i = recognized.paragraphs.size() - 1; i >= 0; --i) {
-                  paragraphs.insert(index, std::move(recognized.paragraphs[i]));
-                }
-                for (int i = 0; i < paragraphs.size(); ++i) {
-                  paragraphs[i].block = i;
-                }
-                existing->second.elapsedMilliseconds = recognized.elapsedMilliseconds;
+            const Dpi dpi(Dpm(result->image));
+            recognized.geometryKey = result->key;
+            recognized.rasterSize = result->image.size();
+            recognized.rasterDpiX = dpi.horizontal();
+            recognized.rasterDpiY = dpi.vertical();
+            recognized.elapsedMilliseconds = timer.elapsed();
+            if (index < 0) {
+              results.insert_or_assign(QStringLiteral("doctr"), std::move(recognized));
+              if (page.paragraphs.isEmpty()) {
+                page.geometryKey = result->key;
+                page.rasterSize = result->image.size();
+                page.stale = false;
               }
-              result->message
-                  = index < 0
-                        ? Filter::tr("docTR result saved separately. Editable text and corrections were kept.")
-                        : Filter::tr("Selected docTR paragraph updated. Tesseract text and corrections were kept.");
-              result->changed = true;
+            } else {
+              const auto translateParagraph = [&region](Paragraph& paragraph) {
+                paragraph.box.translate(region.topLeft());
+                for (Line& line : paragraph.lines) {
+                  line.box.translate(region.topLeft());
+                  for (Word& word : line.words) {
+                    word.box.translate(region.topLeft());
+                  }
+                }
+              };
+              for (Paragraph& paragraph : recognized.paragraphs) {
+                translateParagraph(paragraph);
+              }
+              auto& paragraphs = existing->second.paragraphs;
+              paragraphs.removeAt(index);
+              for (int i = recognized.paragraphs.size() - 1; i >= 0; --i) {
+                paragraphs.insert(index, std::move(recognized.paragraphs[i]));
+              }
+              for (int i = 0; i < paragraphs.size(); ++i) {
+                paragraphs[i].block = i;
+              }
+              existing->second.elapsedMilliseconds = recognized.elapsedMilliseconds;
             }
+            result->message = index < 0 ? Filter::tr("docTR result saved separately. Tesseract text was not changed.")
+                                        : Filter::tr("Selected docTR paragraph updated.");
+            result->changed = true;
           }
         }
       }
@@ -713,6 +713,14 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           result->message = Filter::tr("No text was found. Existing text was kept.");
           if (index < 0) {
             page.lastOcrAttempt = OcrAttemptStatus::NoText;
+            if (page.paragraphs.isEmpty()) {
+              const Dpi dpi(Dpm(result->image));
+              page.geometryKey = result->key;
+              page.rasterSize = result->image.size();
+              page.rasterDpiX = dpi.horizontal();
+              page.rasterDpiY = dpi.vertical();
+              page.stale = false;
+            }
             page.recognitionStatistics = statistics;
             page.hasRecognitionStatistics = true;
             statisticsPersisted = true;

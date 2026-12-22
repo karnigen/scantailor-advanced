@@ -62,8 +62,7 @@ OptionsWidget::OptionsWidget()
       tr("Choose pages for Tesseract. Confirmed pages and pages with current Tesseract OCR are skipped by default."));
   m_recognizeDoctrPages->setObjectName(QStringLiteral("documentOcrBatchRecognizeDoctr"));
   m_recognizeDoctrPages->setToolTip(
-      tr("Choose pages for docTR. Pages without current full-page Tesseract OCR, confirmed pages, and pages with "
-         "current docTR results are skipped by default."));
+      tr("Choose pages for docTR. Confirmed pages and pages with current docTR results are skipped by default."));
   pageLayout->addWidget(m_status);
   pageLayout->addWidget(m_review);
   m_status->setObjectName(QStringLiteral("documentOcrStatus"));
@@ -79,7 +78,7 @@ OptionsWidget::OptionsWidget()
   m_recognizePage->setObjectName(QStringLiteral("documentOcrRecognizePage"));
   m_recognizePage->setToolTip(tr("Run full-page OCR on this page."));
   m_recognizeDoctr->setObjectName(QStringLiteral("documentOcrRecognizeDoctr"));
-  m_recognizeDoctr->setToolTip(tr("Run docTR separately without changing the editable Tesseract text."));
+  m_recognizeDoctr->setToolTip(tr("Run full-page docTR OCR independently of Tesseract."));
   m_runStats->setObjectName(QStringLiteral("documentOcrRunStatistics"));
   m_runStats->setAccessibleName(tr("OCR run statistics"));
   m_runStats->setWordWrap(true);
@@ -348,11 +347,10 @@ void OptionsWidget::refreshPageControls() {
   m_recognizePage->setToolTip(locked                          ? tr("Unconfirm this page before rerunning OCR.")
                               : available(m_projectLanguages) ? tr("Run full-page OCR on the current page.")
                                                               : tr("Select installed project OCR languages first."));
-  m_recognizeDoctr->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive && !m_page.stale
-                               && m_page.model == QStringLiteral("tesseract") && !m_page.paragraphs.isEmpty());
-  m_recognizeDoctr->setToolTip(
-      locked ? tr("Unconfirm this page before running docTR.")
-             : tr("Run docTR separately after Tesseract. The editable text and corrections are kept."));
+  m_recognizeDoctr->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive
+                               && (!m_page.stale || m_page.paragraphs.isEmpty()));
+  m_recognizeDoctr->setToolTip(locked ? tr("Unconfirm this page before running docTR.")
+                                      : tr("Run full-page docTR OCR independently of Tesseract."));
   m_confirm->setEnabled(m_hasPageContext && m_hasImage && !m_recognitionActive
                         && (locked || (!m_page.stale && !m_page.paragraphs.isEmpty())));
   {
@@ -363,9 +361,11 @@ void OptionsWidget::refreshPageControls() {
 
   m_status->setText(m_statusMessage);
   m_status->setVisible(!m_statusMessage.isEmpty());
+  const bool tesseractFoundNoText = m_page.paragraphs.isEmpty() && m_page.lastOcrAttempt == OcrAttemptStatus::NoText;
   const QString reviewMessage
-      = !m_hasPageContext ? QString()
-        : m_page.stale    ? tr("Stale OCR: page geometry changed. Recognize the page again to align the text.")
+      = !m_hasPageContext      ? QString()
+        : m_page.stale         ? tr("Stale OCR: page geometry changed. Recognize the page again to align the text.")
+        : tesseractFoundNoText ? tr("Tesseract found no text.")
         : m_page.paragraphs.isEmpty() ? tr("No OCR paragraphs.")
                                       : QString();
   m_review->setText(reviewMessage);
@@ -384,7 +384,7 @@ void OptionsWidget::refreshPageControls() {
   if (m_hasPageContext && doctr != m_page.modelResults.end()) {
     statistics.append(m_page.stale || doctr->second.geometryKey != m_page.geometryKey
                           ? tr("docTR: saved result is from a different OCR input.")
-                          : tr("docTR: a separate result is saved; editable text was not changed."));
+                          : tr("docTR: a separate result is saved; Tesseract text was not changed."));
   }
   m_runStats->setText(statistics.join(QLatin1Char('\n')));
   m_runStats->setVisible(!statistics.isEmpty());
@@ -409,19 +409,16 @@ void OptionsWidget::refreshParagraphControls() {
   const bool locked = m_hasPageContext && m_page.confirmed;
   m_paragraphLanguages->setEnabled(selected && !doctrSelected && !locked && !m_recognitionActive);
   m_recognizeParagraph->setText(doctrSelected ? tr("Recognize docTR paragraph") : tr("Recognize Tesseract paragraph"));
-  m_recognizeParagraph->setEnabled(selected && m_hasImage && !m_page.stale && !m_recognitionActive && !locked
-                                   && (doctrSelected
-                                           ? doctrCurrent && m_page.model == QStringLiteral("tesseract")
-                                           : m_page.model == QStringLiteral("tesseract") && available(languages)));
-  m_recognizeParagraph->setToolTip(
-      locked ? tr("Unconfirm this page before rerunning OCR.")
-      : doctrSelected
-          ? tr("Run docTR on the selected docTR paragraph. Tesseract text and corrections are kept.")
-          : tr("Rerun Tesseract on the selected paragraph; its text, including manual corrections, is replaced."));
+  m_recognizeParagraph->setEnabled(
+      selected && m_hasImage && !m_page.stale && !m_recognitionActive && !locked
+      && (doctrSelected ? doctrCurrent : m_page.model == QStringLiteral("tesseract") && available(languages)));
+  m_recognizeParagraph->setToolTip(locked          ? tr("Unconfirm this page before rerunning OCR.")
+                                   : doctrSelected ? tr("Run docTR on the selected docTR paragraph.")
+                                                   : tr("Rerun Tesseract on the selected paragraph."));
   m_paragraphInfo->setVisible(selected);
   if (selected) {
     if (doctrSelected) {
-      m_paragraphInfo->setText(tr("docTR paragraph %1 (read-only reference).").arg(m_selectedParagraph + 1));
+      m_paragraphInfo->setText(tr("docTR paragraph %1.").arg(m_selectedParagraph + 1));
     } else {
       const Paragraph& paragraph = m_page.paragraphs[m_selectedParagraph];
       m_paragraphInfo->setText(
