@@ -480,8 +480,13 @@ class Editor::Impl {
         return;
       }
       const QRect previousBox = selectedParagraphBox();
+      const int previousIndex = view->paragraph;
       doctrActive = index == 1;
-      const int corresponding = correspondingParagraph(previousBox, activeParagraphs());
+      const QList<Paragraph>& visible = activeParagraphs();
+      int corresponding = correspondingParagraph(previousBox, visible);
+      if (corresponding < 0 && !visible.isEmpty()) {
+        corresponding = std::clamp(previousIndex, 0, int(visible.size()) - 1);
+      }
       rebuild(corresponding);
     });
     connect(paragraphs, &QComboBox::currentIndexChanged, &owner, [this](int p) { select(p); });

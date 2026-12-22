@@ -764,10 +764,11 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   selectionUpdates.clear();
 
   auto* modelSelector = editor.findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  auto* paragraphSelector = editor.findChild<QComboBox*>(QStringLiteral("documentOcrParagraphs"));
   auto* words = editor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
   auto* compare = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
   auto* recognizeParagraph = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph"));
-  QVERIFY(modelSelector && words && compare && recognizeParagraph);
+  QVERIFY(modelSelector && paragraphSelector && words && compare && recognizeParagraph);
   QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("tesseract"));
   modelSelector->setCurrentIndex(1);
   QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("doctr"));
@@ -804,8 +805,14 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   QCOMPARE(changedPage.paragraphs.first().lines.first().words.first().text, QStringLiteral("docTR-result"));
   QCOMPARE(changedPage.paragraphs.first().lines.first().words.last().text, QStringLiteral("other"));
 
+  changedPage.paragraphs.first().box.translate(120, 0);
+  editor.display(image, changedPage, changedPage.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("doctr"));
   pageContextUpdates.clear();
   modelSelector->setCurrentIndex(0);
+  QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("tesseract"));
+  QVERIFY(paragraphSelector->isEnabled());
+  QCOMPARE(paragraphSelector->currentIndex(), 0);
   words->setCurrentItem(words->topLevelItem(0)->child(0));
   selectionUpdates.clear();
   words->setCurrentItem(words->topLevelItem(0)->child(1));
