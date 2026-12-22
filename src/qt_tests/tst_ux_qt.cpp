@@ -723,42 +723,45 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   document_ocr::Editor editor;
   document_ocr::OptionsWidget options;
   connect(&editor, &document_ocr::Editor::pageControlsChanged, &options, &document_ocr::OptionsWidget::setPageContext);
+  connect(&editor, &document_ocr::Editor::selectionChanged, &options,
+          &document_ocr::OptionsWidget::setSelectedParagraph);
+  QSignalSpy pageContextUpdates(&editor, &document_ocr::Editor::pageControlsChanged);
+  QSignalSpy selectionUpdates(&editor, &document_ocr::Editor::selectionChanged);
   QImage image(240, 100, QImage::Format_RGB32);
   image.fill(Qt::white);
 
-  document_ocr::Paragraph tesseractFirst;
-  tesseractFirst.box = QRect(10, 10, 50, 25);
-  tesseractFirst.lines.append(
-      document_ocr::Line{tesseractFirst.box, 0, 0, {{QStringLiteral("manual"), QRect(12, 12, 40, 20)}}});
-  document_ocr::Paragraph tesseractSecond;
-  tesseractSecond.box = QRect(120, 10, 50, 25);
-  tesseractSecond.lines.append(
-      document_ocr::Line{tesseractSecond.box, 0, 0, {{QStringLiteral("other"), QRect(122, 12, 40, 20)}}});
-
-  document_ocr::Paragraph doctrFirst;
-  doctrFirst.box = tesseractSecond.box;
-  doctrFirst.lines.append(
-      document_ocr::Line{doctrFirst.box, 0, 0, {{QStringLiteral("docTR-other"), QRect(122, 12, 40, 20)}}});
-  document_ocr::Paragraph doctrSecond;
-  doctrSecond.box = tesseractFirst.box;
-  doctrSecond.lines.append(
-      document_ocr::Line{doctrSecond.box, 0, 0, {{QStringLiteral("docTR-result"), QRect(12, 12, 40, 20)}}});
+  const QRect paragraphBox(10, 10, 100, 25);
+  const QRect firstWordBox(12, 12, 40, 20);
+  const QRect secondWordBox(62, 12, 40, 20);
+  document_ocr::Paragraph tesseractParagraph;
+  tesseractParagraph.box = paragraphBox;
+  tesseractParagraph.lines.append(document_ocr::Line{
+      paragraphBox, 0, 0, {{QStringLiteral("manual"), firstWordBox}, {QStringLiteral("other"), secondWordBox}}});
+  document_ocr::Paragraph doctrParagraph;
+  doctrParagraph.box = paragraphBox;
+  doctrParagraph.lines.append(document_ocr::Line{
+      paragraphBox,
+      0,
+      0,
+      {{QStringLiteral("docTR-other"), secondWordBox}, {QStringLiteral("docTR-result"), firstWordBox}}});
 
   document_ocr::Page page;
   page.geometryKey = QByteArrayLiteral("current");
-  page.paragraphs = {tesseractFirst, tesseractSecond};
+  page.paragraphs = {tesseractParagraph};
   document_ocr::OcrModelResult tesseract;
   tesseract.geometryKey = page.geometryKey;
   tesseract.paragraphs = page.paragraphs;
   page.modelResults.emplace(QStringLiteral("tesseract"), tesseract);
   document_ocr::OcrModelResult doctr;
   doctr.geometryKey = page.geometryKey;
-  doctr.paragraphs = {doctrFirst, doctrSecond};
+  doctr.paragraphs = {doctrParagraph};
   page.modelResults.emplace(QStringLiteral("doctr"), doctr);
   document_ocr::Page changedPage;
   connect(&editor, &document_ocr::Editor::edited, &editor,
           [&](const document_ocr::Page& edited) { changedPage = edited; });
   editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  pageContextUpdates.clear();
+  selectionUpdates.clear();
 
   auto* modelSelector = editor.findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
   auto* words = editor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
@@ -769,11 +772,17 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   modelSelector->setCurrentIndex(1);
   QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("doctr"));
   QVERIFY(words->topLevelItem(0));
-  QCOMPARE(words->topLevelItem(0)->text(0), QStringLiteral("docTR-result"));
+  QCOMPARE(words->topLevelItem(0)->text(0), QStringLiteral("docTR-other docTR-result"));
   QCOMPARE(recognizeParagraph->text(), QStringLiteral("Recognize docTR paragraph"));
   QVERIFY(recognizeParagraph->isEnabled());
 
+  words->expandAll();
+  words->setCurrentItem(words->topLevelItem(0)->child(1));
+  selectionUpdates.clear();
   words->setCurrentItem(words->topLevelItem(0)->child(0));
+  QVERIFY(!selectionUpdates.isEmpty());
+  QVERIFY(pageContextUpdates.isEmpty());
+  words->setCurrentItem(words->topLevelItem(0)->child(1));
   compare->click();
   auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
   QVERIFY(dialog);
@@ -789,9 +798,19 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   cursor.setPosition(selectedStart + selectedText.size(), QTextCursor::KeepAnchor);
   doctrView->setTextCursor(cursor);
   QVERIFY2(apply->isEnabled(), qPrintable(targetLabel->text()));
+  QVERIFY(pageContextUpdates.isEmpty());
   apply->click();
+  QCOMPARE(pageContextUpdates.size(), 1);
   QCOMPARE(changedPage.paragraphs.first().lines.first().words.first().text, QStringLiteral("docTR-result"));
-  QCOMPARE(changedPage.paragraphs.last().lines.first().words.first().text, QStringLiteral("other"));
+  QCOMPARE(changedPage.paragraphs.first().lines.first().words.last().text, QStringLiteral("other"));
+
+  pageContextUpdates.clear();
+  modelSelector->setCurrentIndex(0);
+  words->setCurrentItem(words->topLevelItem(0)->child(0));
+  selectionUpdates.clear();
+  words->setCurrentItem(words->topLevelItem(0)->child(1));
+  QVERIFY(!selectionUpdates.isEmpty());
+  QVERIFY(pageContextUpdates.isEmpty());
 }
 
 void TestUxQt::testDocumentOcrComparisonUsesGeometry() {

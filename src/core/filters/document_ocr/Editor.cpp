@@ -538,6 +538,7 @@ class Editor::Impl {
     statusMessage = message;
     refreshModelSelector();
     rebuild(newImage ? 0 : view->paragraph);
+    publishPageContext();
   }
 
   void setActiveModel(const QString& model) {
@@ -555,6 +556,7 @@ class Editor::Impl {
       if (result != project) {
         project = result;
         refresh();
+        publishPageContext();
         emit owner.projectLanguagesChanged(project);
       }
     }));
@@ -626,6 +628,7 @@ class Editor::Impl {
     if (page.confirmed != confirmed) {
       page.confirmed = confirmed;
       refresh();
+      publishPageContext();
       emit owner.edited(page);
     }
   }
@@ -716,10 +719,14 @@ class Editor::Impl {
     editWord->setEnabled(!doctrActive && !page.confirmed && view->word >= 0);
     splitParagraph->setEnabled(!doctrActive && !page.confirmed && (view->line > 0 || view->word > 0));
     compare->setEnabled(!page.paragraphs.isEmpty() || !activeParagraphs().isEmpty());
+    emit owner.selectionChanged(view->paragraph, doctrActive ? QStringLiteral("doctr") : QStringLiteral("tesseract"));
+    view->viewport()->update();
+  }
+
+  void publishPageContext() {
     emit owner.pageControlsChanged(page, project, installed, view->paragraph,
                                    doctrActive ? QStringLiteral("doctr") : QStringLiteral("tesseract"), hasImage,
                                    statusMessage);
-    view->viewport()->update();
   }
 
   void open(QDialog* dialog) {
@@ -994,6 +1001,7 @@ class Editor::Impl {
   void changed() {
     page.confirmed = false;
     refresh();
+    publishPageContext();
     emit owner.edited(page);
   }
 

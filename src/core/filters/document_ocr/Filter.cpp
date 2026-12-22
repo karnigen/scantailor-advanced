@@ -361,9 +361,12 @@ class Task::Result final : public FilterResult {
     }
     auto* editor = new Editor;
     QObject::disconnect(owner->m_pageContextConnection);
+    QObject::disconnect(owner->m_selectionConnection);
     owner->m_editor = editor;
     owner->m_pageContextConnection = QObject::connect(editor, &Editor::pageControlsChanged, owner->m_options.get(),
                                                       &OptionsWidget::setPageContext);
+    owner->m_selectionConnection = QObject::connect(editor, &Editor::selectionChanged, owner->m_options.get(),
+                                                    &OptionsWidget::setSelectedParagraph);
     editor->display(image, page, key, owner->m_languages, languages, message);
     if (!preferredModel.isEmpty()) {
       editor->setActiveModel(preferredModel);

@@ -48,6 +48,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void setProgress(const QString& text, int completed = -1, int total = -1);
   void clearProgress();
   void setProjectStatistics(ProjectStatistics statistics);
+  void setSelectedParagraph(int selectedParagraph, QString selectedModel);
   void setPageContext(Page page,
                       QString projectLanguages,
                       QStringList installedLanguages,
@@ -71,6 +72,7 @@ class OptionsWidget : public FilterOptionsWidget {
 
  private:
   void refreshPageControls();
+  void refreshParagraphControls();
   bool available(const QString& languages) const;
   void showStatisticsPages(const QString& category);
 

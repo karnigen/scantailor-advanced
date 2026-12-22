@@ -77,6 +77,7 @@ class Filter final : public AbstractFilter {
   std::optional<Request> m_request;
   QPointer<Editor> m_editor;
   QMetaObject::Connection m_pageContextConnection;
+  QMetaObject::Connection m_selectionConnection;
   SafeDeletingQObjectPtr<OptionsWidget> m_options;
 };
 
