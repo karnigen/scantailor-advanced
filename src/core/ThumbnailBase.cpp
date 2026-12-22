@@ -7,10 +7,12 @@
 #include <PolygonUtils.h>
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QFont>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmapCache>
+#include <QStringList>
 #include <QStyleOptionGraphicsItem>
 #include <algorithm>
 #include <cmath>
@@ -191,34 +193,79 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
 }  // ThumbnailBase::paint
 
 void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) const {
-  if (m_status == ThumbnailStatus::None || displayRect.width() < 12.0 || displayRect.height() < 12.0) {
+  if (!m_status.hasAny() || displayRect.width() < 24.0 || displayRect.height() < 18.0) {
     return;
   }
 
-  const bool confirmed = m_status == ThumbnailStatus::Confirmed;
-  const qreal height = std::min<qreal>(16.0, displayRect.height() * 0.16);
-  const qreal width = std::min<qreal>(30.0, displayRect.width() * 0.45);
-  const QRectF badge(displayRect.right() - width - 2.0, displayRect.top() + 2.0, width, height);
+  const int count = int(m_status.tesseract) + int(m_status.doctr) + int(m_status.otherOcr) + int(m_status.confirmed);
+  const qreal height = std::min<qreal>(16.0, std::max<qreal>(10.0, displayRect.height() * 0.16));
+  const qreal width = std::min<qreal>(14.0, height * 0.9);
+  const qreal gap = 1.0;
+  const qreal totalWidth = count * width + (count - 1) * gap;
+  qreal left = displayRect.right() - totalWidth - 2.0;
+  const qreal top = displayRect.top() + 2.0;
   painter.save();
   painter.setWorldTransform(QTransform());
   painter.setRenderHint(QPainter::Antialiasing);
   painter.setPen(Qt::NoPen);
-  painter.setBrush(confirmed ? QColor(0x2e, 0x7d, 0x32) : QColor(0x15, 0x65, 0xc0));
-  painter.drawRoundedRect(badge, 2.0, 2.0);
-  painter.setPen(Qt::white);
   QFont font = painter.font();
   font.setBold(true);
   font.setPixelSize(std::max(7, qRound(height * 0.68)));
   painter.setFont(font);
-  painter.drawText(badge, Qt::AlignCenter, QStringLiteral("OCR"));
+  const auto drawBadge = [&](const QColor& color, const QString& text, const bool check = false) {
+    const QRectF badge(left, top, width, height);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawRoundedRect(badge, 2.0, 2.0);
+    if (check) {
+      QPen pen(Qt::white, std::max<qreal>(1.2, height * 0.1), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+      painter.setPen(pen);
+      painter.drawLine(QPointF(badge.left() + width * 0.25, badge.top() + height * 0.52),
+                       QPointF(badge.left() + width * 0.43, badge.top() + height * 0.7));
+      painter.drawLine(QPointF(badge.left() + width * 0.43, badge.top() + height * 0.7),
+                       QPointF(badge.left() + width * 0.76, badge.top() + height * 0.32));
+    } else {
+      painter.setPen(Qt::white);
+      painter.drawText(badge, Qt::AlignCenter, text);
+    }
+    left += width + gap;
+  };
+  if (m_status.tesseract) {
+    drawBadge(QColor(0x15, 0x65, 0xc0), QStringLiteral("T"));
+  }
+  if (m_status.doctr) {
+    drawBadge(QColor(0x6a, 0x1b, 0x9a), QStringLiteral("D"));
+  }
+  if (m_status.otherOcr) {
+    drawBadge(QColor(0x54, 0x6e, 0x7a), QStringLiteral("?"));
+  }
+  if (m_status.confirmed) {
+    drawBadge(QColor(0x2e, 0x7d, 0x32), QString(), true);
+  }
   painter.restore();
 }
 
 void ThumbnailBase::setThumbnailStatus(const ThumbnailStatus status) {
-  if (m_status != status) {
-    m_status = status;
-    update();
+  if (m_status.tesseract == status.tesseract && m_status.doctr == status.doctr && m_status.otherOcr == status.otherOcr
+      && m_status.confirmed == status.confirmed) {
+    return;
   }
+  m_status = status;
+  QStringList labels;
+  if (status.tesseract) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "Tesseract OCR"));
+  }
+  if (status.doctr) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "docTR OCR"));
+  }
+  if (status.otherOcr) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "OCR engine not identified"));
+  }
+  if (status.confirmed) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "Page confirmed"));
+  }
+  setToolTip(labels.join(QLatin1Char('\n')));
+  update();
 }
 
 void ThumbnailBase::setUnsavedSettings(const bool unsaved) {

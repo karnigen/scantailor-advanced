@@ -988,10 +988,45 @@ void TestUxQt::testDocumentOcrApplyDialogScopes() {
   QVERIFY(!confirmationUpdate.changed);
   QCOMPARE(confirmationUpdate.skippedWithoutCurrentOcr, std::size_t(2));
   QVERIFY(!filter.pageConfirmed(first));
-  QCOMPARE(filter.thumbnailStatus(first), ThumbnailStatus::None);
+  QVERIFY(!filter.thumbnailStatus(first).hasAny());
   const auto unconfirmation = filter.setConfirmedPages(selected, false);
   QVERIFY(!unconfirmation.changed);
   QCOMPARE(unconfirmation.skippedWithoutCurrentOcr, std::size_t(0));
+}
+
+void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
+  using namespace document_ocr;
+
+  Page tesseractPage;
+  tesseractPage.paragraphs.append(Paragraph{});
+  const ThumbnailStatus tesseractStatus = Filter::thumbnailStatus(tesseractPage);
+  QVERIFY(tesseractStatus.tesseract);
+  QVERIFY(!tesseractStatus.doctr);
+  QVERIFY(!tesseractStatus.otherOcr);
+
+  Page doctrPage;
+  OcrModelResult doctr;
+  doctr.model = QStringLiteral("doctr");
+  doctr.paragraphs.append(Paragraph{});
+  doctrPage.modelResults.emplace(doctr.model, doctr);
+  const ThumbnailStatus doctrStatus = Filter::thumbnailStatus(doctrPage);
+  QVERIFY(!doctrStatus.tesseract);
+  QVERIFY(doctrStatus.doctr);
+  QVERIFY(!doctrStatus.otherOcr);
+
+  tesseractPage.modelResults.emplace(doctr.model, doctr);
+  tesseractPage.confirmed = true;
+  const ThumbnailStatus combinedStatus = Filter::thumbnailStatus(tesseractPage);
+  QVERIFY(combinedStatus.tesseract);
+  QVERIFY(combinedStatus.doctr);
+  QVERIFY(combinedStatus.confirmed);
+
+  Page unknownPage;
+  OcrModelResult unknown;
+  unknown.model = QStringLiteral("custom");
+  unknown.markdown = QStringLiteral("recognized text");
+  unknownPage.modelResults.emplace(unknown.model, unknown);
+  QVERIFY(Filter::thumbnailStatus(unknownPage).otherOcr);
 }
 
 void TestUxQt::testExternalToolSettingsAndChecks() {

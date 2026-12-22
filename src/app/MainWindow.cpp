@@ -979,7 +979,7 @@ void MainWindow::resetThumbSequence(const std::shared_ptr<const PageOrderProvide
     const auto documentOcrFilter = m_stages->documentOcrFilter();
     const bool showDocumentOcrStatus = m_curFilter == m_stages->documentOcrFilterIdx();
     const auto thumbnailStatus = [documentOcrFilter, showDocumentOcrStatus](const PageId& id) {
-      return showDocumentOcrStatus ? documentOcrFilter->thumbnailStatus(id) : ThumbnailStatus::None;
+      return showDocumentOcrStatus ? documentOcrFilter->thumbnailStatus(id) : ThumbnailStatus{};
     };
     const auto settingsChanged = [this](const PageId& id) {
       return m_projectSettingsChangedPages.find(id) != m_projectSettingsChangedPages.end();

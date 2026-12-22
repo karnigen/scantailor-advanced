@@ -275,12 +275,19 @@ std::shared_ptr<Task> Filter::createTask(const PageId& id,
 ThumbnailStatus Filter::thumbnailStatus(const PageId& id) const {
   const auto it = m_pages.find(id);
   if (it == m_pages.end()) {
-    return ThumbnailStatus::None;
+    return {};
   }
-  if (it->second.confirmed) {
-    return ThumbnailStatus::Confirmed;
-  }
-  return hasOcrResult(it->second) ? ThumbnailStatus::Ocr : ThumbnailStatus::None;
+  return thumbnailStatus(it->second);
+}
+
+ThumbnailStatus Filter::thumbnailStatus(const Page& page) {
+  ThumbnailStatus status;
+  status.confirmed = page.confirmed;
+  status.tesseract = page.modelResults.find(QStringLiteral("tesseract")) != page.modelResults.end()
+                     || (page.model == QStringLiteral("tesseract") && !page.paragraphs.isEmpty());
+  status.doctr = page.modelResults.find(QStringLiteral("doctr")) != page.modelResults.end();
+  status.otherOcr = hasOcrResult(page) && !status.tesseract && !status.doctr;
+  return status;
 }
 
 std::optional<Page> Filter::pageData(const PageId& id) const {

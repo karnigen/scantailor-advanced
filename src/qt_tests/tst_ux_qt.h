@@ -30,6 +30,7 @@ class TestUxQt : public QObject {
   void testDocumentOcrComparisonLargePage();
   void testDocumentOcrConfirmationAndBatchActions();
   void testDocumentOcrApplyDialogScopes();
+  void testDocumentOcrThumbnailStatusDistinguishesEngines();
   void testExternalToolSettingsAndChecks();
   void testExternalToolChecksWithPoppler();
   void testExternalToolCheckWithTesseract();

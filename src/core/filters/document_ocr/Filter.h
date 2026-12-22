@@ -54,6 +54,7 @@ class Filter final : public AbstractFilter {
                                    QString outputRasterPath = {},
                                    QString rasterExportPath = {});
   ThumbnailStatus thumbnailStatus(const PageId& id) const;
+  static ThumbnailStatus thumbnailStatus(const Page& page);
   std::optional<Page> pageData(const PageId& id) const;
   bool pageConfirmed(const PageId& id) const;
   ConfirmationUpdate setConfirmedPages(const std::set<PageId>& ids, bool confirmed);

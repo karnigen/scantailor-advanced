@@ -18,7 +18,14 @@
 
 class ThumbnailLoadResult;
 
-enum class ThumbnailStatus { None, Ocr, Confirmed };
+struct ThumbnailStatus {
+  bool tesseract = false;
+  bool doctr = false;
+  bool otherOcr = false;
+  bool confirmed = false;
+
+  bool hasAny() const { return tesseract || doctr || otherOcr || confirmed; }
+};
 
 class ThumbnailBase : public QGraphicsItem {
   DECLARE_NON_COPYABLE(ThumbnailBase)
@@ -104,7 +111,7 @@ class ThumbnailBase : public QGraphicsItem {
   QRectF m_displayArea;
   QString m_caption;
   double m_captionHeight;
-  ThumbnailStatus m_status = ThumbnailStatus::None;
+  ThumbnailStatus m_status;
   bool m_unsavedSettings = false;
 
   /**
