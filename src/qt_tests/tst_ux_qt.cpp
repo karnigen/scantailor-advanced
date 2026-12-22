@@ -995,6 +995,8 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   const PageId retainedTextPage(ImageId("ocr/retained-text.tif"));
   const PageId notRunPage(ImageId("ocr/not-run.tif"));
   const PageId noTextPage(ImageId("ocr/no-text.tif"));
+  statistics.pagesUsingTesseractOutput = {{notRunPage, 3}};
+  statistics.pagesUsingDoctrOutput = {{noTextPage, 4}};
   statistics.pagesWithText = {{confirmedPage, 1}, {reviewPage, 2}, {retainedTextPage, 5}};
   statistics.confirmedPages = {{confirmedPage, 1}};
   statistics.pagesAwaitingReview = {{reviewPage, 2}, {retainedTextPage, 5}};
@@ -1008,8 +1010,12 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QVERIFY(statisticsHtml.startsWith(QStringLiteral("<table")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"left\">Category</th>")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"right\">Count</th>")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("Output: Tesseract")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("Output: docTR")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"review\"")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"no-text\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"output-tesseract\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"output-doctr\"")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("No-text rerun; earlier text retained")));
   QVERIFY(!statisticsHtml.contains(QStringLiteral("href=\"failed\"")));
 
@@ -1030,6 +1036,22 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   menu->actions().front()->trigger();
   QCOMPARE(navigatedPages.size(), std::size_t(1));
   QVERIFY(navigatedPages.back() == reviewPage);
+  delete menu;
+
+  menu = openCategory("output-doctr");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 1);
+  menu->actions().front()->trigger();
+  QCOMPARE(navigatedPages.size(), std::size_t(2));
+  QVERIFY(navigatedPages.back() == noTextPage);
+  delete menu;
+
+  menu = openCategory("output-tesseract");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 1);
+  menu->actions().front()->trigger();
+  QCOMPARE(navigatedPages.size(), std::size_t(3));
+  QVERIFY(navigatedPages.back() == notRunPage);
   delete menu;
 
   checkbox->setChecked(true);
@@ -1161,7 +1183,10 @@ void TestUxQt::testDocumentOcrApplyDialogScopes() {
   QVERIFY(!confirmationUpdate.changed);
   QCOMPARE(confirmationUpdate.skippedWithoutCurrentOcr, std::size_t(2));
   QVERIFY(!filter.pageConfirmed(first));
-  QVERIFY(!filter.thumbnailStatus(first).hasAny());
+  const auto emptyStatus = filter.thumbnailStatus(first);
+  QVERIFY(emptyStatus.hasAny());
+  QVERIFY(emptyStatus.tesseractSelectedForOutput);
+  QVERIFY(!emptyStatus.tesseract);
   const auto unconfirmation = filter.setConfirmedPages(selected, false);
   QVERIFY(!unconfirmation.changed);
   QCOMPARE(unconfirmation.skippedWithoutCurrentOcr, std::size_t(0));
@@ -1176,6 +1201,7 @@ void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
   QVERIFY(tesseractStatus.tesseract);
   QVERIFY(!tesseractStatus.doctr);
   QVERIFY(!tesseractStatus.otherOcr);
+  QVERIFY(tesseractStatus.tesseractSelectedForOutput);
 
   Page doctrPage;
   OcrModelResult doctr;
@@ -1186,6 +1212,7 @@ void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
   QVERIFY(!doctrStatus.tesseract);
   QVERIFY(doctrStatus.doctr);
   QVERIFY(!doctrStatus.otherOcr);
+  QVERIFY(doctrStatus.doctrSelectedForOutput);
 
   tesseractPage.modelResults.emplace(doctr.model, doctr);
   tesseractPage.confirmed = true;

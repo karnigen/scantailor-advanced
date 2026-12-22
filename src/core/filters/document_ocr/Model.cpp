@@ -342,13 +342,36 @@ bool hasOcrResult(const Page& page) {
   return !page.paragraphs.isEmpty() || !page.modelResults.empty();
 }
 
+OutputModel outputModelForPage(const Page& page) {
+  if (page.outputModel) {
+    return *page.outputModel;
+  }
+  if (page.confirmed && page.model.startsWith(QStringLiteral("doctr"))) {
+    return OutputModel::DocTR;
+  }
+  const auto doctr = page.modelResults.find(QStringLiteral("doctr"));
+  const bool hasDoctrText = doctr != page.modelResults.end() && !doctr->second.paragraphs.isEmpty();
+  const auto tesseract = page.modelResults.find(QStringLiteral("tesseract"));
+  const bool hasTesseractText
+      = !page.paragraphs.isEmpty() || (tesseract != page.modelResults.end() && !tesseract->second.paragraphs.isEmpty());
+  if (!hasTesseractText && (page.lastOcrAttempt == OcrAttemptStatus::NoText || hasDoctrText)) {
+    return OutputModel::DocTR;
+  }
+  return OutputModel::Tesseract;
+}
+
 const QList<Paragraph>& outputParagraphs(const Page& page) {
   static const QList<Paragraph> empty;
-  if (!page.outputModel) {
-    return page.paragraphs;
-  }
-  if (*page.outputModel == OutputModel::DocTR) {
+  const OutputModel outputModel = outputModelForPage(page);
+  if (outputModel == OutputModel::DocTR) {
     const auto result = page.modelResults.find(QStringLiteral("doctr"));
+    return result == page.modelResults.end() ? empty : result->second.paragraphs;
+  }
+  if (!page.outputModel) {
+    if (!page.paragraphs.isEmpty()) {
+      return page.paragraphs;
+    }
+    const auto result = page.modelResults.find(QStringLiteral("tesseract"));
     return result == page.modelResults.end() ? empty : result->second.paragraphs;
   }
   if (page.model.startsWith(QStringLiteral("tesseract"))) {
@@ -363,16 +386,18 @@ const QList<Paragraph>& outputParagraphs(const Page& page) {
 
 namespace {
 QByteArray outputGeometryKey(const Page& page) {
+  const OutputModel outputModel = outputModelForPage(page);
+  if (outputModel == OutputModel::DocTR) {
+    const auto result = page.modelResults.find(QStringLiteral("doctr"));
+    return result == page.modelResults.end() ? QByteArray() : result->second.geometryKey;
+  }
   if (!page.outputModel) {
     const auto result = page.modelResults.find(page.model);
     if (result != page.modelResults.end()) {
       return result->second.geometryKey;
     }
-    return page.geometryKey;
-  }
-  if (*page.outputModel == OutputModel::DocTR) {
-    const auto result = page.modelResults.find(QStringLiteral("doctr"));
-    return result == page.modelResults.end() ? QByteArray() : result->second.geometryKey;
+    const auto tesseract = page.modelResults.find(QStringLiteral("tesseract"));
+    return tesseract == page.modelResults.end() ? page.geometryKey : tesseract->second.geometryKey;
   }
   const auto result = page.modelResults.find(QStringLiteral("tesseract"));
   if (result != page.modelResults.end()) {

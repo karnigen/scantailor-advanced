@@ -5,6 +5,16 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+TEST_CASE("Document OCR chooses a stable output default per page", "[document-ocr]") {
+  using namespace document_ocr;
+  Page defaultPage;
+  CHECK(outputModelForPage(defaultPage) == OutputModel::Tesseract);
+  defaultPage.lastOcrAttempt = OcrAttemptStatus::NoText;
+  CHECK(outputModelForPage(defaultPage) == OutputModel::DocTR);
+  defaultPage.outputModel = OutputModel::Tesseract;
+  CHECK(outputModelForPage(defaultPage) == OutputModel::Tesseract);
+}
+
 TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific results", "[document-ocr]") {
   using namespace document_ocr;
   Page page;

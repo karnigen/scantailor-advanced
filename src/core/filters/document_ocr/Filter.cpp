@@ -310,7 +310,9 @@ std::shared_ptr<Task> Filter::createTask(const PageId& id,
 ThumbnailStatus Filter::thumbnailStatus(const PageId& id) const {
   const auto it = m_pages.find(id);
   if (it == m_pages.end()) {
-    return {};
+    ThumbnailStatus status;
+    status.tesseractSelectedForOutput = true;
+    return status;
   }
   return thumbnailStatus(it->second);
 }
@@ -322,6 +324,9 @@ ThumbnailStatus Filter::thumbnailStatus(const Page& page) {
                      || (page.model == QStringLiteral("tesseract") && !page.paragraphs.isEmpty());
   status.doctr = page.modelResults.find(QStringLiteral("doctr")) != page.modelResults.end();
   status.otherOcr = hasOcrResult(page) && !status.tesseract && !status.doctr;
+  const OutputModel outputModel = outputModelForPage(page);
+  status.tesseractSelectedForOutput = outputModel == OutputModel::Tesseract;
+  status.doctrSelectedForOutput = outputModel == OutputModel::DocTR;
   return status;
 }
 
@@ -412,32 +417,13 @@ class Task::Result final : public FilterResult {
     if (!backgroundRecognition) {
       owner->m_options->clearProgress();
     }
-    bool outputModelChanged = false;
-    QString modelToActivate;
+    Page pageForDisplay = page;
     if (!backgroundRecognition && !image.isNull()) {
-      const bool tesseractFoundNoText = page.paragraphs.isEmpty() && page.lastOcrAttempt == OcrAttemptStatus::NoText;
-      const auto doctrResult = page.modelResults.find(QStringLiteral("doctr"));
-      const bool hasDoctrResult = doctrResult != page.modelResults.end() && !doctrResult->second.paragraphs.isEmpty();
-      if (page.outputModel) {
-        modelToActivate
-            = *page.outputModel == OutputModel::DocTR ? QStringLiteral("doctr") : QStringLiteral("tesseract");
-      } else if (page.confirmed) {
-        modelToActivate
-            = page.model.startsWith(QStringLiteral("doctr")) ? QStringLiteral("doctr") : QStringLiteral("tesseract");
-      } else if (tesseractFoundNoText) {
-        modelToActivate = QStringLiteral("doctr");
-      } else {
-        modelToActivate = preferredModel.isEmpty() ? owner->m_activeModel : preferredModel;
-      }
-      const bool useDoctr = modelToActivate == QStringLiteral("doctr")
-                            && (hasDoctrResult || tesseractFoundNoText
-                                || (page.outputModel && *page.outputModel == OutputModel::DocTR));
-      const OutputModel outputModel = useDoctr ? OutputModel::DocTR : OutputModel::Tesseract;
-      outputModelChanged = page.outputModel != outputModel;
-      page.outputModel = outputModel;
-      updateOcrStaleness(page, key);
+      pageForDisplay.outputModel = outputModelForPage(page);
+      updateOcrStaleness(pageForDisplay, key);
+      page.stale = pageForDisplay.stale;
     }
-    if (changed || outputModelChanged) {
+    if (changed) {
       const auto current = owner->m_pages.find(id);
       if (backgroundRecognition && current != owner->m_pages.end() && current->second.confirmed) {
         return;
@@ -457,14 +443,7 @@ class Task::Result final : public FilterResult {
                                                       &OptionsWidget::setPageContext);
     owner->m_selectionConnection = QObject::connect(editor, &Editor::selectionChanged, owner->m_options.get(),
                                                     &OptionsWidget::setSelectedParagraph);
-    editor->display(image, page, key, owner->m_languages, languages, message);
-    if (modelToActivate == QStringLiteral("doctr") && !page.paragraphs.isEmpty()) {
-      owner->m_activeModel = QStringLiteral("doctr");
-    } else if (modelToActivate == QStringLiteral("tesseract")) {
-      owner->m_activeModel = QStringLiteral("tesseract");
-    }
-    QObject::connect(editor, &Editor::selectionChanged, editor,
-                     [filter = owner](int, const QString& model) { filter->m_activeModel = model; });
+    editor->display(image, pageForDisplay, key, owner->m_languages, languages, message);
     editor->setEnabled(!owner->m_options->recognitionActive());
     const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs, bool doctr) {
       editor->setEnabled(false);
@@ -521,7 +500,6 @@ class Task::Result final : public FilterResult {
   bool skipped = false;
   bool backgroundRecognition = false;
   bool rasterExport = false;
-  QString preferredModel;
   QByteArray sourceFileSignature;
   QByteArray outputRasterFileSignature;
 };
@@ -620,9 +598,6 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     return result;
   }
   auto& page = result->page;
-  if (m_request && m_request->doctr) {
-    result->preferredModel = QStringLiteral("doctr");
-  }
   updateOcrStaleness(page, result->key);
   const auto rememberCurrentRasterSignatures = [&](const QString& model) {
     if (sourceFileSignatureBefore.isEmpty() || outputRasterFileSignatureBefore.isEmpty()

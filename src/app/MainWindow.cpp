@@ -2080,7 +2080,7 @@ void MainWindow::showDocumentOcrOutputModelDialog() {
   if (!page) {
     return;
   }
-  const document_ocr::OutputModel outputModel = page->outputModel.value_or(document_ocr::OutputModel::Tesseract);
+  const document_ocr::OutputModel outputModel = document_ocr::outputModelForPage(*page);
   const PageSelectionAccessor selection(newPageSelectionAccessor());
   document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::OutputModel,
                                    false, {}, document_ocr::ApplyDialog::RecognitionMethod::Tesseract, outputModel);
@@ -2590,6 +2590,13 @@ void MainWindow::updateDocumentOcrConfirmationStats() {
   for (const PageInfo& page : pages) {
     const document_ocr::StatisticsPage statisticsPage{page.id(), ++pageNumber};
     const auto pageData = filter->pageData(page.id());
+    const document_ocr::OutputModel outputModel
+        = pageData ? document_ocr::outputModelForPage(*pageData) : document_ocr::OutputModel::Tesseract;
+    if (outputModel == document_ocr::OutputModel::DocTR) {
+      statistics.pagesUsingDoctrOutput.push_back(statisticsPage);
+    } else {
+      statistics.pagesUsingTesseractOutput.push_back(statisticsPage);
+    }
     if (pageData && !pageData->paragraphs.isEmpty()) {
       statistics.pagesWithText.push_back(statisticsPage);
       if (pageData->confirmed) {

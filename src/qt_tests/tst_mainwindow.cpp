@@ -1501,6 +1501,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   const auto tesseract = page->modelResults.find(QStringLiteral("tesseract"));
   QVERIFY(tesseract != page->modelResults.end());
   QCOMPARE(tesseract->second.paragraphs.first().lines.first().words.first().text, QString("tesseract"));
+  QVERIFY(!page->outputModel);
   const qint64 tesseractInvocationsBeforeSkip = invocationCount(tesseractInvocationLog);
   QVERIFY(tesseractInvocationsBeforeSkip > 0);
   window.requestDocumentOcrRecognition({ocrPageId}, false);
@@ -1619,7 +1620,13 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.size(), 2);
 
   const PageId secondOcrPageId = window.allPages().pageAt(1).id();
-  editor()->setActiveModel(QStringLiteral("tesseract"));
+  window.m_projectModifiedTimer.stop();
+  old = editor();
+  window.goToPage(secondOcrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QVERIFY(!window.m_projectModifiedTimer.isActive());
+  QVERIFY(!window.m_stages->documentOcrFilter()->pageData(secondOcrPageId));
+
   const QByteArray noTextTesseractScript
       = "#!/bin/sh\n"
         "if [ \"$1\" = --list-langs ]; then printf 'List of available languages (1):\\nces\\n'; exit 0; fi\n"
@@ -1635,6 +1642,9 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(noTesseractPage->paragraphs.isEmpty());
   QCOMPARE(noTesseractPage->lastOcrAttempt, document_ocr::OcrAttemptStatus::NoText);
 
+  old = editor();
+  window.goToPage(ocrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
   old = editor();
   window.goToPage(secondOcrPageId);
   QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
@@ -1655,24 +1665,41 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(doctrOnlyPage->lastOcrAttempt, document_ocr::OcrAttemptStatus::NoText);
   QVERIFY(doctrOnlyPage->paragraphs.isEmpty());
   QVERIFY(doctrOnlyPage->modelResults.find(QStringLiteral("doctr")) != doctrOnlyPage->modelResults.end());
-  QVERIFY(doctrOnlyPage->outputModel);
-  QCOMPARE(*doctrOnlyPage->outputModel, document_ocr::OutputModel::DocTR);
+  QVERIFY(!doctrOnlyPage->outputModel);
+  QCOMPARE(document_ocr::outputModelForPage(*doctrOnlyPage), document_ocr::OutputModel::DocTR);
   QVERIFY(document_ocr::hasCurrentOutputText(*doctrOnlyPage));
+  const auto defaultDoctrStatus = document_ocr::Filter::thumbnailStatus(*doctrOnlyPage);
+  QVERIFY(defaultDoctrStatus.doctrSelectedForOutput);
+  QVERIFY(!defaultDoctrStatus.tesseractSelectedForOutput);
 
   const std::set<PageId> pagesForOutput{ocrPageId, secondOcrPageId};
   const auto useTesseract
       = window.m_stages->documentOcrFilter()->setOutputModelPages(pagesForOutput, document_ocr::OutputModel::Tesseract);
   QVERIFY(useTesseract.changed);
   QCOMPARE(useTesseract.pagesWithoutSelectedResult, std::size_t(1));
+  const auto tesseractStatus
+      = document_ocr::Filter::thumbnailStatus(*window.m_stages->documentOcrFilter()->pageData(ocrPageId));
+  QVERIFY(tesseractStatus.tesseractSelectedForOutput);
+  QVERIFY(!tesseractStatus.doctrSelectedForOutput);
   const auto useDoctr
       = window.m_stages->documentOcrFilter()->setOutputModelPages(pagesForOutput, document_ocr::OutputModel::DocTR);
   QVERIFY(useDoctr.changed);
   QCOMPARE(useDoctr.pagesWithoutSelectedResult, std::size_t(0));
+  auto* outputStatistics = window.findChild<QLabel*>(QStringLiteral("documentOcrConfirmationStats"));
+  QVERIFY(outputStatistics);
+  const QString outputStatisticsHtml = outputStatistics->text();
+  QVERIFY(outputStatisticsHtml.contains(QStringLiteral("Output: Tesseract")));
+  QVERIFY(outputStatisticsHtml.contains(QStringLiteral("<a href=\"output-doctr\"")));
+  QVERIFY(outputStatisticsHtml.contains(QStringLiteral(">2</a>")));
   const auto appliedDoctr = stored();
   QVERIFY(appliedDoctr && appliedDoctr->outputModel);
   QCOMPARE(*appliedDoctr->outputModel, document_ocr::OutputModel::DocTR);
   QCOMPARE(document_ocr::outputParagraphs(*appliedDoctr).first().lines.first().words.first().text,
            QStringLiteral("alternativa"));
+  const auto doctrStatus = document_ocr::Filter::thumbnailStatus(*appliedDoctr);
+  QVERIFY(doctrStatus.tesseract && doctrStatus.doctr);
+  QVERIFY(doctrStatus.doctrSelectedForOutput);
+  QVERIFY(!doctrStatus.tesseractSelectedForOutput);
 
   old = editor();
   window.goToPage(ocrPageId);

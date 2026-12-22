@@ -23,8 +23,12 @@ struct ThumbnailStatus {
   bool doctr = false;
   bool otherOcr = false;
   bool confirmed = false;
+  bool tesseractSelectedForOutput = false;
+  bool doctrSelectedForOutput = false;
 
-  bool hasAny() const { return tesseract || doctr || otherOcr || confirmed; }
+  bool hasAny() const {
+    return tesseract || doctr || otherOcr || confirmed || tesseractSelectedForOutput || doctrSelectedForOutput;
+  }
 };
 
 class ThumbnailBase : public QGraphicsItem {

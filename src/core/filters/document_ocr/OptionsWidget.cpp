@@ -228,6 +228,8 @@ void OptionsWidget::setProjectStatistics(ProjectStatistics statistics) {
   };
 
   QStringList rows{
+      statisticsRow(tr("Output: Tesseract"), stats.pagesUsingTesseractOutput, QStringLiteral("output-tesseract")),
+      statisticsRow(tr("Output: docTR"), stats.pagesUsingDoctrOutput, QStringLiteral("output-doctr")),
       statisticsRow(tr("Tesseract text"), stats.pagesWithText, QStringLiteral("text"), true),
       statisticsRow(tr("Confirmed"), stats.confirmedPages, QStringLiteral("confirmed")),
       statisticsRow(tr("To review"), stats.pagesAwaitingReview, QStringLiteral("review")),
@@ -252,7 +254,11 @@ void OptionsWidget::setProjectStatistics(ProjectStatistics statistics) {
 
 void OptionsWidget::showStatisticsPages(const QString& category) {
   const std::vector<StatisticsPage>* pages = nullptr;
-  if (category == QStringLiteral("text")) {
+  if (category == QStringLiteral("output-tesseract")) {
+    pages = &m_projectStatistics.pagesUsingTesseractOutput;
+  } else if (category == QStringLiteral("output-doctr")) {
+    pages = &m_projectStatistics.pagesUsingDoctrOutput;
+  } else if (category == QStringLiteral("text")) {
     pages = &m_projectStatistics.pagesWithText;
   } else if (category == QStringLiteral("confirmed")) {
     pages = &m_projectStatistics.confirmedPages;

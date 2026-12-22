@@ -197,11 +197,21 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
     return;
   }
 
-  const int count = int(m_status.tesseract) + int(m_status.doctr) + int(m_status.otherOcr) + int(m_status.confirmed);
+  const bool missingTesseractOutput = m_status.tesseractSelectedForOutput && !m_status.tesseract;
+  const bool missingDoctrOutput = m_status.doctrSelectedForOutput && !m_status.doctr;
+  const int count = int(m_status.tesseract) + int(m_status.doctr) + int(m_status.otherOcr) + int(m_status.confirmed)
+                    + int(missingTesseractOutput) + int(missingDoctrOutput);
   const qreal height = std::min<qreal>(16.0, std::max<qreal>(10.0, displayRect.height() * 0.16));
+  const qreal selectedHeight = std::min<qreal>(20.0, std::max(height, displayRect.height() * 0.22));
   const qreal width = std::min<qreal>(14.0, height * 0.9);
+  const qreal selectedWidth = std::min<qreal>(18.0, selectedHeight * 0.9);
   const qreal gap = 1.0;
-  const qreal totalWidth = count * width + (count - 1) * gap;
+  const auto badgeWidth = [&](const bool selected) { return selected ? selectedWidth : width; };
+  const qreal totalWidth = (m_status.tesseract ? badgeWidth(m_status.tesseractSelectedForOutput) : 0.0)
+                           + (m_status.doctr ? badgeWidth(m_status.doctrSelectedForOutput) : 0.0)
+                           + (m_status.otherOcr ? width : 0.0) + (m_status.confirmed ? width : 0.0)
+                           + (missingTesseractOutput ? selectedWidth : 0.0) + (missingDoctrOutput ? selectedWidth : 0.0)
+                           + (count - 1) * gap;
   qreal left = displayRect.right() - totalWidth - 2.0;
   const qreal top = displayRect.top() + 2.0;
   painter.save();
@@ -212,29 +222,36 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   font.setBold(true);
   font.setPixelSize(std::max(7, qRound(height * 0.68)));
   painter.setFont(font);
-  const auto drawBadge = [&](const QColor& color, const QString& text, const bool check = false) {
-    const QRectF badge(left, top, width, height);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(color);
-    painter.drawRoundedRect(badge, 2.0, 2.0);
-    if (check) {
-      QPen pen(Qt::white, std::max<qreal>(1.2, height * 0.1), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-      painter.setPen(pen);
-      painter.drawLine(QPointF(badge.left() + width * 0.25, badge.top() + height * 0.52),
-                       QPointF(badge.left() + width * 0.43, badge.top() + height * 0.7));
-      painter.drawLine(QPointF(badge.left() + width * 0.43, badge.top() + height * 0.7),
-                       QPointF(badge.left() + width * 0.76, badge.top() + height * 0.32));
-    } else {
-      painter.setPen(Qt::white);
-      painter.drawText(badge, Qt::AlignCenter, text);
-    }
-    left += width + gap;
-  };
+  const auto drawBadge
+      = [&](const QColor& color, const QString& text, const bool check = false, const bool selected = false) {
+          const qreal badgeHeight = selected ? selectedHeight : height;
+          const qreal badgeW = selected ? selectedWidth : width;
+          const QRectF badge(left, top, badgeW, badgeHeight);
+          painter.setPen(selected ? QPen(Qt::white, 1.5) : QPen(Qt::NoPen));
+          painter.setBrush(color);
+          painter.drawRoundedRect(badge, 2.0, 2.0);
+          if (check) {
+            QPen pen(Qt::white, std::max<qreal>(1.2, badgeHeight * 0.1), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+            painter.setPen(pen);
+            painter.drawLine(QPointF(badge.left() + badgeW * 0.25, badge.top() + badgeHeight * 0.52),
+                             QPointF(badge.left() + badgeW * 0.43, badge.top() + badgeHeight * 0.7));
+            painter.drawLine(QPointF(badge.left() + badgeW * 0.43, badge.top() + badgeHeight * 0.7),
+                             QPointF(badge.left() + badgeW * 0.76, badge.top() + badgeHeight * 0.32));
+          } else {
+            painter.setPen(Qt::white);
+            painter.drawText(badge, Qt::AlignCenter, text);
+          }
+          left += badgeW + gap;
+        };
   if (m_status.tesseract) {
-    drawBadge(QColor(0x15, 0x65, 0xc0), QStringLiteral("T"));
+    drawBadge(QColor(0x15, 0x65, 0xc0), QStringLiteral("T"), false, m_status.tesseractSelectedForOutput);
+  } else if (missingTesseractOutput) {
+    drawBadge(QColor(0x75, 0x75, 0x75), QStringLiteral("T"), false, true);
   }
   if (m_status.doctr) {
-    drawBadge(QColor(0x6a, 0x1b, 0x9a), QStringLiteral("D"));
+    drawBadge(QColor(0x6a, 0x1b, 0x9a), QStringLiteral("D"), false, m_status.doctrSelectedForOutput);
+  } else if (missingDoctrOutput) {
+    drawBadge(QColor(0x75, 0x75, 0x75), QStringLiteral("D"), false, true);
   }
   if (m_status.otherOcr) {
     drawBadge(QColor(0x54, 0x6e, 0x7a), QStringLiteral("?"));
@@ -247,16 +264,26 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
 
 void ThumbnailBase::setThumbnailStatus(const ThumbnailStatus status) {
   if (m_status.tesseract == status.tesseract && m_status.doctr == status.doctr && m_status.otherOcr == status.otherOcr
-      && m_status.confirmed == status.confirmed) {
+      && m_status.confirmed == status.confirmed
+      && m_status.tesseractSelectedForOutput == status.tesseractSelectedForOutput
+      && m_status.doctrSelectedForOutput == status.doctrSelectedForOutput) {
     return;
   }
   m_status = status;
   QStringList labels;
   if (status.tesseract) {
-    labels.append(QCoreApplication::translate("ThumbnailBase", "Tesseract OCR"));
+    labels.append(status.tesseractSelectedForOutput
+                      ? QCoreApplication::translate("ThumbnailBase", "Tesseract OCR (selected for output)")
+                      : QCoreApplication::translate("ThumbnailBase", "Tesseract OCR"));
+  } else if (status.tesseractSelectedForOutput) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "Tesseract selected for output (no saved result)"));
   }
   if (status.doctr) {
-    labels.append(QCoreApplication::translate("ThumbnailBase", "docTR OCR"));
+    labels.append(status.doctrSelectedForOutput
+                      ? QCoreApplication::translate("ThumbnailBase", "docTR OCR (selected for output)")
+                      : QCoreApplication::translate("ThumbnailBase", "docTR OCR"));
+  } else if (status.doctrSelectedForOutput) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "docTR selected for output (no saved result)"));
   }
   if (status.otherOcr) {
     labels.append(QCoreApplication::translate("ThumbnailBase", "OCR engine not identified"));

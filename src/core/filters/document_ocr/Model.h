@@ -114,6 +114,7 @@ struct Page {
 
 void preserveCurrentModelResult(Page& page);
 bool hasOcrResult(const Page& page);
+OutputModel outputModelForPage(const Page& page);
 const QList<Paragraph>& outputParagraphs(const Page& page);
 bool hasCurrentOutputText(const Page& page);
 void updateOcrStaleness(Page& page, const QByteArray& geometryKey);

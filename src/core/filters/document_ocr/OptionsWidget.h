@@ -26,6 +26,8 @@ struct StatisticsPage {
 
 struct ProjectStatistics {
   std::size_t totalPages = 0;
+  std::vector<StatisticsPage> pagesUsingTesseractOutput;
+  std::vector<StatisticsPage> pagesUsingDoctrOutput;
   std::vector<StatisticsPage> pagesWithText;
   std::vector<StatisticsPage> confirmedPages;
   std::vector<StatisticsPage> pagesAwaitingReview;
