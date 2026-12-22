@@ -58,10 +58,12 @@ OptionsWidget::OptionsWidget()
   pageLayout->addWidget(hint);
 
   m_recognize->setObjectName(QStringLiteral("documentOcrBatchRecognize"));
-  m_recognize->setToolTip(tr("Choose which pages to run Tesseract OCR on. Confirmed pages are skipped."));
+  m_recognize->setToolTip(
+      tr("Choose pages for Tesseract. Confirmed pages and pages with current Tesseract OCR are skipped by default."));
   m_recognizeDoctrPages->setObjectName(QStringLiteral("documentOcrBatchRecognizeDoctr"));
   m_recognizeDoctrPages->setToolTip(
-      tr("Choose pages for docTR. Pages without current full-page Tesseract OCR and confirmed pages are skipped."));
+      tr("Choose pages for docTR. Pages without current full-page Tesseract OCR, confirmed pages, and pages with "
+         "current docTR results are skipped by default."));
   pageLayout->addWidget(m_status);
   pageLayout->addWidget(m_review);
   m_status->setObjectName(QStringLiteral("documentOcrStatus"));

@@ -1435,10 +1435,16 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
     file.close();
     return file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
   };
+  const auto invocationCount = [](const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.size() : qint64(0);
+  };
   const QString tesseractPath = directory.filePath(QStringLiteral("fake-tesseract"));
+  const QString tesseractInvocationLog = directory.filePath(QStringLiteral("tesseract-invocations"));
   const QByteArray tesseractScript
       = "#!/bin/sh\n"
         "if [ \"$1\" = --list-langs ]; then printf 'List of available languages (1):\\nces\\n'; exit 0; fi\n"
+        "printf x >> '" + tesseractInvocationLog.toUtf8() + "'\n"
         "cat >/dev/null\n"
         "printf '%s' '<html><body><div class=\"ocr_page\"><div class=\"ocr_carea\">"
         "<p class=\"ocr_par\" title=\"bbox 10 10 80 40\"><span class=\"ocr_line\" title=\"bbox 10 10 80 40\">"
@@ -1495,6 +1501,14 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   const auto tesseract = page->modelResults.find(QStringLiteral("tesseract"));
   QVERIFY(tesseract != page->modelResults.end());
   QCOMPARE(tesseract->second.paragraphs.first().lines.first().words.first().text, QString("tesseract"));
+  const qint64 tesseractInvocationsBeforeSkip = invocationCount(tesseractInvocationLog);
+  QVERIFY(tesseractInvocationsBeforeSkip > 0);
+  window.requestDocumentOcrRecognition({ocrPageId}, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(invocationCount(tesseractInvocationLog), tesseractInvocationsBeforeSkip);
+
   const auto checkWordNavigation = [&window](document_ocr::Editor* currentEditor) {
     auto* words = currentEditor->findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
     QVERIFY(words);
@@ -1539,7 +1553,9 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
                        R"("words":[{"value":"other-block","confidence":0.9,"geometry":[[0.6,0.6],[0.8,0.8]]}]}]}]}]})")
             .arg(page->rasterSize.height())
             .arg(page->rasterSize.width());
-  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nprintf '%s' '" + json.toUtf8() + "' > \"$3\"\n"));
+  const QString doctrInvocationLog = directory.filePath(QStringLiteral("doctr-invocations"));
+  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nprintf x >> '" + doctrInvocationLog.toUtf8() + "'\nprintf '%s' '"
+                                           + json.toUtf8() + "' > \"$3\"\n"));
   auto* doctrButton = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
   QVERIFY(doctrButton && doctrButton->isEnabled());
   old = editor();
@@ -1558,10 +1574,19 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   editor()->setActiveModel(QStringLiteral("doctr"));
   checkWordNavigation(editor());
 
-  window.requestDocumentOcrRecognition({ocrPageId}, true);
+  const qint64 doctrInvocationsBeforeSkip = invocationCount(doctrInvocationLog);
+  QVERIFY(doctrInvocationsBeforeSkip > 0);
+  window.requestDocumentOcrRecognition({ocrPageId}, true, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(invocationCount(doctrInvocationLog), doctrInvocationsBeforeSkip);
+
+  window.requestDocumentOcrRecognition({ocrPageId}, true, false);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
   QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
   QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(invocationCount(doctrInvocationLog), doctrInvocationsBeforeSkip + 1);
   const auto afterDoctrBatch = stored();
   QVERIFY(afterDoctrBatch);
   QCOMPARE(afterDoctrBatch->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));

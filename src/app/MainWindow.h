@@ -194,7 +194,9 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   QString documentOcrRasterExportDisplayPath(const QString& outputDirectory) const;
 
-  void requestDocumentOcrRecognition(const std::set<PageId>& pages, bool doctr = false);
+  void requestDocumentOcrRecognition(const std::set<PageId>& pages,
+                                     bool doctr = false,
+                                     bool skipExistingResults = true);
 
   void requestDocumentOcrRasterExport(const std::set<PageId>& pages, bool clearExistingPngs = false);
 
@@ -430,7 +432,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
                                         bool forcePageNumberRecognition = false,
                                         bool forceDocumentOcrRecognition = false,
                                         QString documentOcrRasterOutputPath = {},
-                                        bool forceDocumentOcrDoctrRecognition = false);
+                                        bool forceDocumentOcrDoctrRecognition = false,
+                                        bool skipExistingDocumentOcrResults = false);
 
   std::shared_ptr<CompositeCacheDrivenTask> createCompositeCacheDrivenTask(int lastFilterIdx);
 
@@ -487,6 +490,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   int m_documentOcrRecognitionTotal = 0;
   int m_documentOcrRecognitionCompleted = 0;
   bool m_documentOcrDoctrRecognition = false;
+  bool m_documentOcrSkipExistingResults = true;
   int m_documentOcrRecognitionSkipped = 0;
   int m_documentOcrRecognitionFailed = 0;
   QString m_documentOcrRasterExportDirectory;

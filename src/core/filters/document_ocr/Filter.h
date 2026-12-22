@@ -53,7 +53,8 @@ class Filter final : public AbstractFilter {
                                    bool forceRecognition = false,
                                    QString outputRasterPath = {},
                                    QString rasterExportPath = {},
-                                   bool forceDoctrRecognition = false);
+                                   bool forceDoctrRecognition = false,
+                                   bool skipExistingResults = false);
   ThumbnailStatus thumbnailStatus(const PageId& id) const;
   static ThumbnailStatus thumbnailStatus(const Page& page);
   std::optional<Page> pageData(const PageId& id) const;
@@ -98,5 +99,6 @@ class Task {
   bool m_batch = false;
   bool m_forceRecognition = false;
   bool m_forceDoctrRecognition = false;
+  bool m_skipExistingResults = false;
 };
 }  // namespace document_ocr

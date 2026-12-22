@@ -33,7 +33,8 @@ ApplyDialog::ApplyDialog(QWidget* parent,
                          const PageSelectionAccessor& pageSelectionAccessor,
                          const Purpose purpose,
                          const bool currentConfirmation,
-                         QString rasterExportDirectory)
+                         QString rasterExportDirectory,
+                         const RecognitionMethod recognitionMethod)
     : QDialog(parent),
       m_pages(pageSelectionAccessor.allPages()),
       m_currentPage(currentPage),
@@ -113,6 +114,18 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     layout->addWidget(m_clearExistingRasterPngs);
   }
 
+  if (recognition) {
+    const QString method = recognitionMethod == RecognitionMethod::DocTR ? tr("docTR") : tr("Tesseract");
+    m_skipExistingOcrResults = new QCheckBox(tr("Skip pages with an existing current %1 result").arg(method), this);
+    m_skipExistingOcrResults->setObjectName(QStringLiteral("documentOcrSkipExistingResults"));
+    m_skipExistingOcrResults->setChecked(true);
+    m_skipExistingOcrResults->setToolTip(
+        tr("Pages with a current result from %1 are skipped. Pages whose OCR no longer matches the current page "
+           "image are recognized again. Uncheck to replace existing results.")
+            .arg(method));
+    layout->addWidget(m_skipExistingOcrResults);
+  }
+
   if (confirmation) {
     auto* applyParametersBox = new QGroupBox(tr("Apply parameters"), this);
     auto* applyParametersLayout = new QVBoxLayout(applyParametersBox);
@@ -159,6 +172,10 @@ bool ApplyDialog::shouldApplyConfirmation() const {
 
 bool ApplyDialog::clearExistingRasterPngs() const {
   return m_clearExistingRasterPngs && m_clearExistingRasterPngs->isChecked();
+}
+
+bool ApplyDialog::skipExistingOcrResults() const {
+  return m_skipExistingOcrResults && m_skipExistingOcrResults->isChecked();
 }
 
 void ApplyDialog::submit() {

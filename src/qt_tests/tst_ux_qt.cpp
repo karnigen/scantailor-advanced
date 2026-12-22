@@ -1056,12 +1056,24 @@ void TestUxQt::testDocumentOcrApplyDialogScopes() {
   document_ocr::ApplyDialog recognition(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::Recognition);
   auto* selectedPages = recognition.findChild<QRadioButton*>(QStringLiteral("documentOcrScope5"));
   auto* allPages = recognition.findChild<QRadioButton*>(QStringLiteral("documentOcrScope1"));
+  auto* skipTesseract = recognition.findChild<QCheckBox*>(QStringLiteral("documentOcrSkipExistingResults"));
   auto* buttons = recognition.findChild<QDialogButtonBox*>();
-  QVERIFY(selectedPages && allPages && buttons);
+  QVERIFY(selectedPages && allPages && skipTesseract && buttons);
   QVERIFY(selectedPages->isChecked());
+  QVERIFY(skipTesseract->isChecked());
+  QVERIFY(recognition.skipExistingOcrResults());
+  QVERIFY(skipTesseract->text().contains(QStringLiteral("Tesseract")));
   allPages->setChecked(true);
   buttons->button(QDialogButtonBox::Ok)->click();
   QCOMPARE(recognition.selectedPages(), (std::set<PageId>{first, second, third}));
+
+  document_ocr::ApplyDialog doctrRecognition(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::Recognition,
+                                             false, {}, document_ocr::ApplyDialog::RecognitionMethod::DocTR);
+  auto* skipDoctr = doctrRecognition.findChild<QCheckBox*>(QStringLiteral("documentOcrSkipExistingResults"));
+  QVERIFY(skipDoctr && skipDoctr->isChecked());
+  QVERIFY(skipDoctr->text().contains(QStringLiteral("docTR")));
+  skipDoctr->setChecked(false);
+  QVERIFY(!doctrRecognition.skipExistingOcrResults());
 
   document_ocr::ApplyDialog unconfirmed(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::Confirmation,
                                         false);

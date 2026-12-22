@@ -153,6 +153,16 @@ QString progressMessage(const RecognitionStage stage,
   return {};
 }
 
+bool hasCurrentModelResult(const Page& page, const QString& model, const QByteArray& geometryKey) {
+  if (model == QStringLiteral("tesseract") && page.model == model && !page.paragraphs.isEmpty()
+      && page.geometryKey == geometryKey) {
+    return true;
+  }
+  const auto result = page.modelResults.find(model);
+  return result != page.modelResults.end() && !result->second.paragraphs.isEmpty()
+         && result->second.geometryKey == geometryKey;
+}
+
 }  // namespace
 
 Filter::Filter() : m_options(new OptionsWidget) {
@@ -253,7 +263,8 @@ std::shared_ptr<Task> Filter::createTask(const PageId& id,
                                          const bool forceRecognition,
                                          QString outputRasterPath,
                                          QString rasterExportPath,
-                                         const bool forceDoctrRecognition) {
+                                         const bool forceDoctrRecognition,
+                                         const bool skipExistingResults) {
   auto task = std::make_shared<Task>();
   task->m_filter = std::static_pointer_cast<Filter>(shared_from_this());
   task->m_id = id;
@@ -262,6 +273,7 @@ std::shared_ptr<Task> Filter::createTask(const PageId& id,
   task->m_batch = batch;
   task->m_forceRecognition = forceRecognition;
   task->m_forceDoctrRecognition = forceDoctrRecognition;
+  task->m_skipExistingResults = skipExistingResults;
   task->m_forceLanguages = m_languages;
   if (!batch || forceRecognition || forceDoctrRecognition) {
     if (const auto it = m_pages.find(id); it != m_pages.end()) {
@@ -456,7 +468,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   };
   if ((m_forceRecognition || m_forceDoctrRecognition) && result->page.confirmed) {
     result->message = Filter::tr("Confirmed page skipped.");
-    result->skipped = m_forceDoctrRecognition;
+    result->skipped = true;
     return result;
   }
   if (!m_outputRasterPath.isEmpty()) {
@@ -497,6 +509,16 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     result->preferredModel = QStringLiteral("doctr");
   }
   updateOcrStaleness(page, result->key);
+  if (m_skipExistingResults && (m_forceRecognition || m_forceDoctrRecognition)) {
+    const QString model = m_forceDoctrRecognition ? QStringLiteral("doctr") : QStringLiteral("tesseract");
+    if (hasCurrentModelResult(page, model, result->key)) {
+      result->message
+          = Filter::tr("Current %1 OCR already exists; page skipped.")
+                .arg(model == QStringLiteral("doctr") ? QStringLiteral("docTR") : QStringLiteral("Tesseract"));
+      result->skipped = true;
+      return result;
+    }
+  }
   if (!page.rasterSize.isEmpty()) {
     const Dpi currentDpi(Dpm(result->image));
     const bool sizeChanged = page.rasterSize != result->image.size();
