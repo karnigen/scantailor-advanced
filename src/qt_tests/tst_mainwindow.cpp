@@ -1464,10 +1464,14 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QImage scan(800, 600, QImage::Format_RGB32);
   scan.fill(Qt::white);
   const QString imagePath = directory.filePath(QStringLiteral("page.png"));
+  const QString secondImagePath = directory.filePath(QStringLiteral("page-2.png"));
   QVERIFY(scan.save(imagePath));
+  QVERIFY(scan.save(secondImagePath));
   const QString projectPath = directory.filePath(QStringLiteral("project.ScanTailor"));
-  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(imagePath)),
-                                                ImageMetadata(scan.size(), Dpi(300, 300)), 1, false, false)};
+  const std::vector<ImageInfo> images{
+      ImageInfo(ImageId(core::toFileSystemPath(imagePath)), ImageMetadata(scan.size(), Dpi(300, 300)), 1, false, false),
+      ImageInfo(ImageId(core::toFileSystemPath(secondImagePath)), ImageMetadata(scan.size(), Dpi(300, 300)), 1, false,
+                false)};
   MainWindow window;
   window.show();
   window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
@@ -1612,6 +1616,20 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
       afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
       QString("alternativa"));
   QCOMPARE(afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.size(), 2);
+
+  const PageId secondOcrPageId = window.allPages().pageAt(1).id();
+  old = editor();
+  window.goToPage(secondOcrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  auto* pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  QVERIFY(pageModelSelector);
+  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("tesseract"));
+  old = editor();
+  window.goToPage(ocrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  QVERIFY(pageModelSelector);
+  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
 
   const QByteArray partialScript
       = "#!/bin/sh\n"

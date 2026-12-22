@@ -398,9 +398,20 @@ class Task::Result final : public FilterResult {
     owner->m_selectionConnection = QObject::connect(editor, &Editor::selectionChanged, owner->m_options.get(),
                                                     &OptionsWidget::setSelectedParagraph);
     editor->display(image, page, key, owner->m_languages, languages, message);
-    if (!preferredModel.isEmpty()) {
-      editor->setActiveModel(preferredModel);
+    const QString modelToActivate = preferredModel.isEmpty() ? owner->m_activeModel : preferredModel;
+    const auto doctrResult = page.modelResults.find(QStringLiteral("doctr"));
+    if (modelToActivate == QStringLiteral("doctr") && doctrResult != page.modelResults.end()
+        && !doctrResult->second.paragraphs.isEmpty()) {
+      editor->setActiveModel(QStringLiteral("doctr"));
+      owner->m_activeModel = QStringLiteral("doctr");
+    } else {
+      editor->setActiveModel(QStringLiteral("tesseract"));
+      if (modelToActivate == QStringLiteral("tesseract")) {
+        owner->m_activeModel = QStringLiteral("tesseract");
+      }
     }
+    QObject::connect(editor, &Editor::selectionChanged, editor,
+                     [filter = owner](int, const QString& model) { filter->m_activeModel = model; });
     editor->setEnabled(!owner->m_options->recognitionActive());
     const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs, bool doctr) {
       editor->setEnabled(false);

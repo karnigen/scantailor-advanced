@@ -82,6 +82,7 @@ class Filter final : public AbstractFilter {
   std::map<PageId, Page> m_pages;
   std::map<PageId, std::pair<QByteArray, QByteArray>> m_outputRasterFileSignatures;
   QString m_languages{"ces"};
+  QString m_activeModel{QStringLiteral("tesseract")};
   std::optional<Request> m_request;
   QPointer<Editor> m_editor;
   QMetaObject::Connection m_pageContextConnection;
