@@ -13,6 +13,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <utility>
 
 #include "AbstractFilter.h"
 #include "Engine.h"
@@ -55,6 +56,11 @@ class Filter final : public AbstractFilter {
                                    QString rasterExportPath = {},
                                    bool forceDoctrRecognition = false,
                                    bool skipExistingResults = false);
+  static QByteArray outputRasterFileSignature(const QString& path);
+  FilterResultPtr cachedSkipResult(const PageId& id,
+                                   const QString& model,
+                                   const QString& sourceFilePath,
+                                   const QString& outputRasterPath);
   ThumbnailStatus thumbnailStatus(const PageId& id) const;
   static ThumbnailStatus thumbnailStatus(const Page& page);
   std::optional<Page> pageData(const PageId& id) const;
@@ -74,6 +80,7 @@ class Filter final : public AbstractFilter {
     bool doctr = false;
   };
   std::map<PageId, Page> m_pages;
+  std::map<PageId, std::pair<QByteArray, QByteArray>> m_outputRasterFileSignatures;
   QString m_languages{"ces"};
   std::optional<Request> m_request;
   QPointer<Editor> m_editor;
@@ -85,6 +92,7 @@ class Filter final : public AbstractFilter {
 class Task {
  public:
   FilterResultPtr process(const TaskStatus& status, const FilterData& data, const QPolygonF& content);
+  FilterResultPtr processOutputRaster(const TaskStatus& status);
 
  private:
   friend class Filter;

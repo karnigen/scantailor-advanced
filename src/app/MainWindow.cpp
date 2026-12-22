@@ -72,6 +72,7 @@
 #include <cmath>
 #include <cstdint>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -5207,8 +5208,35 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     debug = false;
   }
   assert(fixOrientationTask);
+  std::function<FilterResultPtr(const TaskStatus&)> documentOcrFastPath;
+  if (skipExistingDocumentOcrResults && (forceDocumentOcrRecognition || forceDocumentOcrDoctrRecognition)
+      && isOutputCacheCurrent(page)) {
+    const auto filter = m_stages->documentOcrFilter();
+    const QString model = forceDocumentOcrDoctrRecognition ? QStringLiteral("doctr") : QStringLiteral("tesseract");
+    const QString sourceFilePath = core::toQString(page.id().imageId().filePath());
+    const QString outputRasterPath = core::toQString(m_outFileNameGen.filePathFor(page.id()));
+    if (FilterResultPtr cachedSkip = filter->cachedSkipResult(page.id(), model, sourceFilePath, outputRasterPath)) {
+      const QByteArray sourceSignature = document_ocr::Filter::outputRasterFileSignature(sourceFilePath);
+      const QByteArray outputSignature = document_ocr::Filter::outputRasterFileSignature(outputRasterPath);
+      documentOcrFastPath
+          = [cachedSkip, sourceFilePath, outputRasterPath, sourceSignature, outputSignature](const TaskStatus& status) {
+              status.throwIfCancelled();
+              if (sourceSignature == document_ocr::Filter::outputRasterFileSignature(sourceFilePath)
+                  && outputSignature == document_ocr::Filter::outputRasterFileSignature(outputRasterPath)) {
+                return cachedSkip;
+              }
+              return FilterResultPtr{};
+            };
+    } else {
+      const auto directOcrTask
+          = filter->createTask(page.id(), /*batch=*/false, forceDocumentOcrRecognition, outputRasterPath, {},
+                               forceDocumentOcrDoctrRecognition, skipExistingDocumentOcrResults);
+      documentOcrFastPath
+          = [directOcrTask](const TaskStatus& status) { return directOcrTask->processOutputRaster(status); };
+    }
+  }
   return std::make_shared<LoadFileTask>(batch ? BackgroundTask::BATCH : BackgroundTask::INTERACTIVE, page,
-                                        m_thumbnailCache, m_pages, fixOrientationTask);
+                                        m_thumbnailCache, m_pages, fixOrientationTask, std::move(documentOcrFastPath));
 }  // MainWindow::createCompositeTask
 
 std::shared_ptr<CompositeCacheDrivenTask> MainWindow::createCompositeCacheDrivenTask(const int lastFilterIdx) {
@@ -5257,6 +5285,15 @@ std::shared_ptr<CompositeCacheDrivenTask> MainWindow::createCompositeCacheDriven
   assert(fixOrientationTask);
   return fixOrientationTask;
 }  // MainWindow::createCompositeCacheDrivenTask
+
+bool MainWindow::isOutputCacheCurrent(const PageInfo& page) {
+  FilterStatusCollector statuses;
+  createCompositeCacheDrivenTask(m_stages->outputFilterIdx())->process(page, &statuses);
+  statuses.finishCacheDrivenPage(page.id());
+  const auto summaries = statuses.summaries();
+  const auto& output = summaries[static_cast<std::size_t>(FilterStatusCollector::Stage::Output)];
+  return output.totalPages == 1 && output.readyPages == 1;
+}
 
 void MainWindow::updateDisambiguationRecords(const PageSequence& pages) {
   for (const PageInfo& page : pages) {

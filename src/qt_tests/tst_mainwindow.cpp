@@ -1509,6 +1509,24 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
   QCOMPARE(invocationCount(tesseractInvocationLog), tesseractInvocationsBeforeSkip);
 
+  QFile sourceImage(imagePath);
+  QVERIFY(sourceImage.open(QIODevice::ReadOnly));
+  const QByteArray sourceImageContents = sourceImage.readAll();
+  sourceImage.close();
+  QVERIFY(!sourceImageContents.isEmpty());
+  QFile replacementSource(imagePath);
+  QVERIFY(replacementSource.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  QCOMPARE(replacementSource.write(QByteArray(sourceImageContents.size(), 'x')), qint64(sourceImageContents.size()));
+  replacementSource.close();
+  window.requestDocumentOcrRecognition({ocrPageId}, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(invocationCount(tesseractInvocationLog), tesseractInvocationsBeforeSkip);
+  QVERIFY(replacementSource.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  QCOMPARE(replacementSource.write(sourceImageContents), qint64(sourceImageContents.size()));
+  replacementSource.close();
+
   const auto checkWordNavigation = [&window](document_ocr::Editor* currentEditor) {
     auto* words = currentEditor->findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
     QVERIFY(words);

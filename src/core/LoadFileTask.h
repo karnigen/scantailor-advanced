@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 
 #include "BackgroundTask.h"
@@ -30,7 +31,8 @@ class LoadFileTask : public BackgroundTask {
                const PageInfo& page,
                std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                std::shared_ptr<ProjectPages> pages,
-               std::shared_ptr<fix_orientation::Task> nextTask);
+               std::shared_ptr<fix_orientation::Task> nextTask,
+               std::function<FilterResultPtr(const TaskStatus&)> fastPath = {});
 
   ~LoadFileTask() override;
 
@@ -53,4 +55,5 @@ class LoadFileTask : public BackgroundTask {
   ImageMetadata m_imageMetadata;
   const std::shared_ptr<ProjectPages> m_pages;
   const std::shared_ptr<fix_orientation::Task> m_nextTask;
+  const std::function<FilterResultPtr(const TaskStatus&)> m_fastPath;
 };

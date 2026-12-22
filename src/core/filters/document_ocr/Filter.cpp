@@ -4,8 +4,10 @@
 #include "Filter.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QImageWriter>
 #include <QMetaObject>
 #include <QPainter>
@@ -26,6 +28,7 @@
 #include "FilterUiInterface.h"
 #include "ImageAllocationLimit.h"
 #include "OptionsWidget.h"
+#include "PathUtils.h"
 #include "ProjectReader.h"
 #include "ProjectWriter.h"
 #include "RelinkablePath.h"
@@ -165,6 +168,16 @@ bool hasCurrentModelResult(const Page& page, const QString& model, const QByteAr
 
 }  // namespace
 
+QByteArray Filter::outputRasterFileSignature(const QString& path) {
+  QFileInfo fileInfo(path);
+  fileInfo.refresh();
+  const QDateTime modified = fileInfo.lastModified();
+  if (!fileInfo.isFile() || !modified.isValid() || fileInfo.size() < 0) {
+    return {};
+  }
+  return QByteArray::number(fileInfo.size()) + ':' + QByteArray::number(modified.toMSecsSinceEpoch());
+}
+
 Filter::Filter() : m_options(new OptionsWidget) {
   QObject::connect(m_options.get(), &OptionsWidget::projectLanguagesRequested, m_options.get(), [this] {
     if (m_editor) {
@@ -200,6 +213,7 @@ Filter::Filter() : m_options(new OptionsWidget) {
 Filter::~Filter() = default;
 
 void Filter::performRelinking(const AbstractRelinker& relinker) {
+  m_outputRasterFileSignatures.clear();
   std::map<PageId, Page> pages;
   for (auto& [id, page] : m_pages) {
     PageId newId(id);
@@ -238,6 +252,7 @@ QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc)
 
 void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filters) {
   m_pages.clear();
+  m_outputRasterFileSignatures.clear();
   m_request.reset();
   const auto filter = filters.firstChildElement("document-ocr");
   m_languages = filter.attribute("languages", "ces");
@@ -356,6 +371,9 @@ class Task::Result final : public FilterResult {
     if (rasterExport) {
       return;
     }
+    if (!sourceFileSignature.isEmpty() && !outputRasterFileSignature.isEmpty()) {
+      owner->m_outputRasterFileSignatures[id] = {sourceFileSignature, outputRasterFileSignature};
+    }
     if (!backgroundRecognition) {
       owner->m_options->clearProgress();
     }
@@ -440,7 +458,32 @@ class Task::Result final : public FilterResult {
   bool backgroundRecognition = false;
   bool rasterExport = false;
   QString preferredModel;
+  QByteArray sourceFileSignature;
+  QByteArray outputRasterFileSignature;
 };
+
+FilterResultPtr Filter::cachedSkipResult(const PageId& id,
+                                         const QString& model,
+                                         const QString& sourceFilePath,
+                                         const QString& outputRasterPath) {
+  const auto page = m_pages.find(id);
+  const auto signatures = m_outputRasterFileSignatures.find(id);
+  if (page == m_pages.end() || page->second.stale || signatures == m_outputRasterFileSignatures.end()
+      || !hasCurrentModelResult(page->second, model, page->second.geometryKey)
+      || signatures->second.first != outputRasterFileSignature(sourceFilePath)
+      || signatures->second.second != outputRasterFileSignature(outputRasterPath)) {
+    return {};
+  }
+
+  auto result = std::make_shared<Task::Result>(std::static_pointer_cast<Filter>(shared_from_this()), id, true);
+  result->page = page->second;
+  result->message = Filter::tr("Current %1 OCR already exists; page skipped.")
+                        .arg(model == QStringLiteral("doctr") ? QStringLiteral("docTR") : QStringLiteral("Tesseract"));
+  result->skipped = true;
+  result->sourceFileSignature = signatures->second.first;
+  result->outputRasterFileSignature = signatures->second.second;
+  return result;
+}
 
 FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, const QPolygonF& content) {
   struct ProgressDeactivation {
@@ -466,6 +509,14 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       result->changed = true;
     }
   };
+  const bool fullDocumentOcrAttempt
+      = fullPageAttempt || m_forceDoctrRecognition || (m_request && m_request->doctr && m_request->paragraph < 0);
+  const QString sourceFilePath = core::toQString(m_id.imageId().filePath());
+  const QByteArray sourceFileSignatureBefore
+      = fullDocumentOcrAttempt ? Filter::outputRasterFileSignature(sourceFilePath) : QByteArray();
+  const QByteArray outputRasterFileSignatureBefore = fullDocumentOcrAttempt && !m_outputRasterPath.isEmpty()
+                                                         ? Filter::outputRasterFileSignature(m_outputRasterPath)
+                                                         : QByteArray();
   if ((m_forceRecognition || m_forceDoctrRecognition) && result->page.confirmed) {
     result->message = Filter::tr("Confirmed page skipped.");
     result->skipped = true;
@@ -509,9 +560,20 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     result->preferredModel = QStringLiteral("doctr");
   }
   updateOcrStaleness(page, result->key);
+  const auto rememberCurrentRasterSignatures = [&](const QString& model) {
+    if (sourceFileSignatureBefore.isEmpty() || outputRasterFileSignatureBefore.isEmpty()
+        || sourceFileSignatureBefore != Filter::outputRasterFileSignature(sourceFilePath)
+        || outputRasterFileSignatureBefore != Filter::outputRasterFileSignature(m_outputRasterPath)
+        || !hasCurrentModelResult(page, model, result->key)) {
+      return;
+    }
+    result->sourceFileSignature = sourceFileSignatureBefore;
+    result->outputRasterFileSignature = outputRasterFileSignatureBefore;
+  };
   if (m_skipExistingResults && (m_forceRecognition || m_forceDoctrRecognition)) {
     const QString model = m_forceDoctrRecognition ? QStringLiteral("doctr") : QStringLiteral("tesseract");
     if (hasCurrentModelResult(page, model, result->key)) {
+      rememberCurrentRasterSignatures(model);
       result->message
           = Filter::tr("Current %1 OCR already exists; page skipped.")
                 .arg(model == QStringLiteral("doctr") ? QStringLiteral("docTR") : QStringLiteral("Tesseract"));
@@ -697,7 +759,19 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       }
     }
   }
+  if (fullDocumentOcrAttempt) {
+    rememberCurrentRasterSignatures(m_forceDoctrRecognition || (m_request && m_request->doctr)
+                                        ? QStringLiteral("doctr")
+                                        : QStringLiteral("tesseract"));
+  }
   status.throwIfCancelled();
   return result;
+}
+
+FilterResultPtr Task::processOutputRaster(const TaskStatus& status) {
+  if (m_outputRasterPath.isEmpty()) {
+    throw std::logic_error("Document OCR output-raster processing requires a raster path.");
+  }
+  return process(status, FilterData(QImage()), {});
 }
 }  // namespace document_ocr

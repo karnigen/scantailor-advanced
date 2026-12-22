@@ -437,6 +437,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   std::shared_ptr<CompositeCacheDrivenTask> createCompositeCacheDrivenTask(int lastFilterIdx);
 
+  bool isOutputCacheCurrent(const PageInfo& page);
+
   void createBatchProcessingWidget();
 
   void updateDisambiguationRecords(const PageSequence& pages);

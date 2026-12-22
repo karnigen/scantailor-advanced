@@ -286,14 +286,16 @@ LoadFileTask::LoadFileTask(Type type,
                            const PageInfo& page,
                            std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                            std::shared_ptr<ProjectPages> pages,
-                           std::shared_ptr<fix_orientation::Task> nextTask)
+                           std::shared_ptr<fix_orientation::Task> nextTask,
+                           std::function<FilterResultPtr(const TaskStatus&)> fastPath)
     : BackgroundTask(type),
       m_thumbnailCache(std::move(thumbnailCache)),
       m_imageId(page.imageId()),
       m_pageId(page.id()),
       m_imageMetadata(page.metadata()),
       m_pages(std::move(pages)),
-      m_nextTask(std::move(nextTask)) {
+      m_nextTask(std::move(nextTask)),
+      m_fastPath(std::move(fastPath)) {
   assert(m_nextTask);
 }
 
@@ -301,6 +303,13 @@ LoadFileTask::~LoadFileTask() = default;
 
 FilterResultPtr LoadFileTask::operator()() {
   try {
+    if (m_fastPath) {
+      if (FilterResultPtr result = m_fastPath(*this)) {
+        return result;
+      }
+      throwIfCancelled();
+    }
+
     ImageAllocationLimitInfo limitInfo;
     QImage image = ImageLoader::load(m_imageId, &limitInfo);
 
