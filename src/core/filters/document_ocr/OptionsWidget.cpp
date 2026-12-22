@@ -33,6 +33,7 @@ OptionsWidget::OptionsWidget()
       m_recognize(new QPushButton(tr("Tesseract pages…"), this)),
       m_recognizeDoctrPages(new QPushButton(tr("docTR pages…"), this)),
       m_applyConfirmation(new QPushButton(tr("Apply confirmation to…"), this)),
+      m_applyOutputModel(new QPushButton(tr("Apply OCR result to…"), this)),
       m_projectLanguagesButton(new QPushButton(this)),
       m_recognizePage(new QPushButton(tr("Tesseract this page"), this)),
       m_recognizeDoctr(new QPushButton(tr("docTR this page"), this)),
@@ -141,6 +142,9 @@ OptionsWidget::OptionsWidget()
   m_applyConfirmation->setObjectName(QStringLiteral("documentOcrApplyConfirmation"));
   m_applyConfirmation->setToolTip(tr("Choose a page scope and mark those pages confirmed or unconfirmed."));
   reviewLayout->addWidget(m_applyConfirmation);
+  m_applyOutputModel->setObjectName(QStringLiteral("documentOcrApplyOutputModel"));
+  m_applyOutputModel->setToolTip(tr("Use the currently selected OCR result for output on pages in a chosen scope."));
+  reviewLayout->addWidget(m_applyOutputModel);
   m_exportRasters->setObjectName(QStringLiteral("documentOcrExportRasters"));
   m_exportRasters->setToolTip(
       tr("Export the selected pages as PNG images at Project DPI for use with external OCR tools.\n"
@@ -166,6 +170,7 @@ OptionsWidget::OptionsWidget()
   connect(m_recognize, &QPushButton::clicked, this, &OptionsWidget::recognitionDialogRequested);
   connect(m_recognizeDoctrPages, &QPushButton::clicked, this, &OptionsWidget::doctrBatchRecognitionRequested);
   connect(m_applyConfirmation, &QPushButton::clicked, this, &OptionsWidget::confirmationDialogRequested);
+  connect(m_applyOutputModel, &QPushButton::clicked, this, &OptionsWidget::outputModelDialogRequested);
   connect(m_projectLanguagesButton, &QPushButton::clicked, this, &OptionsWidget::projectLanguagesRequested);
   connect(m_recognizePage, &QPushButton::clicked, this, &OptionsWidget::pageRecognitionRequested);
   connect(m_recognizeDoctr, &QPushButton::clicked, this, &OptionsWidget::doctrRecognitionRequested);
@@ -182,6 +187,7 @@ void OptionsWidget::setRecognitionActive(const bool active) {
   m_recognize->setEnabled(!active);
   m_recognizeDoctrPages->setEnabled(!active);
   m_applyConfirmation->setEnabled(!active);
+  m_applyOutputModel->setEnabled(!active);
   m_exportRasters->setEnabled(!active);
   refreshPageControls();
 }
@@ -342,17 +348,17 @@ void OptionsWidget::refreshPageControls() {
       tr("Project OCR languages: %1…").arg(m_projectLanguages.isEmpty() ? tr("not set") : m_projectLanguages));
   m_projectLanguagesButton->setEnabled(m_hasPageContext && !m_recognitionActive && !m_installedLanguages.isEmpty());
   const bool locked = m_hasPageContext && m_page.confirmed;
+  m_applyOutputModel->setEnabled(m_hasPageContext && !m_recognitionActive);
   m_recognizePage->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive
                               && available(m_projectLanguages));
   m_recognizePage->setToolTip(locked                          ? tr("Unconfirm this page before rerunning OCR.")
                               : available(m_projectLanguages) ? tr("Run full-page OCR on the current page.")
                                                               : tr("Select installed project OCR languages first."));
-  m_recognizeDoctr->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive
-                               && (!m_page.stale || m_page.paragraphs.isEmpty()));
+  m_recognizeDoctr->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive);
   m_recognizeDoctr->setToolTip(locked ? tr("Unconfirm this page before running docTR.")
                                       : tr("Run full-page docTR OCR independently of Tesseract."));
   m_confirm->setEnabled(m_hasPageContext && m_hasImage && !m_recognitionActive
-                        && (locked || (!m_page.stale && !m_page.paragraphs.isEmpty())));
+                        && (locked || hasCurrentOutputText(m_page)));
   {
     const QSignalBlocker blocker(m_confirm);
     m_confirm->setChecked(m_hasPageContext && m_page.confirmed);
@@ -366,8 +372,8 @@ void OptionsWidget::refreshPageControls() {
       = !m_hasPageContext      ? QString()
         : m_page.stale         ? tr("Stale OCR: page geometry changed. Recognize the page again to align the text.")
         : tesseractFoundNoText ? tr("Tesseract found no text.")
-        : m_page.paragraphs.isEmpty() ? tr("No OCR paragraphs.")
-                                      : QString();
+        : outputParagraphs(m_page).isEmpty() ? tr("No text from the selected OCR result.")
+                                             : QString();
   m_review->setText(reviewMessage);
   m_review->setVisible(!reviewMessage.isEmpty());
 
@@ -382,7 +388,7 @@ void OptionsWidget::refreshPageControls() {
   }
   const auto doctr = m_page.modelResults.find(QStringLiteral("doctr"));
   if (m_hasPageContext && doctr != m_page.modelResults.end()) {
-    statistics.append(m_page.stale || doctr->second.geometryKey != m_page.geometryKey
+    statistics.append(doctr->second.geometryKey != m_page.geometryKey
                           ? tr("docTR: saved result is from a different OCR input.")
                           : tr("docTR: a separate result is saved; Tesseract text was not changed."));
   }

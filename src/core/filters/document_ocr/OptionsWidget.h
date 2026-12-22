@@ -62,6 +62,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void recognitionDialogRequested();
   void doctrBatchRecognitionRequested();
   void confirmationDialogRequested();
+  void outputModelDialogRequested();
   void projectLanguagesRequested();
   void pageRecognitionRequested();
   void doctrRecognitionRequested();
@@ -83,6 +84,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QPushButton* m_recognize;
   QPushButton* m_recognizeDoctrPages;
   QPushButton* m_applyConfirmation;
+  QPushButton* m_applyOutputModel;
   QPushButton* m_projectLanguagesButton;
   QPushButton* m_recognizePage;
   QPushButton* m_recognizeDoctr;

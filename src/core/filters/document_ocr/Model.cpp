@@ -310,7 +310,7 @@ bool readModelResult(const QDomElement& element, OcrModelResult& result) {
 }  // namespace
 
 void preserveCurrentModelResult(Page& page) {
-  if (page.model.isEmpty() || page.model == QStringLiteral("tesseract") || page.paragraphs.isEmpty()
+  if (page.model.isEmpty() || page.paragraphs.isEmpty()
       || page.modelResults.find(page.model) != page.modelResults.end()) {
     return;
   }
@@ -342,11 +342,63 @@ bool hasOcrResult(const Page& page) {
   return !page.paragraphs.isEmpty() || !page.modelResults.empty();
 }
 
+const QList<Paragraph>& outputParagraphs(const Page& page) {
+  static const QList<Paragraph> empty;
+  if (!page.outputModel) {
+    return page.paragraphs;
+  }
+  if (*page.outputModel == OutputModel::DocTR) {
+    const auto result = page.modelResults.find(QStringLiteral("doctr"));
+    return result == page.modelResults.end() ? empty : result->second.paragraphs;
+  }
+  if (page.model.startsWith(QStringLiteral("tesseract"))) {
+    return page.paragraphs;
+  }
+  const auto result = page.modelResults.find(QStringLiteral("tesseract"));
+  if (result != page.modelResults.end()) {
+    return result->second.paragraphs;
+  }
+  return empty;
+}
+
+namespace {
+QByteArray outputGeometryKey(const Page& page) {
+  if (!page.outputModel) {
+    const auto result = page.modelResults.find(page.model);
+    if (result != page.modelResults.end()) {
+      return result->second.geometryKey;
+    }
+    return page.geometryKey;
+  }
+  if (*page.outputModel == OutputModel::DocTR) {
+    const auto result = page.modelResults.find(QStringLiteral("doctr"));
+    return result == page.modelResults.end() ? QByteArray() : result->second.geometryKey;
+  }
+  const auto result = page.modelResults.find(QStringLiteral("tesseract"));
+  if (result != page.modelResults.end()) {
+    return result->second.geometryKey;
+  }
+  return page.model.startsWith(QStringLiteral("tesseract")) ? page.geometryKey : QByteArray();
+}
+}  // namespace
+
+bool hasCurrentOutputText(const Page& page) {
+  if (page.stale || outputParagraphs(page).isEmpty()) {
+    return false;
+  }
+  const QByteArray sourceGeometry = outputGeometryKey(page);
+  return page.geometryKey.isEmpty() || (!sourceGeometry.isEmpty() && sourceGeometry == page.geometryKey);
+}
+
 void updateOcrStaleness(Page& page, const QByteArray& geometryKey) {
   if (page.confirmed) {
     page.stale = false;
   } else {
-    page.stale = !page.geometryKey.isEmpty() && page.geometryKey != geometryKey;
+    QByteArray sourceGeometry = outputGeometryKey(page);
+    if (sourceGeometry.isEmpty()) {
+      sourceGeometry = page.geometryKey;
+    }
+    page.stale = !sourceGeometry.isEmpty() && sourceGeometry != geometryKey;
   }
 }
 
@@ -402,6 +454,10 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
   auto root = doc.createElement("page");
   root.setAttribute("geometry", QString::fromLatin1(page.geometryKey));
   root.setAttribute("model", page.model);
+  if (page.outputModel) {
+    root.setAttribute("output-model",
+                      *page.outputModel == OutputModel::DocTR ? QStringLiteral("doctr") : QStringLiteral("tesseract"));
+  }
   root.setAttribute("confirmed", page.confirmed ? 1 : 0);
   if (page.lastOcrAttempt == OcrAttemptStatus::TextFound) {
     root.setAttribute("last-ocr-attempt", QStringLiteral("text-found"));
@@ -438,6 +494,16 @@ std::optional<Page> fromXml(const QDomElement& root) {
   page.model = root.attribute("model", QStringLiteral("tesseract"));
   if (page.model.isEmpty()) {
     return std::nullopt;
+  }
+  if (root.hasAttribute("output-model")) {
+    const QString outputModel = root.attribute("output-model");
+    if (outputModel == QStringLiteral("tesseract")) {
+      page.outputModel = OutputModel::Tesseract;
+    } else if (outputModel == QStringLiteral("doctr")) {
+      page.outputModel = OutputModel::DocTR;
+    } else {
+      return std::nullopt;
+    }
   }
   bool rasterWidthOk = true;
   bool rasterHeightOk = true;

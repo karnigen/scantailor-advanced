@@ -1099,6 +1099,8 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
             &MainWindow::showDocumentOcrDoctrRecognitionDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::confirmationDialogRequested, this,
             &MainWindow::showDocumentOcrConfirmationDialog);
+    connect(documentOcrOptions, &document_ocr::OptionsWidget::outputModelDialogRequested, this,
+            &MainWindow::showDocumentOcrOutputModelDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::rasterExportRequested, this,
             &MainWindow::showDocumentOcrRasterExportDialog);
   }
@@ -2062,6 +2064,51 @@ void MainWindow::showDocumentOcrConfirmationDialog() {
                            tr("%1 page(s) were left unconfirmed because they have no current OCR text. Run OCR first.")
                                .arg(static_cast<qulonglong>(update.skippedWithoutCurrentOcr)));
     }
+  }
+}
+
+void MainWindow::showDocumentOcrOutputModelDialog() {
+  if (!isProjectLoaded() || isBatchProcessingInProgress() || !m_documentOcrRecognitionPages.empty()) {
+    return;
+  }
+  const PageInfo currentPage(m_thumbSequence->selectionLeader());
+  if (currentPage.isNull()) {
+    return;
+  }
+  const auto filter = m_stages->documentOcrFilter();
+  const auto page = filter->pageData(currentPage.id());
+  if (!page) {
+    return;
+  }
+  const document_ocr::OutputModel outputModel = page->outputModel.value_or(document_ocr::OutputModel::Tesseract);
+  const PageSelectionAccessor selection(newPageSelectionAccessor());
+  document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::OutputModel,
+                                   false, {}, document_ocr::ApplyDialog::RecognitionMethod::Tesseract, outputModel);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  const std::set<PageId> pages = dialog.selectedPages();
+  const auto update = filter->setOutputModelPages(pages, dialog.outputModel());
+  if (update.changed) {
+    scheduleFilterStatusRefresh();
+  }
+  if (update.changed && pages.find(currentPage.id()) != pages.end()) {
+    emit filter->optionsWidget()->reloadRequested();
+  }
+  QStringList warnings;
+  if (update.skippedConfirmed > 0) {
+    warnings.append(
+        tr("%1 confirmed page(s) were left unchanged.").arg(static_cast<qulonglong>(update.skippedConfirmed)));
+  }
+  if (update.pagesWithoutSelectedResult > 0) {
+    const QString modelName = dialog.outputModel() == document_ocr::OutputModel::DocTR ? tr("docTR") : tr("Tesseract");
+    warnings.append(
+        tr("%1 page(s) have no current %2 result. Their PDF text layer will remain empty until that OCR engine runs.")
+            .arg(static_cast<qulonglong>(update.pagesWithoutSelectedResult))
+            .arg(modelName));
+  }
+  if (!warnings.isEmpty()) {
+    QMessageBox::warning(this, tr("Apply OCR result"), warnings.join(QStringLiteral("\n\n")));
   }
 }
 
@@ -3948,6 +3995,8 @@ void MainWindow::disconnectFilterOptionsWidget() {
                &MainWindow::showDocumentOcrDoctrRecognitionDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::confirmationDialogRequested, this,
                &MainWindow::showDocumentOcrConfirmationDialog);
+    disconnect(documentOcrOptions, &document_ocr::OptionsWidget::outputModelDialogRequested, this,
+               &MainWindow::showDocumentOcrOutputModelDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::rasterExportRequested, this,
                &MainWindow::showDocumentOcrRasterExportDialog);
   }

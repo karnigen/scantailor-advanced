@@ -1590,6 +1590,11 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(alternative->second.geometryKey, withDoctr->geometryKey);
   QCOMPARE(alternative->second.paragraphs.first().lines.first().words.first().text, QString("alternativa"));
   editor()->setActiveModel(QStringLiteral("doctr"));
+  const auto selectedDoctr = stored();
+  QVERIFY(selectedDoctr && selectedDoctr->outputModel);
+  QCOMPARE(*selectedDoctr->outputModel, document_ocr::OutputModel::DocTR);
+  QCOMPARE(document_ocr::outputParagraphs(*selectedDoctr).first().lines.first().words.first().text,
+           QStringLiteral("alternativa"));
   checkWordNavigation(editor());
 
   const qint64 doctrInvocationsBeforeSkip = invocationCount(doctrInvocationLog);
@@ -1650,6 +1655,24 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(doctrOnlyPage->lastOcrAttempt, document_ocr::OcrAttemptStatus::NoText);
   QVERIFY(doctrOnlyPage->paragraphs.isEmpty());
   QVERIFY(doctrOnlyPage->modelResults.find(QStringLiteral("doctr")) != doctrOnlyPage->modelResults.end());
+  QVERIFY(doctrOnlyPage->outputModel);
+  QCOMPARE(*doctrOnlyPage->outputModel, document_ocr::OutputModel::DocTR);
+  QVERIFY(document_ocr::hasCurrentOutputText(*doctrOnlyPage));
+
+  const std::set<PageId> pagesForOutput{ocrPageId, secondOcrPageId};
+  const auto useTesseract
+      = window.m_stages->documentOcrFilter()->setOutputModelPages(pagesForOutput, document_ocr::OutputModel::Tesseract);
+  QVERIFY(useTesseract.changed);
+  QCOMPARE(useTesseract.pagesWithoutSelectedResult, std::size_t(1));
+  const auto useDoctr
+      = window.m_stages->documentOcrFilter()->setOutputModelPages(pagesForOutput, document_ocr::OutputModel::DocTR);
+  QVERIFY(useDoctr.changed);
+  QCOMPARE(useDoctr.pagesWithoutSelectedResult, std::size_t(0));
+  const auto appliedDoctr = stored();
+  QVERIFY(appliedDoctr && appliedDoctr->outputModel);
+  QCOMPARE(*appliedDoctr->outputModel, document_ocr::OutputModel::DocTR);
+  QCOMPARE(document_ocr::outputParagraphs(*appliedDoctr).first().lines.first().words.first().text,
+           QStringLiteral("alternativa"));
 
   old = editor();
   window.goToPage(ocrPageId);
@@ -1665,7 +1688,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
   pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
   QVERIFY(pageModelSelector);
-  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("tesseract"));
+  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
 
   const QByteArray partialScript
       = "#!/bin/sh\n"

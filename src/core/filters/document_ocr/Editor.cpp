@@ -449,8 +449,8 @@ class Editor::Impl {
     auto* section = new QVBoxLayout(group);
     section->addWidget(modelSelector);
     modelSelector->setObjectName(QStringLiteral("documentOcrModelSelector"));
-    modelSelector->setAccessibleName(tr("OCR result"));
-    modelSelector->setToolTip(tr("Switch between the saved Tesseract and docTR results."));
+    modelSelector->setAccessibleName(tr("OCR result used for output"));
+    modelSelector->setToolTip(tr("Choose which saved OCR result is used for output."));
     modelSelector->addItem(tr("Tesseract"), QStringLiteral("tesseract"));
     modelSelector->addItem(tr("docTR"), QStringLiteral("doctr"));
     section->addWidget(paragraphs);
@@ -479,18 +479,27 @@ class Editor::Impl {
     controls->addStretch();
     connect(modelSelector, &QComboBox::currentIndexChanged, &owner, [this](const int index) {
       if (index == 1 && page.modelResults.find(QStringLiteral("doctr")) == page.modelResults.end()
-          && page.lastOcrAttempt != OcrAttemptStatus::NoText) {
+          && page.lastOcrAttempt != OcrAttemptStatus::NoText
+          && (!page.outputModel || *page.outputModel != OutputModel::DocTR)) {
         return;
       }
       const QRect previousBox = selectedParagraphBox();
       const int previousIndex = view->paragraph;
       doctrActive = index == 1;
+      const OutputModel outputModel = doctrActive ? OutputModel::DocTR : OutputModel::Tesseract;
+      const bool outputModelChanged = page.outputModel != outputModel;
+      page.outputModel = outputModel;
+      updateOcrStaleness(page, geometryKey);
       const QList<Paragraph>& visible = activeParagraphs();
       int corresponding = correspondingParagraph(previousBox, visible);
       if (corresponding < 0 && !visible.isEmpty()) {
         corresponding = std::clamp(previousIndex, 0, int(visible.size()) - 1);
       }
       rebuild(corresponding);
+      if (outputModelChanged) {
+        publishPageContext();
+        emit owner.edited(page);
+      }
     });
     connect(paragraphs, &QComboBox::currentIndexChanged, &owner, [this](int p) { select(p); });
     connect(words, &QTreeWidget::currentItemChanged, &owner, [this](QTreeWidgetItem* item) {
@@ -536,7 +545,9 @@ class Editor::Impl {
     geometryKey = geometry;
     hasImage = !image.isNull();
     page = data;
-    if (doctrActive && page.modelResults.find(QStringLiteral("doctr")) == page.modelResults.end()) {
+    if (page.outputModel) {
+      doctrActive = *page.outputModel == OutputModel::DocTR;
+    } else if (doctrActive && page.modelResults.find(QStringLiteral("doctr")) == page.modelResults.end()) {
       doctrActive = false;
     }
     project = langs;
@@ -574,7 +585,7 @@ class Editor::Impl {
     if (page.confirmed) {
       return;
     }
-    if (page.paragraphs.isEmpty() && !page.stale) {
+    if (page.paragraphs.isEmpty()) {
       emit owner.recognizePage(project);
     } else {
       overwrite(tr("Rerunning Tesseract replaces its current OCR result for this page."), [this] {
@@ -586,7 +597,7 @@ class Editor::Impl {
   }
 
   void recognizeDoctrFromOptions() {
-    if (!page.confirmed && (!page.stale || page.paragraphs.isEmpty())) {
+    if (!page.confirmed) {
       emit owner.recognizeDoctr();
     }
   }
@@ -631,6 +642,7 @@ class Editor::Impl {
   void setPageConfirmed(const bool confirmed) {
     if (page.confirmed != confirmed) {
       page.confirmed = confirmed;
+      refreshModelSelector();
       refresh();
       publishPageContext();
       emit owner.edited(page);
@@ -657,11 +669,13 @@ class Editor::Impl {
     const bool tesseractFoundNoText = page.paragraphs.isEmpty() && page.lastOcrAttempt == OcrAttemptStatus::NoText;
     if (auto* model = qobject_cast<QStandardItemModel*>(modelSelector->model())) {
       if (auto* item = model->item(1)) {
-        item->setEnabled(hasDoctr || tesseractFoundNoText);
-        item->setToolTip(hasDoctr ? tr("Show the saved docTR result.")
-                                  : tr("Tesseract found no text. Run docTR to try another OCR engine."));
+        item->setEnabled(hasDoctr || tesseractFoundNoText
+                         || (page.outputModel && *page.outputModel == OutputModel::DocTR));
+        item->setToolTip(hasDoctr ? tr("Use the saved docTR result for output.")
+                                  : tr("Select docTR as the output source and run it to generate text."));
       }
     }
+    modelSelector->setEnabled(!page.confirmed);
     const QSignalBlocker guard(modelSelector);
     modelSelector->setCurrentIndex(doctrActive ? 1 : 0);
   }
@@ -884,14 +898,13 @@ class Editor::Impl {
     const bool originalAvailable = original != page.modelResults.end() && !original->second.paragraphs.isEmpty();
     const bool alternativeAvailable
         = alternative != page.modelResults.end() && !alternative->second.paragraphs.isEmpty();
-    const bool originalCurrent = originalAvailable && !page.stale && original->second.geometryKey == page.geometryKey;
-    const bool alternativeCurrent
-        = alternativeAvailable && !page.stale && alternative->second.geometryKey == page.geometryKey;
+    const bool originalCurrent = originalAvailable && original->second.geometryKey == geometryKey;
+    const bool alternativeCurrent = alternativeAvailable && alternative->second.geometryKey == geometryKey;
     const ComparisonText originalText
         = originalAvailable ? comparisonText(original->second.paragraphs) : ComparisonText{};
     const ComparisonText alternativeText
         = alternativeAvailable ? comparisonText(alternative->second.paragraphs) : ComparisonText{};
-    const ComparisonText editedText = comparisonText(page.paragraphs);
+    const ComparisonText editedText = comparisonText(outputParagraphs(page));
     auto* originalView = addColumn(
         originalAvailable ? (originalCurrent ? tr("Tesseract original") : tr("Tesseract original (outdated)"))
                           : tr("Tesseract original not available"),

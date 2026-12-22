@@ -71,6 +71,7 @@ TEST_CASE("Document OCR persists independent raw results and editable correction
   paragraph.box = QRect(5, 10, 80, 20);
   paragraph.lines.append(Line{paragraph.box, 0, 0, {{QStringLiteral("číslo"), paragraph.box}}});
   page.paragraphs.append(paragraph);
+  page.outputModel = OutputModel::DocTR;
   OcrModelResult tesseract;
   tesseract.model = "tesseract";
   tesseract.geometryKey = page.geometryKey;
@@ -93,6 +94,10 @@ TEST_CASE("Document OCR persists independent raw results and editable correction
   const auto restored = fromXml(doc.documentElement());
   REQUIRE(restored);
   CHECK(restored->paragraphs.first().lines.first().words.first().text == QStringLiteral("opraveno"));
+  REQUIRE(restored->outputModel);
+  CHECK(*restored->outputModel == OutputModel::DocTR);
+  CHECK(outputParagraphs(*restored).first().lines.first().words.first().text == QStringLiteral("číslo"));
+  CHECK(hasCurrentOutputText(*restored));
   const auto& original = restored->modelResults.at(QStringLiteral("tesseract"));
   CHECK(original.paragraphs.first().lines.first().words.first().text == QStringLiteral("číslo"));
   const auto& alternative = restored->modelResults.at(QStringLiteral("doctr"));
@@ -101,6 +106,20 @@ TEST_CASE("Document OCR persists independent raw results and editable correction
   CHECK(alternative.recognitionModel == "multilingual");
   REQUIRE(alternative.paragraphs.first().lines.first().words.first().confidence);
   CHECK(*alternative.paragraphs.first().lines.first().words.first().confidence == 0.91);
+  Page tesseractOutput = *restored;
+  tesseractOutput.outputModel = OutputModel::Tesseract;
+  CHECK(outputParagraphs(tesseractOutput).first().lines.first().words.first().text == QStringLiteral("opraveno"));
+  Page doctrOnly;
+  doctrOnly.geometryKey = "same-image";
+  doctrOnly.model = QStringLiteral("doctr");
+  doctrOnly.outputModel = OutputModel::Tesseract;
+  OcrModelResult onlyDoctrResult;
+  onlyDoctrResult.model = QStringLiteral("doctr");
+  onlyDoctrResult.geometryKey = doctrOnly.geometryKey;
+  onlyDoctrResult.paragraphs = doctr.paragraphs;
+  doctrOnly.modelResults.emplace(onlyDoctrResult.model, onlyDoctrResult);
+  CHECK(outputParagraphs(doctrOnly).isEmpty());
+  CHECK_FALSE(hasCurrentOutputText(doctrOnly));
   Page scaled = *restored;
   scalePageForRaster(scaled, QSize(50, 100));
   CHECK(scaled.modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().box
@@ -119,6 +138,7 @@ TEST_CASE("Document OCR parses legacy empty confirmations for recovery", "[docum
   REQUIRE(restored);
   CHECK(restored->confirmed);
   CHECK(restored->geometryKey.isEmpty());
+  CHECK_FALSE(restored->outputModel);
   CHECK_FALSE(hasOcrResult(*restored));
 
   Page invalidPage;

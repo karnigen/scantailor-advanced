@@ -9,6 +9,7 @@
 #include <array>
 #include <set>
 
+#include "Model.h"
 #include "PageId.h"
 #include "PageSequence.h"
 
@@ -22,7 +23,7 @@ class ApplyDialog : public QDialog {
   Q_OBJECT
 
  public:
-  enum class Purpose { Recognition, Confirmation, RasterExport };
+  enum class Purpose { Recognition, Confirmation, RasterExport, OutputModel };
   enum class RecognitionMethod { Tesseract, DocTR };
 
   ApplyDialog(QWidget* parent,
@@ -31,11 +32,13 @@ class ApplyDialog : public QDialog {
               Purpose purpose,
               bool currentConfirmation = false,
               QString rasterExportDirectory = {},
-              RecognitionMethod recognitionMethod = RecognitionMethod::Tesseract);
+              RecognitionMethod recognitionMethod = RecognitionMethod::Tesseract,
+              OutputModel outputModel = OutputModel::Tesseract);
 
   std::set<PageId> selectedPages() const;
   bool shouldApplyConfirmation() const;
   bool confirmationValue() const;
+  OutputModel outputModel() const;
   bool clearExistingRasterPngs() const;
   bool skipExistingOcrResults() const;
 
@@ -50,6 +53,7 @@ class ApplyDialog : public QDialog {
   std::set<PageId> m_selectedPages;
   QButtonGroup* m_scopeGroup;
   const bool m_currentConfirmation;
+  const OutputModel m_outputModel;
   QCheckBox* m_applyConfirmationState = nullptr;
   QCheckBox* m_clearExistingRasterPngs = nullptr;
   QCheckBox* m_skipExistingOcrResults = nullptr;

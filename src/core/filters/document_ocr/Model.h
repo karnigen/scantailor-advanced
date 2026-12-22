@@ -60,6 +60,11 @@ enum class OcrAttemptStatus {
   Failed,
 };
 
+enum class OutputModel {
+  Tesseract,
+  DocTR,
+};
+
 struct UncertainReading {
   QString bestReading;
   QString location;
@@ -100,6 +105,7 @@ struct Page {
   int rasterDpiY = 0;
   RecognitionStatistics recognitionStatistics;
   std::map<QString, OcrModelResult> modelResults;
+  std::optional<OutputModel> outputModel;
   OcrAttemptStatus lastOcrAttempt = OcrAttemptStatus::NotAttempted;
   bool confirmed = false;
   bool stale = false;
@@ -108,6 +114,8 @@ struct Page {
 
 void preserveCurrentModelResult(Page& page);
 bool hasOcrResult(const Page& page);
+const QList<Paragraph>& outputParagraphs(const Page& page);
+bool hasCurrentOutputText(const Page& page);
 void updateOcrStaleness(Page& page, const QByteArray& geometryKey);
 QRect scaleRectForRaster(const QRect& rect, const QSize& sourceSize, const QSize& targetSize);
 void scalePageForRaster(Page& page, const QSize& targetSize);

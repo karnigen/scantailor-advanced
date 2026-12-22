@@ -24,6 +24,7 @@
 #include "PageInfo.h"
 #include "PageSequence.h"
 #include "PathUtils.h"
+#include "filters/document_ocr/Model.h"
 #include "filters/document_ocr/Pdf.h"
 
 namespace {
@@ -334,7 +335,7 @@ bool ProcessedPagesExporter::exportPdf(const PageSequence& pages,
       const QRectF pageRect = writer.pageLayout().paintRectPixels(writer.resolution());
       painter.drawImage(pageRect, image);
       const std::optional<document_ocr::Page> ocrPage = ocrPageProvider ? ocrPageProvider(page.id()) : std::nullopt;
-      if (ocrPage && !ocrPage->stale && !ocrPage->paragraphs.isEmpty()) {
+      if (ocrPage && document_ocr::hasCurrentOutputText(*ocrPage)) {
         const Dpi sourceDpi = page.metadata().dpi();
         const int projectDpi = std::max(sourceDpi.horizontal(), sourceDpi.vertical());
         if (projectDpi <= 0) {

@@ -793,6 +793,8 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   QCOMPARE(words->topLevelItem(0)->text(0), QStringLiteral("docTR-other docTR-result"));
   QCOMPARE(recognizeParagraph->text(), QStringLiteral("Recognize docTR paragraph"));
   QVERIFY(recognizeParagraph->isEnabled());
+  QCOMPARE(pageContextUpdates.count(), 1);
+  pageContextUpdates.clear();
 
   words->expandAll();
   words->setCurrentItem(words->topLevelItem(0)->child(1));
@@ -827,6 +829,8 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   pageContextUpdates.clear();
   modelSelector->setCurrentIndex(0);
   QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("tesseract"));
+  QCOMPARE(pageContextUpdates.count(), 1);
+  pageContextUpdates.clear();
   QVERIFY(paragraphSelector->isEnabled());
   QCOMPARE(paragraphSelector->currentIndex(), 0);
   words->setCurrentItem(words->topLevelItem(0)->child(0));
@@ -1046,23 +1050,28 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QSignalSpy recognitionRequested(&options, &document_ocr::OptionsWidget::recognitionDialogRequested);
   QSignalSpy doctrBatchRequested(&options, &document_ocr::OptionsWidget::doctrBatchRecognitionRequested);
   QSignalSpy confirmationRequested(&options, &document_ocr::OptionsWidget::confirmationDialogRequested);
+  QSignalSpy outputModelRequested(&options, &document_ocr::OptionsWidget::outputModelDialogRequested);
   auto* ocrButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognize"));
   auto* doctrBatchButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognizeDoctr"));
   auto* applyButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrApplyConfirmation"));
-  QVERIFY(ocrButton && doctrBatchButton && applyButton);
+  auto* applyOutputModel = options.findChild<QPushButton*>(QStringLiteral("documentOcrApplyOutputModel"));
+  QVERIFY(ocrButton && doctrBatchButton && applyButton && applyOutputModel);
   QCOMPARE(ocrButton->text(), QStringLiteral("Tesseract pages…"));
   QCOMPARE(recognizePage->text(), QStringLiteral("Tesseract this page"));
   ocrButton->click();
   doctrBatchButton->click();
   applyButton->click();
+  applyOutputModel->click();
   QCOMPARE(recognitionRequested.count(), 1);
   QCOMPARE(doctrBatchRequested.count(), 1);
   QCOMPARE(confirmationRequested.count(), 1);
+  QCOMPARE(outputModelRequested.count(), 1);
 
   options.setRecognitionActive(true);
   QVERIFY(!ocrButton->isEnabled());
   QVERIFY(!doctrBatchButton->isEnabled());
   QVERIFY(!applyButton->isEnabled());
+  QVERIFY(!applyOutputModel->isEnabled());
 }
 
 void TestUxQt::testDocumentOcrApplyDialogScopes() {
@@ -1133,6 +1142,19 @@ void TestUxQt::testDocumentOcrApplyDialogScopes() {
   QCOMPARE(outputPath->text(), QStringLiteral("PNG files will be saved to: out/ocr_input"));
   clearPngs->setChecked(true);
   QVERIFY(rasterExport.clearExistingRasterPngs());
+
+  document_ocr::ApplyDialog applyDoctr(nullptr, first, selection, document_ocr::ApplyDialog::Purpose::OutputModel,
+                                       false, {}, document_ocr::ApplyDialog::RecognitionMethod::Tesseract,
+                                       document_ocr::OutputModel::DocTR);
+  auto* outputModelDescription = applyDoctr.findChild<QLabel*>(QStringLiteral("documentOcrOutputModelDescription"));
+  auto* applyDoctrButtons = applyDoctr.findChild<QDialogButtonBox*>();
+  auto* applySelectedPages = applyDoctr.findChild<QRadioButton*>(QStringLiteral("documentOcrScope5"));
+  QVERIFY(outputModelDescription && applyDoctrButtons && applySelectedPages);
+  QCOMPARE(outputModelDescription->text(), QStringLiteral("Use the docTR OCR result for output."));
+  QVERIFY(applySelectedPages->isChecked());
+  QCOMPARE(applyDoctr.outputModel(), document_ocr::OutputModel::DocTR);
+  applyDoctrButtons->button(QDialogButtonBox::Ok)->click();
+  QCOMPARE(applyDoctr.selectedPages(), selected);
 
   document_ocr::Filter filter;
   const auto confirmationUpdate = filter.setConfirmedPages(selected, true);

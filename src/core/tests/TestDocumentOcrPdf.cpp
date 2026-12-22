@@ -120,6 +120,7 @@ TEST_CASE("Searchable page PDF keeps corrected Unicode, physical geometry and in
         boxes.insert(xml.readElementText(), box);
       }
     }
+
     REQUIRE_FALSE(xml.hasError());
     CHECK(pages == 1);
     REQUIRE(boxes.size() == 2);
@@ -141,4 +142,45 @@ TEST_CASE("Searchable page PDF keeps corrected Unicode, physical geometry and in
     const QImage rasterOnly = QImage::fromData(runPoppler(renderTool, {"-r", "72", reference}), "PPM");
     CHECK(rendered == rasterOnly);
   }
+}
+
+TEST_CASE("Searchable page PDF uses the selected OCR result", "[document-ocr-pdf]") {
+  const QString textTool = QStandardPaths::findExecutable(QStringLiteral("pdftotext"));
+  if (textTool.isEmpty()) {
+    SKIP("Poppler text extraction utility is not installed.");
+  }
+  int argc = 3;
+  char name[] = "core_tests", platformOption[] = "-platform", platform[] = "offscreen";
+  char* argv[] = {name, platformOption, platform, nullptr};
+  QGuiApplication app(argc, argv);
+  QTemporaryDir directory(QStringLiteral("ocr-selected-output-test-XXXXXX"));
+  REQUIRE(directory.isValid());
+
+  QImage raster(600, 200, QImage::Format_RGB32);
+  raster.fill(Qt::white);
+  raster.setDotsPerMeterX(qRound(300 / 0.0254));
+  raster.setDotsPerMeterY(raster.dotsPerMeterX());
+  const auto paragraphWithWord = [](const QString& text, const QRect& box) {
+    document_ocr::Paragraph paragraph;
+    paragraph.box = box;
+    paragraph.lines.append(document_ocr::Line{box, 0, 0, {{text, box}}});
+    return paragraph;
+  };
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("current-raster");
+  page.paragraphs.append(paragraphWithWord(QStringLiteral("TesseractResult"), QRect(50, 80, 250, 40)));
+  page.outputModel = document_ocr::OutputModel::DocTR;
+  document_ocr::OcrModelResult doctr;
+  doctr.model = QStringLiteral("doctr");
+  doctr.geometryKey = page.geometryKey;
+  doctr.rasterSize = raster.size();
+  doctr.paragraphs.append(paragraphWithWord(QStringLiteral("DocTRResult"), QRect(50, 140, 250, 40)));
+  page.modelResults.emplace(doctr.model, doctr);
+
+  const QString path = directory.filePath(QStringLiteral("selected.pdf"));
+  QString error;
+  REQUIRE(document_ocr::exportPagePdf(path, raster, page, 300, error));
+  const QByteArray extracted = runPoppler(textTool, {"-enc", "UTF-8", path, "-"});
+  CHECK(extracted.contains("DocTRResult"));
+  CHECK_FALSE(extracted.contains("TesseractResult"));
 }

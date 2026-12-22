@@ -190,6 +190,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void showDocumentOcrConfirmationDialog();
 
+  void showDocumentOcrOutputModelDialog();
+
   void showDocumentOcrRasterExportDialog();
 
   QString documentOcrRasterExportDisplayPath(const QString& outputDirectory) const;

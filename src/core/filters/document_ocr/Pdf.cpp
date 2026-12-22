@@ -26,7 +26,7 @@ void drawTextLayer(QPainter& painter, const Page& page) {
   painter.setFont(font);
   painter.setPen(Qt::transparent);
   const QFontMetricsF metrics(font, painter.device());
-  for (const Paragraph& paragraph : page.paragraphs) {
+  for (const Paragraph& paragraph : outputParagraphs(page)) {
     for (const Line& line : paragraph.lines) {
       for (const Word& word : line.words) {
         if (word.box.isEmpty() || word.text.isEmpty()) {

@@ -39,6 +39,11 @@ class Filter final : public AbstractFilter {
     bool changed = false;
     std::size_t skippedWithoutCurrentOcr = 0;
   };
+  struct OutputModelUpdate {
+    bool changed = false;
+    std::size_t pagesWithoutSelectedResult = 0;
+    std::size_t skippedConfirmed = 0;
+  };
 
   Filter();
   ~Filter() override;
@@ -66,6 +71,7 @@ class Filter final : public AbstractFilter {
   std::optional<Page> pageData(const PageId& id) const;
   bool pageConfirmed(const PageId& id) const;
   ConfirmationUpdate setConfirmedPages(const std::set<PageId>& ids, bool confirmed);
+  OutputModelUpdate setOutputModelPages(const std::set<PageId>& ids, OutputModel model);
   OptionsWidget* optionsWidget() const { return m_options.get(); }
 
  private:
