@@ -1478,6 +1478,12 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
     }
     return document_ocr::fromXml(doc.elementsByTagName("document-ocr").at(0).toElement().firstChildElement("page"));
   };
+  const PageId ocrPageId = window.allPages().pageAt(0).id();
+  window.requestDocumentOcrRecognition({ocrPageId}, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+
   editor()->projectLanguagesChanged(QStringLiteral("ces"));
   QPointer<document_ocr::Editor> old(editor());
   editor()->recognizePage(QStringLiteral("ces"));
@@ -1514,6 +1520,17 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(alternative != withDoctr->modelResults.end());
   QCOMPARE(alternative->second.geometryKey, withDoctr->geometryKey);
   QCOMPARE(alternative->second.paragraphs.first().lines.first().words.first().text, QString("alternativa"));
+
+  window.requestDocumentOcrRecognition({ocrPageId}, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  const auto afterDoctrBatch = stored();
+  QVERIFY(afterDoctrBatch);
+  QCOMPARE(afterDoctrBatch->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(
+      afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
+      QString("alternativa"));
 
   const QString emptyJson = QStringLiteral(R"({"pages":[{"dimensions":[%1,%2],"blocks":[]}]})")
                                 .arg(page->rasterSize.height())

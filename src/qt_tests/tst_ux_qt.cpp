@@ -625,6 +625,15 @@ void TestUxQt::testDocumentOcrControls() {
   auto* paragraphGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrParagraphGroup"));
   auto* reviewGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrReviewGroup"));
   QVERIFY(pageGroup && paragraphGroup && reviewGroup);
+  auto* tesseractBatch = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognize"));
+  auto* doctrBatch = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognizeDoctr"));
+  auto* batchButtons = options.findChild<QHBoxLayout*>(QStringLiteral("documentOcrBatchRecognitionButtons"));
+  QVERIFY(tesseractBatch && doctrBatch && batchButtons);
+  QCOMPARE(batchButtons->count(), 2);
+  QCOMPARE(batchButtons->indexOf(tesseractBatch), 0);
+  QCOMPARE(batchButtons->indexOf(doctrBatch), 1);
+  QCOMPARE(tesseractBatch->text(), QStringLiteral("Tesseract pages…"));
+  QCOMPARE(doctrBatch->text(), QStringLiteral("docTR pages…"));
   pageGroup->setCollapsed(true);
   QVERIFY(pageGroup->isCollapsed());
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrGptButton")));
@@ -918,19 +927,24 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QVERIFY(correctWord->isEnabled());
 
   QSignalSpy recognitionRequested(&options, &document_ocr::OptionsWidget::recognitionDialogRequested);
+  QSignalSpy doctrBatchRequested(&options, &document_ocr::OptionsWidget::doctrBatchRecognitionRequested);
   QSignalSpy confirmationRequested(&options, &document_ocr::OptionsWidget::confirmationDialogRequested);
   auto* ocrButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognize"));
+  auto* doctrBatchButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognizeDoctr"));
   auto* applyButton = options.findChild<QPushButton*>(QStringLiteral("documentOcrApplyConfirmation"));
-  QVERIFY(ocrButton && applyButton);
-  QCOMPARE(ocrButton->text(), QStringLiteral("Run OCR on pages…"));
+  QVERIFY(ocrButton && doctrBatchButton && applyButton);
+  QCOMPARE(ocrButton->text(), QStringLiteral("Tesseract pages…"));
   QCOMPARE(recognizePage->text(), QStringLiteral("Tesseract this page"));
   ocrButton->click();
+  doctrBatchButton->click();
   applyButton->click();
   QCOMPARE(recognitionRequested.count(), 1);
+  QCOMPARE(doctrBatchRequested.count(), 1);
   QCOMPARE(confirmationRequested.count(), 1);
 
   options.setRecognitionActive(true);
   QVERIFY(!ocrButton->isEnabled());
+  QVERIFY(!doctrBatchButton->isEnabled());
   QVERIFY(!applyButton->isEnabled());
 }
 

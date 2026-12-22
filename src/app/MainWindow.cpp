@@ -625,6 +625,9 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
   m_activeDocumentOcrRecognitionTask.reset();
   m_documentOcrRecognitionTotal = 0;
   m_documentOcrRecognitionCompleted = 0;
+  m_documentOcrDoctrRecognition = false;
+  m_documentOcrRecognitionSkipped = 0;
+  m_documentOcrRecognitionFailed = 0;
   m_documentOcrRasterExportDirectory.clear();
   m_documentOcrRasterExportFailures.clear();
   m_documentOcrRasterExportInProgress = false;
@@ -1085,6 +1088,8 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
     updateDocumentOcrConfirmationStats();
     connect(documentOcrOptions, &document_ocr::OptionsWidget::recognitionDialogRequested, this,
             &MainWindow::showDocumentOcrRecognitionDialog);
+    connect(documentOcrOptions, &document_ocr::OptionsWidget::doctrBatchRecognitionRequested, this,
+            &MainWindow::showDocumentOcrDoctrRecognitionDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::confirmationDialogRequested, this,
             &MainWindow::showDocumentOcrConfirmationDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::rasterExportRequested, this,
@@ -1988,6 +1993,14 @@ void MainWindow::cancelPageNumberRecognitionQueue() {
 }
 
 void MainWindow::showDocumentOcrRecognitionDialog() {
+  showDocumentOcrRecognitionDialogFor(false);
+}
+
+void MainWindow::showDocumentOcrDoctrRecognitionDialog() {
+  showDocumentOcrRecognitionDialogFor(true);
+}
+
+void MainWindow::showDocumentOcrRecognitionDialogFor(const bool doctr) {
   if (!isProjectLoaded() || isBatchProcessingInProgress() || !m_documentOcrRecognitionPages.empty()) {
     return;
   }
@@ -1998,7 +2011,7 @@ void MainWindow::showDocumentOcrRecognitionDialog() {
   const PageSelectionAccessor selection(newPageSelectionAccessor());
   document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::Recognition);
   if (dialog.exec() == QDialog::Accepted) {
-    requestDocumentOcrRecognition(dialog.selectedPages());
+    requestDocumentOcrRecognition(dialog.selectedPages(), doctr);
   }
 }
 
@@ -2066,30 +2079,46 @@ QString MainWindow::projectDirectoryPath() const {
   return QFileInfo(core::toQString(m_outFileNameGen.outDir())).absolutePath();
 }
 
-void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requestedPages) {
+void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requestedPages, const bool doctr) {
   if (!isProjectLoaded() || isBatchProcessingInProgress() || requestedPages.empty()
       || !m_documentOcrRecognitionPages.empty()) {
     return;
   }
 
   m_documentOcrRasterExportInProgress = false;
+  m_documentOcrDoctrRecognition = doctr;
+  m_documentOcrRecognitionSkipped = 0;
+  m_documentOcrRecognitionFailed = 0;
+  m_documentOcrRecognitionCompleted = 0;
   const auto filter = m_stages->documentOcrFilter();
   const PageSequence sequence(newPageSelectionAccessor().allPages());
+  int requestedCount = 0;
   for (const PageInfo& page : sequence) {
-    if (requestedPages.find(page.id()) == requestedPages.end() || filter->pageConfirmed(page.id())) {
+    if (requestedPages.find(page.id()) == requestedPages.end()) {
+      continue;
+    }
+    ++requestedCount;
+    if (filter->pageConfirmed(page.id())) {
+      if (doctr) {
+        ++m_documentOcrRecognitionSkipped;
+        ++m_documentOcrRecognitionCompleted;
+      }
       continue;
     }
     m_documentOcrRecognitionPages.insert(page.id());
     m_documentOcrPendingPages.push_back(page);
   }
 
+  m_documentOcrRecognitionTotal = doctr ? requestedCount : static_cast<int>(m_documentOcrRecognitionPages.size());
   if (m_documentOcrRecognitionPages.empty()) {
-    QMainWindow::statusBar()->showMessage(tr("No pages to recognize; confirmed pages are skipped."), 5000);
+    if (doctr) {
+      updateDocumentOcrRecognitionControls();
+    } else {
+      QMainWindow::statusBar()->showMessage(tr("No pages to recognize; confirmed pages are skipped."), 5000);
+    }
     return;
   }
 
-  m_documentOcrRecognitionTotal = static_cast<int>(m_documentOcrRecognitionPages.size());
-  m_documentOcrRecognitionCompleted = 0;
   updateDocumentOcrRecognitionControls();
   feedDocumentOcrRecognitionQueue();
 }
@@ -2124,6 +2153,9 @@ void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requeste
     }
   }
 
+  m_documentOcrDoctrRecognition = false;
+  m_documentOcrRecognitionSkipped = 0;
+  m_documentOcrRecognitionFailed = 0;
   m_documentOcrRasterExportInProgress = true;
   m_documentOcrRasterExportCancelled = false;
   m_documentOcrRasterExportDirectory = outputDirectory;
@@ -2364,6 +2396,9 @@ void MainWindow::finishDocumentOcrRasterExport(bool cancelled) {
   m_documentOcrRasterExportFailures.clear();
   m_documentOcrRecognitionTotal = 0;
   m_documentOcrRecognitionCompleted = 0;
+  m_documentOcrDoctrRecognition = false;
+  m_documentOcrRecognitionSkipped = 0;
+  m_documentOcrRecognitionFailed = 0;
   m_documentOcrPendingPages.clear();
   m_documentOcrRecognitionPages.clear();
   closeDocumentOcrRasterExportDialog();
@@ -2396,6 +2431,9 @@ void MainWindow::feedDocumentOcrRecognitionQueue() {
     const PageInfo page = m_documentOcrPendingPages.front();
     m_documentOcrPendingPages.pop_front();
     if (!m_documentOcrRasterExportInProgress && filter->pageConfirmed(page.id())) {
+      if (m_documentOcrDoctrRecognition) {
+        ++m_documentOcrRecognitionSkipped;
+      }
       m_documentOcrRecognitionPages.erase(page.id());
       ++m_documentOcrRecognitionCompleted;
       updateDocumentOcrRecognitionControls();
@@ -2408,11 +2446,14 @@ void MainWindow::feedDocumentOcrRecognitionQueue() {
       rasterOutputPath = QDir(m_documentOcrRasterExportDirectory)
                              .filePath(processedPage.completeBaseName() + QStringLiteral(".png"));
     }
+    const bool rasterExport = m_documentOcrRasterExportInProgress;
+    const bool doctrRecognition = !rasterExport && m_documentOcrDoctrRecognition;
     m_documentOcrRecognitionQueue->addProcessingTask(
         page, createCompositeTask(page, m_stages->documentOcrFilterIdx(), /*batch=*/false, /*debug=*/false, {},
                                   /*forcePageNumberRecognition=*/false,
-                                  /*forceDocumentOcrRecognition=*/!m_documentOcrRasterExportInProgress,
-                                  std::move(rasterOutputPath)));
+                                  /*forceDocumentOcrRecognition=*/!rasterExport && !doctrRecognition,
+                                  std::move(rasterOutputPath),
+                                  /*forceDocumentOcrDoctrRecognition=*/doctrRecognition));
     m_activeDocumentOcrRecognitionTask = m_documentOcrRecognitionQueue->takeForProcessing();
     break;
   }
@@ -2448,6 +2489,15 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
                            .arg(m_documentOcrRecognitionCompleted)
                            .arg(m_documentOcrRecognitionTotal)
                      : tr("Exported %1 OCR input image(s).").arg(m_documentOcrRecognitionCompleted)
+        : m_documentOcrDoctrRecognition
+            ? active ? tr("docTR processed %1 of %2 pages.")
+                           .arg(m_documentOcrRecognitionCompleted)
+                           .arg(m_documentOcrRecognitionTotal)
+                     : tr("docTR finished: %1 succeeded, %2 skipped, %3 failed.")
+                           .arg(m_documentOcrRecognitionCompleted - m_documentOcrRecognitionSkipped
+                                - m_documentOcrRecognitionFailed)
+                           .arg(m_documentOcrRecognitionSkipped)
+                           .arg(m_documentOcrRecognitionFailed)
         : active
             ? tr("Processed %1 of %2 pages.").arg(m_documentOcrRecognitionCompleted).arg(m_documentOcrRecognitionTotal)
             : tr("OCR finished for %1 page(s).").arg(m_documentOcrRecognitionCompleted);
@@ -2645,8 +2695,10 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
 
     if (!task->isCancelled()) {
       QString failure;
+      bool skipped = false;
       try {
         if (result) {
+          skipped = !result->skippedDescription().isEmpty();
           result->updateUI(this);
           failure = result->failureDescription();
         } else {
@@ -2661,8 +2713,14 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
       }
 
       ++m_documentOcrRecognitionCompleted;
+      if (m_documentOcrDoctrRecognition && skipped && failure.isEmpty() && errorMessage.isEmpty()) {
+        ++m_documentOcrRecognitionSkipped;
+      }
       if (!failure.isEmpty() || !errorMessage.isEmpty()) {
         const QString details = failure.isEmpty() ? errorMessage : failure;
+        if (m_documentOcrDoctrRecognition) {
+          ++m_documentOcrRecognitionFailed;
+        }
         const QString filePath = core::toQString(documentOcrPage.imageId().filePath());
         if (rasterExport) {
           m_documentOcrRasterExportFailures.append(QStringLiteral("%1: %2").arg(filePath, details));
@@ -3862,6 +3920,8 @@ void MainWindow::disconnectFilterOptionsWidget() {
   if (auto* documentOcrOptions = qobject_cast<document_ocr::OptionsWidget*>(m_optionsWidget)) {
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::recognitionDialogRequested, this,
                &MainWindow::showDocumentOcrRecognitionDialog);
+    disconnect(documentOcrOptions, &document_ocr::OptionsWidget::doctrBatchRecognitionRequested, this,
+               &MainWindow::showDocumentOcrDoctrRecognitionDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::confirmationDialogRequested, this,
                &MainWindow::showDocumentOcrConfirmationDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::rasterExportRequested, this,
@@ -5070,7 +5130,8 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
                                                   QString pageNumberRegionOutputPath,
                                                   const bool forcePageNumberRecognition,
                                                   const bool forceDocumentOcrRecognition,
-                                                  QString documentOcrRasterOutputPath) {
+                                                  QString documentOcrRasterOutputPath,
+                                                  const bool forceDocumentOcrDoctrRecognition) {
   std::shared_ptr<fix_orientation::Task> fixOrientationTask;
   std::shared_ptr<page_split::Task> pageSplitTask;
   std::shared_ptr<deskew::Task> deskewTask;
@@ -5088,7 +5149,8 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
   if (lastFilterIdx >= m_stages->documentOcrFilterIdx()) {
     const QString outputRasterPath = core::toQString(m_outFileNameGen.filePathFor(page.id()));
     documentOcrTask = m_stages->documentOcrFilter()->createTask(
-        page.id(), batch, forceDocumentOcrRecognition, outputRasterPath, std::move(documentOcrRasterOutputPath));
+        page.id(), batch, forceDocumentOcrRecognition, outputRasterPath, std::move(documentOcrRasterOutputPath),
+        forceDocumentOcrDoctrRecognition);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->outputFilterIdx()) {

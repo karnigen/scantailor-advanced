@@ -30,7 +30,8 @@ OptionsWidget::OptionsWidget()
       m_paragraphGroup(new CollapsibleGroupBox(tr("Paragraph OCR"), this)),
       m_reviewGroup(new CollapsibleGroupBox(tr("Confirmation and export"), this)),
       m_statisticsGroup(new CollapsibleGroupBox(tr("Statistics"), this)),
-      m_recognize(new QPushButton(tr("Run OCR on pages…"), this)),
+      m_recognize(new QPushButton(tr("Tesseract pages…"), this)),
+      m_recognizeDoctrPages(new QPushButton(tr("docTR pages…"), this)),
       m_applyConfirmation(new QPushButton(tr("Apply confirmation to…"), this)),
       m_projectLanguagesButton(new QPushButton(this)),
       m_recognizePage(new QPushButton(tr("Tesseract this page"), this)),
@@ -57,7 +58,10 @@ OptionsWidget::OptionsWidget()
   pageLayout->addWidget(hint);
 
   m_recognize->setObjectName(QStringLiteral("documentOcrBatchRecognize"));
-  m_recognize->setToolTip(tr("Choose which pages to run OCR on. Confirmed pages are skipped."));
+  m_recognize->setToolTip(tr("Choose which pages to run Tesseract OCR on. Confirmed pages are skipped."));
+  m_recognizeDoctrPages->setObjectName(QStringLiteral("documentOcrBatchRecognizeDoctr"));
+  m_recognizeDoctrPages->setToolTip(
+      tr("Choose pages for docTR. Pages without current full-page Tesseract OCR and confirmed pages are skipped."));
   pageLayout->addWidget(m_status);
   pageLayout->addWidget(m_review);
   m_status->setObjectName(QStringLiteral("documentOcrStatus"));
@@ -87,7 +91,13 @@ OptionsWidget::OptionsWidget()
   pageRecognitionButtons->addWidget(m_recognizeDoctr, 1);
   pageLayout->addLayout(pageRecognitionButtons);
   pageLayout->addWidget(m_runStats);
-  pageLayout->addWidget(m_recognize);
+  auto* pageBatchRecognitionButtons = new QHBoxLayout;
+  pageBatchRecognitionButtons->setObjectName(QStringLiteral("documentOcrBatchRecognitionButtons"));
+  pageBatchRecognitionButtons->setContentsMargins(0, 0, 0, 0);
+  pageBatchRecognitionButtons->setSpacing(6);
+  pageBatchRecognitionButtons->addWidget(m_recognize, 1);
+  pageBatchRecognitionButtons->addWidget(m_recognizeDoctrPages, 1);
+  pageLayout->addLayout(pageBatchRecognitionButtons);
   layout->addWidget(m_pageGroup);
 
   m_paragraphGroup->setObjectName(QStringLiteral("documentOcrParagraphGroup"));
@@ -153,6 +163,7 @@ OptionsWidget::OptionsWidget()
   layout->addStretch();
 
   connect(m_recognize, &QPushButton::clicked, this, &OptionsWidget::recognitionDialogRequested);
+  connect(m_recognizeDoctrPages, &QPushButton::clicked, this, &OptionsWidget::doctrBatchRecognitionRequested);
   connect(m_applyConfirmation, &QPushButton::clicked, this, &OptionsWidget::confirmationDialogRequested);
   connect(m_projectLanguagesButton, &QPushButton::clicked, this, &OptionsWidget::projectLanguagesRequested);
   connect(m_recognizePage, &QPushButton::clicked, this, &OptionsWidget::pageRecognitionRequested);
@@ -168,6 +179,7 @@ OptionsWidget::OptionsWidget()
 void OptionsWidget::setRecognitionActive(const bool active) {
   m_recognitionActive = active;
   m_recognize->setEnabled(!active);
+  m_recognizeDoctrPages->setEnabled(!active);
   m_applyConfirmation->setEnabled(!active);
   m_exportRasters->setEnabled(!active);
   refreshPageControls();

@@ -58,6 +58,7 @@ class OptionsWidget : public FilterOptionsWidget {
 
  signals:
   void recognitionDialogRequested();
+  void doctrBatchRecognitionRequested();
   void confirmationDialogRequested();
   void projectLanguagesRequested();
   void pageRecognitionRequested();
@@ -77,6 +78,7 @@ class OptionsWidget : public FilterOptionsWidget {
   CollapsibleGroupBox* m_reviewGroup;
   CollapsibleGroupBox* m_statisticsGroup;
   QPushButton* m_recognize;
+  QPushButton* m_recognizeDoctrPages;
   QPushButton* m_applyConfirmation;
   QPushButton* m_projectLanguagesButton;
   QPushButton* m_recognizePage;

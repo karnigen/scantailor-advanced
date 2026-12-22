@@ -252,7 +252,8 @@ std::shared_ptr<Task> Filter::createTask(const PageId& id,
                                          const bool batch,
                                          const bool forceRecognition,
                                          QString outputRasterPath,
-                                         QString rasterExportPath) {
+                                         QString rasterExportPath,
+                                         const bool forceDoctrRecognition) {
   auto task = std::make_shared<Task>();
   task->m_filter = std::static_pointer_cast<Filter>(shared_from_this());
   task->m_id = id;
@@ -260,12 +261,15 @@ std::shared_ptr<Task> Filter::createTask(const PageId& id,
   task->m_rasterExportPath = std::move(rasterExportPath);
   task->m_batch = batch;
   task->m_forceRecognition = forceRecognition;
+  task->m_forceDoctrRecognition = forceDoctrRecognition;
   task->m_forceLanguages = m_languages;
-  if (!batch || forceRecognition) {
+  if (!batch || forceRecognition || forceDoctrRecognition) {
     if (const auto it = m_pages.find(id); it != m_pages.end()) {
       task->m_page = it->second;
     }
-    if (m_request && m_request->id == id) {
+    if (forceDoctrRecognition) {
+      task->m_request = Request{id, -1, {}, task->m_page.geometryKey, {}, {}, true};
+    } else if (m_request && m_request->id == id) {
       task->m_request = std::exchange(m_request, std::nullopt);
     }
   }
@@ -334,6 +338,7 @@ class Task::Result final : public FilterResult {
   std::shared_ptr<AbstractFilter> filter() override { return owner; }
 
   QString failureDescription() const override { return failed ? message : QString(); }
+  QString skippedDescription() const override { return skipped ? message : QString(); }
 
   void updateUI(FilterUiInterface* ui) override {
     if (rasterExport) {
@@ -411,6 +416,7 @@ class Task::Result final : public FilterResult {
   QString message;
   bool changed = false;
   bool failed = false;
+  bool skipped = false;
   bool backgroundRecognition = false;
   bool rasterExport = false;
 };
@@ -426,9 +432,9 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   } progressDeactivation{m_request ? m_request->progressActive : nullptr};
 
   status.throwIfCancelled();
-  auto result = std::make_shared<Result>(m_filter, m_id, m_forceRecognition);
+  auto result = std::make_shared<Result>(m_filter, m_id, m_forceRecognition || m_forceDoctrRecognition);
   result->rasterExport = !m_rasterExportPath.isEmpty();
-  if (m_batch && !m_forceRecognition && !result->rasterExport) {
+  if (m_batch && !m_forceRecognition && !m_forceDoctrRecognition && !result->rasterExport) {
     return result;
   }
   result->page = m_page;
@@ -439,8 +445,9 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       result->changed = true;
     }
   };
-  if (m_forceRecognition && result->page.confirmed) {
+  if ((m_forceRecognition || m_forceDoctrRecognition) && result->page.confirmed) {
     result->message = Filter::tr("Confirmed page skipped.");
+    result->skipped = m_forceDoctrRecognition;
     return result;
   }
   if (!m_outputRasterPath.isEmpty()) {
@@ -498,18 +505,22 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   result->languages = installedLanguages(result->message);
   if (m_request && page.confirmed) {
     result->message = Filter::tr("Confirmed page is locked. Unconfirm it before running OCR.");
+    result->skipped = m_forceDoctrRecognition;
     return result;
   }
-  if (m_request || m_forceRecognition) {
+  if (m_request || m_forceRecognition || m_forceDoctrRecognition) {
     const int index = m_request ? m_request->paragraph : -1;
     const QString& languages = m_request ? m_request->languages : m_forceLanguages;
-    if (m_request && result->key != m_request->geometry) {
+    if (m_request && result->key != m_request->geometry && !m_forceDoctrRecognition) {
       result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
       recordAttemptFailure();
     } else if (m_request && m_request->doctr) {
-      if (page.stale || page.geometryKey != result->key || page.model != QStringLiteral("tesseract")
-          || page.paragraphs.isEmpty()) {
+      if (page.model != QStringLiteral("tesseract") || page.paragraphs.isEmpty()) {
         result->message = Filter::tr("Run full-page Tesseract OCR on the current image before using docTR.");
+        result->skipped = m_forceDoctrRecognition;
+      } else if (page.stale || page.geometryKey != result->key) {
+        result->message = Filter::tr("Tesseract OCR is outdated for the current page. Run it again before docTR.");
+        result->skipped = m_forceDoctrRecognition;
       } else {
         OcrModelResult doctr;
         QString error;
@@ -521,6 +532,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           result->failed = true;
         } else if (doctr.paragraphs.isEmpty()) {
           result->message = Filter::tr("docTR found no text. Existing results were kept.");
+          result->skipped = m_forceDoctrRecognition;
         } else {
           const Dpi dpi(Dpm(result->image));
           doctr.geometryKey = result->key;
