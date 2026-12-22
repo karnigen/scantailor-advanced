@@ -14,7 +14,6 @@
 #include <QHBoxLayout>
 #include <QImage>
 #include <QInputDialog>
-#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -549,34 +548,6 @@ class Editor::Impl {
     }
   }
 
-  bool isWordNavigationEvent(const QObject* receiver, const QEvent* event) const {
-    const auto* widget = qobject_cast<const QWidget*>(receiver);
-    if (!widget || (widget != words && widget != words->viewport() && !widget->isAncestorOf(words))) {
-      return false;
-    }
-    if (event->type() == QEvent::KeyRelease && QApplication::focusWidget() == words) {
-      switch (static_cast<const QKeyEvent*>(event)->key()) {
-        case Qt::Key_Up:
-        case Qt::Key_Down:
-        case Qt::Key_Left:
-        case Qt::Key_Right:
-        case Qt::Key_Home:
-        case Qt::Key_End:
-        case Qt::Key_PageUp:
-        case Qt::Key_PageDown:
-          return true;
-        default:
-          break;
-      }
-    }
-    if (event->type() == QEvent::MouseButtonRelease) {
-      const auto* mouse = static_cast<const QMouseEvent*>(event);
-      return mouse->button() == Qt::LeftButton
-             && words->viewport()->rect().contains(words->viewport()->mapFromGlobal(mouse->globalPosition().toPoint()));
-    }
-    return false;
-  }
-
   void editProjectLanguages() {
     if (installed.isEmpty()) {
       return;
@@ -1071,10 +1042,6 @@ void Editor::editProjectLanguages() {
 
 void Editor::setActiveModel(const QString& model) {
   m_impl->setActiveModel(model);
-}
-
-bool Editor::isWordNavigationEvent(const QObject* receiver, const QEvent* event) const {
-  return m_impl->isWordNavigationEvent(receiver, event);
 }
 
 void Editor::recognizePageFromOptions() {

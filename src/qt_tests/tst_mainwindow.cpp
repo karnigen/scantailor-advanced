@@ -1522,7 +1522,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
     QVERIFY(window.m_projectModifiedTimer.remainingTime() > 10000);
     window.m_projectModifiedTimer.stop();
     QTest::keyClick(words, Qt::Key_A);
-    QVERIFY(window.m_projectModifiedTimer.isActive());
+    QVERIFY(!window.m_projectModifiedTimer.isActive());
     window.m_projectModifiedTimer.stop();
   };
   checkWordNavigation(editor());
@@ -1918,10 +1918,42 @@ void TestMainWindowAsync::windowTitleShowsUnsavedProjectChanges() {
   const PageInfo page = pages->toPageSequence(PAGE_VIEW).pageAt(0);
   const ImageTransformation xform(QRectF(0, 0, 100, 120), Dpi(300, 300));
   window.m_stages->pageLayoutFilter()->setContentBox(page.id(), xform, QRectF(0, 0, 100, 120), QRectF(10, 10, 80, 100));
-  QMouseEvent mouseRelease(QEvent::MouseButtonRelease, QPointF(), QPointF(), Qt::LeftButton, Qt::NoButton,
-                           Qt::NoModifier);
-  QApplication::sendEvent(&window, &mouseRelease);
+  emit window.m_optionsWidget->invalidateAllThumbnails();
   QTRY_VERIFY_WITH_TIMEOUT(window.isWindowModified(), 5000);
+}
+
+void TestMainWindowAsync::pageSelectionUpdatesUnsavedStateWithoutProjectCheck() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  std::vector<ImageInfo> images;
+  for (int i = 0; i < 2; ++i) {
+    QImage image(100, 120, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    const QString imagePath = directory.filePath(QStringLiteral("page%1.png").arg(i));
+    QVERIFY(image.save(imagePath));
+    images.emplace_back(ImageId(core::toFileSystemPath(imagePath), 0), ImageMetadata(image.size(), Dpi(300, 300)), 1,
+                        false, false);
+  }
+  const auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  const QString projectPath = directory.filePath(QStringLiteral("project.ScanTailor"));
+  MainWindow window;
+  window.switchToNewProject(pages, core::toFileSystemPath(directory.path()), core::toFileSystemPath(projectPath));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  QVERIFY(!window.isWindowModified());
+  window.m_projectModifiedTimer.stop();
+
+  const PageSequence sequence = window.m_thumbSequence->toPageSequence();
+  QVERIFY(sequence.numPages() >= 2);
+  const PageId first = sequence.pageAt(0).id();
+  const PageId second = sequence.pageAt(1).id();
+  QVERIFY(window.m_thumbSequence->setSelection(second));
+  QTRY_VERIFY_WITH_TIMEOUT(window.isWindowModified(), 5000);
+  QVERIFY(!window.m_projectModifiedTimer.isActive());
+
+  QVERIFY(window.m_thumbSequence->setSelection(first));
+  QTRY_VERIFY_WITH_TIMEOUT(!window.isWindowModified(), 5000);
+  QVERIFY(!window.m_projectModifiedTimer.isActive());
 }
 
 void TestMainWindowAsync::pdfToImagesMenuRequiresNoLoadedProject() {

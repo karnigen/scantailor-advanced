@@ -21,6 +21,7 @@ class TestMainWindowAsync : public QObject {
   void closeProjectSaveCreatesHistoryBackup();
   void compareFilesDetectsSameSizeChanges();
   void windowTitleShowsUnsavedProjectChanges();
+  void pageSelectionUpdatesUnsavedStateWithoutProjectCheck();
   void supportedImageFormatsHelpShowsOutputAndCompression();
   void pdfToImagesMenuRequiresNoLoadedProject();
   void splitModeDialogOptionsFollowSelectedLayout();

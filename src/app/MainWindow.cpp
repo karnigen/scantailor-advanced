@@ -642,10 +642,13 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
   m_savedProjectSettings.reset();
   m_projectSettingsChangedPages.clear();
   m_changedFilterSettings.clear();
+  m_projectPagesModified = false;
+  m_projectSettingsModified = false;
 
   if (projectReader) {
     m_selectedPage = projectReader->selectedPage();
   }
+  m_savedSelectedPage = m_selectedPage;
 
   std::shared_ptr<FileNameDisambiguator> disambiguator;
   if (projectReader) {
@@ -711,6 +714,8 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
 
   connect(m_pages.get(), &ProjectPages::modified, this, [this]() {
     if (isProjectLoaded()) {
+      m_projectPagesModified = true;
+      updateProjectModifiedIndicator();
       m_projectModifiedTimer.start(300);
       scheduleFilterStatusRefresh();
     }
@@ -800,14 +805,6 @@ void MainWindow::setupThumbView() {
 }
 
 bool MainWindow::eventFilter(QObject* obj, QEvent* ev) {
-  if (isProjectLoaded() && !m_closing
-      && (ev->type() == QEvent::MouseButtonRelease || ev->type() == QEvent::KeyRelease)) {
-    auto* editor = qobject_cast<document_ocr::Editor*>(m_imageFrameLayout->currentWidget());
-    if (!editor || !editor->isWordNavigationEvent(obj, ev)) {
-      m_projectModifiedTimer.start(300);
-    }
-  }
-
   if ((obj == thumbView) && (ev->type() == QEvent::Resize)) {
     if (!m_sceneItemsPosUpdater.isActive()) {
       m_sceneItemsPosUpdater.start(150);
@@ -1067,6 +1064,12 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   connect(widget, SIGNAL(invalidateThumbnail(const PageInfo&)), this, SLOT(invalidateThumbnail(const PageInfo&)));
   connect(widget, SIGNAL(invalidateAllThumbnails()), this, SLOT(invalidateAllThumbnails()));
   connect(widget, SIGNAL(projectSettingsChanged()), this, SLOT(projectSettingsChanged()));
+  connect(widget, &FilterOptionsWidget::reloadRequested, this, &MainWindow::scheduleProjectSettingsCheck);
+  connect(widget, QOverload<const PageId&>::of(&FilterOptionsWidget::invalidateThumbnail), this,
+          &MainWindow::scheduleProjectSettingsCheck);
+  connect(widget, QOverload<const PageInfo&>::of(&FilterOptionsWidget::invalidateThumbnail), this,
+          &MainWindow::scheduleProjectSettingsCheck);
+  connect(widget, &FilterOptionsWidget::invalidateAllThumbnails, this, &MainWindow::scheduleProjectSettingsCheck);
   connect(widget, SIGNAL(goToPage(const PageId&)), this, SLOT(goToPage(const PageId&)));
   if (auto* pageNumberOptions = qobject_cast<page_number::OptionsWidget*>(widget)) {
     pageNumberOptions->setManualRecognitionActive(!m_pageNumberRecognitionPages.empty()
@@ -1352,6 +1355,7 @@ void MainWindow::performRelinking(const std::shared_ptr<AbstractRelinker>& relin
   resetThumbSequence(currentPageOrderProvider());
   m_selectedPage.set(m_thumbSequence->selectionLeader().id(), getCurrentView());
 
+  scheduleProjectSettingsCheck();
   reloadRequested();
 }
 
@@ -1466,6 +1470,7 @@ void MainWindow::currentPageChanged(const PageInfo& pageInfo,
                                     const QRectF& thumbRect,
                                     const ThumbnailSequence::SelectionFlags flags) {
   m_selectedPage.set(pageInfo.id(), getCurrentView());
+  updateProjectModifiedIndicator();
 
   if ((flags & ThumbnailSequence::SELECTED_BY_USER) || focusButton->isChecked()) {
     if (!(flags & ThumbnailSequence::AVOID_SCROLLING_TO)) {
@@ -1751,10 +1756,19 @@ void MainWindow::reloadRequested() {
 
 void MainWindow::projectSettingsChanged() {
   if (isProjectLoaded()) {
-    m_projectModifiedTimer.start(300);
+    scheduleProjectSettingsCheck();
     updateDocumentOcrConfirmationStats();
     scheduleFilterStatusRefresh();
   }
+}
+
+void MainWindow::scheduleProjectSettingsCheck() {
+  if (!isProjectLoaded()) {
+    return;
+  }
+  m_projectSettingsModified = true;
+  updateProjectModifiedIndicator();
+  m_projectModifiedTimer.start(300);
 }
 
 void MainWindow::scheduleFilterStatusRefresh() {
@@ -3156,7 +3170,6 @@ void MainWindow::reloadProject() {
     return;
   }
 
-  updateProjectModifiedState();
   if (m_projectModified) {
     QMessageBox messageBox(QMessageBox::Warning, tr("Reload Project"),
                            tr("Discard all unsaved changes and reload the project from disk?"),
@@ -4604,45 +4617,33 @@ void MainWindow::updateWindowTitle() {
 }
 
 void MainWindow::updateProjectModifiedState() {
-  bool modified = false;
   if (isProjectLoaded()) {
     ProjectWriter writer(m_pages, m_selectedPage, m_outFileNameGen);
     const ProjectSettingsSnapshot currentSettings = ProjectSettingsSnapshot::capture(writer, m_stages->filters());
-    updateSavedSettingsIndicators(currentSettings);
-
-    if (m_projectFile.empty() || !QFileInfo::exists(core::toQString(m_projectFile))) {
-      modified = true;
-    } else {
-      const QString snapshotTemplate = QDir(QFileInfo(core::toQString(m_projectFile)).absolutePath())
-                                           .filePath(QStringLiteral(".scantailor-dirty-XXXXXX"));
-      QTemporaryFile snapshot(snapshotTemplate);
-      if (!snapshot.open()) {
-        qWarning().noquote() << "Unable to create a temporary project snapshot:" << snapshot.errorString();
-        modified = true;
-      } else {
-        const QString snapshotPath(snapshot.fileName());
-        snapshot.close();
-
-        QString errorMessage;
-        if (!writer.write(core::toFileSystemPath(snapshotPath), m_stages->filters(), &errorMessage)) {
-          qWarning().noquote() << "Unable to check whether the project has unsaved changes:" << errorMessage;
-          modified = true;
-        } else {
-          modified = !compareFiles(core::toQString(m_projectFile), snapshotPath);
-        }
-      }
-    }
+    m_projectSettingsModified = updateSavedSettingsIndicators(currentSettings);
   } else {
+    m_projectPagesModified = false;
+    m_projectSettingsModified = false;
     m_projectSettingsChangedPages.clear();
     m_changedFilterSettings.clear();
     filterList->setFilterSettingsChanged(m_changedFilterSettings);
   }
 
-  m_projectModified = modified;
+  updateProjectModifiedIndicator();
+}
+
+void MainWindow::updateProjectModifiedIndicator() {
+  const bool missingProjectFile
+      = isProjectLoaded() && (m_projectFile.empty() || !QFileInfo::exists(core::toQString(m_projectFile)));
+  const bool selectedPageChanged
+      = isProjectLoaded() && m_selectedPage.get(PAGE_VIEW) != m_savedSelectedPage.get(PAGE_VIEW);
+  m_projectModified
+      = isProjectLoaded()
+        && (missingProjectFile || selectedPageChanged || m_projectPagesModified || m_projectSettingsModified);
   setWindowModified(m_projectModified);
 }
 
-void MainWindow::updateSavedSettingsIndicators(const ProjectSettingsSnapshot& currentSettings) {
+bool MainWindow::updateSavedSettingsIndicators(const ProjectSettingsSnapshot& currentSettings) {
   ProjectSettingsSnapshot::Difference difference;
   if (m_savedProjectSettings) {
     difference = currentSettings.differenceFrom(*m_savedProjectSettings);
@@ -4667,8 +4668,12 @@ void MainWindow::updateSavedSettingsIndicators(const ProjectSettingsSnapshot& cu
     }
   }
 
+  const bool modified = !difference.changedPages.empty()
+                        || std::any_of(difference.changedFilters.cbegin(), difference.changedFilters.cend(),
+                                       [](const bool changed) { return changed; });
   m_changedFilterSettings = std::move(difference.changedFilters);
   filterList->setFilterSettingsChanged(m_changedFilterSettings);
+  return modified;
 }
 
 void MainWindow::updateSelectContentRestoreState(const std::set<PageId>& changedPages) {
@@ -4869,6 +4874,9 @@ bool MainWindow::saveProjectWithFeedback(const std::filesystem::path& projectFil
   }
   m_savedProjectSettings = ProjectSettingsSnapshot::capture(writer, m_stages->filters());
   updateSavedSettingsIndicators(*m_savedProjectSettings);
+  m_savedSelectedPage = m_selectedPage;
+  m_projectPagesModified = false;
+  m_projectSettingsModified = false;
   m_projectModified = false;
   setWindowModified(false);
   return true;

@@ -33,7 +33,6 @@ class Editor : public QWidget {
   void editSelectedParagraphLanguages();
   void recognizeSelectedParagraph();
   void setPageConfirmed(bool confirmed);
-  bool isWordNavigationEvent(const QObject* receiver, const QEvent* event) const;
 
  signals:
   void recognizePage(QString languages);

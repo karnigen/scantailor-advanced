@@ -364,7 +364,11 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void updateProjectModifiedState();
 
-  void updateSavedSettingsIndicators(const ProjectSettingsSnapshot& currentSettings);
+  void updateProjectModifiedIndicator();
+
+  void scheduleProjectSettingsCheck();
+
+  bool updateSavedSettingsIndicators(const ProjectSettingsSnapshot& currentSettings);
 
   void updateSelectContentRestoreState(const std::set<PageId>& changedPages);
 
@@ -456,6 +460,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   std::shared_ptr<ProjectPages> m_pages;
   std::shared_ptr<StageSequence> m_stages;
   std::optional<ProjectSettingsSnapshot> m_savedProjectSettings;
+  SelectedPage m_savedSelectedPage;
   std::set<PageId> m_projectSettingsChangedPages;
   std::vector<bool> m_changedFilterSettings;
   std::filesystem::path m_projectFile;
@@ -538,6 +543,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   QTimer m_autoSaveTimer;
   QTimer m_projectModifiedTimer;
   bool m_projectModified = false;
+  bool m_projectPagesModified = false;
+  bool m_projectSettingsModified = false;
   StatusBarPanel* m_statusBarPanel;
   QActionGroup* m_unitsMenuActionGroup;
   int m_thumbnailNavigationWheelDelta = 0;
