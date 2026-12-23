@@ -1372,9 +1372,15 @@ void TestMainWindowAsync::documentOcrRetainsOtherParagraphs() {
   QVERIFY(!initial.isNull());
   QVERIFY(initial.firstChildElement("page").isNull());
   editor()->projectLanguagesChanged("ces+deu");
+  const PageId pageId = window.allPages().pageAt(0).id();
   QPointer<Editor> old(editor());
   editor()->recognizePage("ces+deu");
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  const auto hasRecognizedText = [&] {
+    const auto currentPage = window.m_stages->documentOcrFilter()->pageData(pageId);
+    return currentPage && !currentPage->paragraphs.isEmpty();
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(hasRecognizedText(), 20000);
+  QVERIFY(old && editor() == old.data());
   auto page = document_ocr::fromXml(stored().firstChildElement("page"));
   QVERIFY(page);
   QVERIFY(!page->paragraphs.isEmpty());
@@ -1396,7 +1402,13 @@ void TestMainWindowAsync::documentOcrRetainsOtherParagraphs() {
   editor()->edited(*page);
   old = editor();
   editor()->recognizeParagraph(page->paragraphs.size() - 1, "deu");
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  const auto paragraphWasRecognized = [&] {
+    const auto currentPage = window.m_stages->documentOcrFilter()->pageData(pageId);
+    return currentPage && currentPage->paragraphs.size() == page->paragraphs.size()
+           && currentPage->paragraphs.last().recognizedWith == QStringLiteral("deu");
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(paragraphWasRecognized(), 20000);
+  QVERIFY(old && editor() == old.data());
   const auto result = stored();
   QCOMPARE(result.attribute("languages"), QString("ces+deu"));
   const auto after = document_ocr::fromXml(result.firstChildElement("page"));
@@ -1479,6 +1491,9 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
   const auto editor = [&] { return window.findChild<document_ocr::Editor*>(); };
   QTRY_VERIFY_WITH_TIMEOUT(editor(), 15000);
+  int pageContextUpdateCount = 0;
+  connect(editor(), &document_ocr::Editor::pageControlsChanged, &window,
+          [&pageContextUpdateCount] { ++pageContextUpdateCount; });
   const auto stored = [&] {
     QDomDocument doc;
     if (window.saveProjectWithFeedback(core::toFileSystemPath(projectPath))) {
@@ -1494,7 +1509,12 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   editor()->projectLanguagesChanged(QStringLiteral("ces"));
   QPointer<document_ocr::Editor> old(editor());
   editor()->recognizePage(QStringLiteral("ces"));
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  const auto hasTesseractText = [&] {
+    const auto currentPage = window.m_stages->documentOcrFilter()->pageData(ocrPageId);
+    return currentPage && !currentPage->paragraphs.isEmpty();
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(hasTesseractText(), 20000);
+  QVERIFY(old && editor() == old.data());
   auto page = stored();
   QVERIFY(page);
   QVERIFY(!page->paragraphs.isEmpty());
@@ -1579,7 +1599,16 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(doctrButton && doctrButton->isEnabled());
   old = editor();
   doctrButton->click();
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  const auto hasDoctrText = [&] {
+    const auto currentPage = window.m_stages->documentOcrFilter()->pageData(ocrPageId);
+    if (!currentPage) {
+      return false;
+    }
+    const auto result = currentPage->modelResults.find(QStringLiteral("doctr"));
+    return result != currentPage->modelResults.end() && !result->second.paragraphs.isEmpty();
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(hasDoctrText(), 20000);
+  QVERIFY(old && editor() == old.data());
   const auto withDoctr = stored();
   QVERIFY(withDoctr);
   QCOMPARE(withDoctr->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
@@ -1622,9 +1651,11 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
 
   const PageId secondOcrPageId = window.allPages().pageAt(1).id();
   window.m_projectModifiedTimer.stop();
+  int updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   window.goToPage(secondOcrPageId);
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
   QVERIFY(!window.m_projectModifiedTimer.isActive());
   QVERIFY(!window.m_stages->documentOcrFilter()->pageData(secondOcrPageId));
 
@@ -1643,12 +1674,16 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(noTesseractPage->paragraphs.isEmpty());
   QCOMPARE(noTesseractPage->lastOcrAttempt, document_ocr::OcrAttemptStatus::NoText);
 
+  updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   window.goToPage(ocrPageId);
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   window.goToPage(secondOcrPageId);
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
   auto* pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
   QVERIFY(pageModelSelector);
   QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
@@ -1690,17 +1725,21 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   auto* doctrOutput = window.findChild<QRadioButton*>(QStringLiteral("documentOcrOutputDoctr"));
   QVERIFY(tesseractOutput && doctrOutput);
   QVERIFY(doctrOutput->isChecked());
+  updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   tesseractOutput->click();
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
   auto selectedTesseract = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
   QVERIFY(selectedTesseract && selectedTesseract->outputModel);
   QVERIFY(*selectedTesseract->outputModel == document_ocr::OutputModel::Tesseract);
+  updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   doctrOutput = window.findChild<QRadioButton*>(QStringLiteral("documentOcrOutputDoctr"));
   QVERIFY(doctrOutput && doctrOutput->isEnabled());
   doctrOutput->click();
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
   auto selectedDoctr = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
   QVERIFY(selectedDoctr && selectedDoctr->outputModel);
   QVERIFY(*selectedDoctr->outputModel == document_ocr::OutputModel::DocTR);
@@ -1721,18 +1760,24 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(doctrStatus.doctrSelectedForOutput);
   QVERIFY(!doctrStatus.tesseractSelectedForOutput);
 
+  updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   window.goToPage(ocrPageId);
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   window.goToPage(secondOcrPageId);
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
   pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
   QVERIFY(pageModelSelector);
   QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
+  updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   window.goToPage(ocrPageId);
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
   pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
   QVERIFY(pageModelSelector);
   QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
@@ -1762,9 +1807,11 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
       messageBox->button(QMessageBox::Yes)->click();
     }
   });
+  updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   recognizeParagraph->click();
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
   auto* partialStatus = window.findChild<QLabel*>(QStringLiteral("documentOcrStatus"));
   QVERIFY(partialStatus && partialStatus->text().contains(QStringLiteral("updated"), Qt::CaseInsensitive));
   const auto afterPartial = stored();
@@ -1783,9 +1830,11 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
                                 .arg(page->rasterSize.height())
                                 .arg(page->rasterSize.width());
   QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nprintf '%s' '" + emptyJson.toUtf8() + "' > \"$3\"\n"));
+  updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   doctrButton->click();
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
   auto* status = window.findChild<QLabel*>(QStringLiteral("documentOcrStatus"));
   QVERIFY(status && status->text().contains(QStringLiteral("found no text")));
   const auto afterEmpty = stored();
@@ -1797,9 +1846,11 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\necho 'test docTR failure' >&2\nexit 17\n"));
   doctrButton = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
   QVERIFY(doctrButton && doctrButton->isEnabled());
+  updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
   doctrButton->click();
-  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
   status = window.findChild<QLabel*>(QStringLiteral("documentOcrStatus"));
   QVERIFY(status && status->text().contains(QStringLiteral("test docTR failure")));
   const auto afterFailure = stored();

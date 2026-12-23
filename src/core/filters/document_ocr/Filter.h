@@ -14,6 +14,7 @@
 #include <memory>
 #include <set>
 #include <utility>
+#include <vector>
 
 #include "AbstractFilter.h"
 #include "Engine.h"
@@ -90,6 +91,7 @@ class Filter final : public AbstractFilter {
   QString m_languages{"ces"};
   std::optional<Request> m_request;
   QPointer<Editor> m_editor;
+  std::vector<QMetaObject::Connection> m_editorPageConnections;
   QMetaObject::Connection m_pageContextConnection;
   QMetaObject::Connection m_selectionConnection;
   SafeDeletingQObjectPtr<OptionsWidget> m_options;

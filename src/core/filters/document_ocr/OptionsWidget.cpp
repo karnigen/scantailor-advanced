@@ -73,10 +73,12 @@ OptionsWidget::OptionsWidget()
   m_status->setObjectName(QStringLiteral("documentOcrStatus"));
   m_status->setTextFormat(Qt::PlainText);
   m_status->setWordWrap(true);
+  m_status->setMinimumHeight(2 * m_status->fontMetrics().lineSpacing() + 4);
   m_status->setToolTip(tr("Current OCR status for this page."));
   m_review->setObjectName(QStringLiteral("documentOcrReviewStatus"));
   m_review->setTextFormat(Qt::PlainText);
   m_review->setWordWrap(true);
+  m_review->setMinimumHeight(2 * m_review->fontMetrics().lineSpacing() + 4);
   m_review->setToolTip(tr("Review warnings about stale or missing OCR text before editing."));
   m_projectLanguagesButton->setObjectName(QStringLiteral("documentOcrProjectLanguages"));
   m_projectLanguagesButton->setToolTip(tr("Choose the installed Tesseract languages for full-page OCR."));
@@ -86,7 +88,9 @@ OptionsWidget::OptionsWidget()
   m_recognizeDoctr->setToolTip(tr("Run full-page docTR OCR independently of Tesseract."));
   m_runStats->setObjectName(QStringLiteral("documentOcrRunStatistics"));
   m_runStats->setAccessibleName(tr("OCR run statistics"));
+  m_runStats->setTextFormat(Qt::PlainText);
   m_runStats->setWordWrap(true);
+  m_runStats->setMinimumHeight(3 * m_runStats->fontMetrics().lineSpacing() + 4);
   m_runStats->setToolTip(tr("Statistics from the latest full-page OCR run."));
   pageLayout->addWidget(m_projectLanguagesButton);
   auto* pageRecognitionButtons = new QHBoxLayout;
@@ -111,6 +115,7 @@ OptionsWidget::OptionsWidget()
   auto* paragraphLayout = new QVBoxLayout(m_paragraphGroup);
   m_paragraphInfo->setTextFormat(Qt::PlainText);
   m_paragraphInfo->setWordWrap(true);
+  m_paragraphInfo->setMinimumHeight(2 * m_paragraphInfo->fontMetrics().lineSpacing() + 4);
   m_paragraphInfo->setToolTip(tr("OCR languages and model used for the selected paragraph."));
   paragraphLayout->addWidget(m_paragraphInfo);
   m_paragraphLanguages->setObjectName(QStringLiteral("documentOcrParagraphLanguages"));
@@ -397,7 +402,6 @@ void OptionsWidget::refreshPageControls() {
   m_exportRasters->setEnabled(m_hasPageContext && !m_recognitionActive);
 
   m_status->setText(m_statusMessage);
-  m_status->setVisible(!m_statusMessage.isEmpty());
   const bool tesseractFoundNoText = m_page.paragraphs.isEmpty() && m_page.lastOcrAttempt == OcrAttemptStatus::NoText;
   const QString reviewMessage
       = !m_hasPageContext      ? QString()
@@ -406,7 +410,6 @@ void OptionsWidget::refreshPageControls() {
         : outputParagraphs(m_page).isEmpty() ? tr("No text from the selected OCR result.")
                                              : QString();
   m_review->setText(reviewMessage);
-  m_review->setVisible(!reviewMessage.isEmpty());
 
   QStringList statistics;
   if (m_hasPageContext && m_page.hasRecognitionStatistics && m_page.recognitionStatistics.otsuAttempted) {
@@ -424,7 +427,6 @@ void OptionsWidget::refreshPageControls() {
                           : tr("docTR: a separate result is saved; Tesseract text was not changed."));
   }
   m_runStats->setText(statistics.join(QLatin1Char('\n')));
-  m_runStats->setVisible(!statistics.isEmpty());
 
   refreshParagraphControls();
 }
@@ -452,7 +454,6 @@ void OptionsWidget::refreshParagraphControls() {
   m_recognizeParagraph->setToolTip(locked          ? tr("Unconfirm this page before rerunning OCR.")
                                    : doctrSelected ? tr("Run docTR on the selected docTR paragraph.")
                                                    : tr("Rerun Tesseract on the selected paragraph."));
-  m_paragraphInfo->setVisible(selected);
   if (selected) {
     if (doctrSelected) {
       m_paragraphInfo->setText(tr("docTR paragraph %1.").arg(m_selectedParagraph + 1));

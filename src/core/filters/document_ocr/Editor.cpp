@@ -45,6 +45,7 @@ class PageView : public QGraphicsView {
  public:
   PageView() {
     setScene(new QGraphicsScene(this));
+    m_imageItem = scene()->addPixmap(QPixmap());
     setDragMode(ScrollHandDrag);
     setTransformationAnchor(AnchorUnderMouse);
     setRenderHint(QPainter::SmoothPixmapTransform);
@@ -59,10 +60,10 @@ class PageView : public QGraphicsView {
       return false;
     }
     m_imageKey = image.cacheKey();
-    scene()->clear();
     QPixmap pixmap = QPixmap::fromImage(image);
     pixmap.setDevicePixelRatio(1);
-    scene()->addPixmap(pixmap)->setTransformationMode(Qt::SmoothTransformation);
+    m_imageItem->setPixmap(pixmap);
+    m_imageItem->setTransformationMode(Qt::SmoothTransformation);
     setSceneRect(image.rect());
     fit();
     return true;
@@ -181,6 +182,7 @@ class PageView : public QGraphicsView {
   }
 
  private:
+  QGraphicsPixmapItem* m_imageItem = nullptr;
   const QList<Paragraph>* m_paragraphs = nullptr;
   qint64 m_imageKey = 0;
   QSize m_ocrRasterSize;

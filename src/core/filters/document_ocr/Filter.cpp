@@ -233,8 +233,13 @@ void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& page) {
     m_request.reset();
   }
   QObject::disconnect(m_pageContextConnection);
+  QObject::disconnect(m_selectionConnection);
   m_pageContextConnection = {};
-  m_editor.clear();
+  m_selectionConnection = {};
+  for (const QMetaObject::Connection& connection : m_editorPageConnections) {
+    QObject::disconnect(connection);
+  }
+  m_editorPageConnections.clear();
   m_options->clearPageContext();
   ui->setOptionsWidget(m_options.get(), ui->KEEP_OWNERSHIP);
 }
@@ -435,10 +440,18 @@ class Task::Result final : public FilterResult {
     if (backgroundRecognition || image.isNull()) {
       return;
     }
-    auto* editor = new Editor;
+    const bool newEditor = owner->m_editor.isNull();
+    Editor* editor = owner->m_editor.data();
+    if (newEditor) {
+      editor = new Editor;
+      owner->m_editor = editor;
+    }
+    for (const QMetaObject::Connection& connection : owner->m_editorPageConnections) {
+      QObject::disconnect(connection);
+    }
+    owner->m_editorPageConnections.clear();
     QObject::disconnect(owner->m_pageContextConnection);
     QObject::disconnect(owner->m_selectionConnection);
-    owner->m_editor = editor;
     owner->m_pageContextConnection = QObject::connect(editor, &Editor::pageControlsChanged, owner->m_options.get(),
                                                       &OptionsWidget::setPageContext);
     owner->m_selectionConnection = QObject::connect(editor, &Editor::selectionChanged, owner->m_options.get(),
@@ -469,24 +482,28 @@ class Task::Result final : public FilterResult {
       filter->m_request = Filter::Request{id, index, langs, key, std::move(progress), progressActive, doctr};
       emit filter->m_options->reloadRequested();
     };
-    QObject::connect(editor, &Editor::recognizePage, editor,
-                     [request](const QString& langs) { request(-1, langs, false); });
-    QObject::connect(editor, &Editor::recognizeDoctr, editor, [request] { request(-1, {}, true); });
-    QObject::connect(editor, &Editor::recognizeParagraph, editor,
-                     [request](const int index, const QString& langs) { request(index, langs, false); });
-    QObject::connect(editor, &Editor::recognizeDoctrParagraph, editor,
-                     [request](const int index) { request(index, {}, true); });
-    QObject::connect(editor, &Editor::projectLanguagesChanged, editor, [filter = owner](const QString& langs) {
-      filter->m_languages = langs;
-      emit filter->m_options->projectSettingsChanged();
-    });
-    QObject::connect(editor, &Editor::edited, editor, [filter = owner, id = id](const Page& page) {
-      filter->m_pages[id] = page;
-      emit filter->m_options->projectSettingsChanged();
-      emit filter->m_options->invalidateAllThumbnails();
-    });
+    owner->m_editorPageConnections.push_back(QObject::connect(
+        editor, &Editor::recognizePage, editor, [request](const QString& langs) { request(-1, langs, false); }));
+    owner->m_editorPageConnections.push_back(
+        QObject::connect(editor, &Editor::recognizeDoctr, editor, [request] { request(-1, {}, true); }));
+    owner->m_editorPageConnections.push_back(
+        QObject::connect(editor, &Editor::recognizeParagraph, editor,
+                         [request](const int index, const QString& langs) { request(index, langs, false); }));
+    owner->m_editorPageConnections.push_back(QObject::connect(
+        editor, &Editor::recognizeDoctrParagraph, editor, [request](const int index) { request(index, {}, true); }));
+    owner->m_editorPageConnections.push_back(
+        QObject::connect(editor, &Editor::projectLanguagesChanged, editor, [filter = owner](const QString& langs) {
+          filter->m_languages = langs;
+          emit filter->m_options->projectSettingsChanged();
+        }));
+    owner->m_editorPageConnections.push_back(
+        QObject::connect(editor, &Editor::edited, editor, [filter = owner, id = id](const Page& page) {
+          filter->m_pages[id] = page;
+          emit filter->m_options->projectSettingsChanged();
+          emit filter->m_options->invalidateAllThumbnails();
+        }));
     ui->setOptionsWidget(owner->m_options.get(), ui->KEEP_OWNERSHIP);
-    ui->setImageWidget(editor, ui->TRANSFER_OWNERSHIP);
+    ui->setImageWidget(editor, newEditor ? ui->TRANSFER_OWNERSHIP : ui->KEEP_OWNERSHIP, nullptr, !newEditor);
   }
   std::shared_ptr<Filter> owner;
   PageId id;

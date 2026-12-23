@@ -966,6 +966,7 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   paragraph.lines.append(document_ocr::Line{paragraph.box, 0, 0, {{QStringLiteral("text"), paragraph.box}}});
   page.paragraphs.append(paragraph);
   editor.display(image, page, QByteArrayLiteral("geometry"), QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  const int initialOptionsHeight = options.sizeHint().height();
 
   bool confirmed = false;
   connect(&editor, &document_ocr::Editor::edited, &editor,
@@ -985,6 +986,7 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   auto* correctWord = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCorrectWord"));
   QVERIFY(words && words->topLevelItem(0) && words->topLevelItem(0)->child(0));
   words->setCurrentItem(words->topLevelItem(0)->child(0));
+  QCOMPARE(options.sizeHint().height(), initialOptionsHeight);
   QVERIFY(checkbox && checkbox->isEnabled());
   QVERIFY(confirmationStats);
   QVERIFY(reviewGroup && statisticsGroup);

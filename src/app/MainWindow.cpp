@@ -4661,7 +4661,14 @@ void MainWindow::loadPageInteractive(const PageInfo& page) {
     if (m_imageFrameLayout->indexOf(m_processingIndicationWidget.get()) != -1) {
       m_processingIndicationWidget->processingRestartedEffect();
     }
-    bool currentWidgetIsImage = (Utils::castOrFindChild<ImageViewBase*>(m_imageFrameLayout->widget(0)) != nullptr);
+    bool currentWidgetIsImage = false;
+    for (int i = 0; i < m_imageFrameLayout->count(); ++i) {
+      QWidget* const currentWidget = m_imageFrameLayout->widget(i);
+      if (findPrimaryImageView(currentWidget) || Utils::castOrFindChild<document_ocr::Editor*>(currentWidget)) {
+        currentWidgetIsImage = true;
+        break;
+      }
+    }
     m_processingIndicationWidget->setBackgroundFadeEnabled(!currentWidgetIsImage);
     setImageWidget(m_processingIndicationWidget.get(), KEEP_OWNERSHIP, nullptr, currentWidgetIsImage);
     m_stages->filterAt(m_curFilter)->preUpdateUI(this, page);
