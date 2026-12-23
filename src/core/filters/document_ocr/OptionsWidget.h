@@ -13,9 +13,11 @@
 #include "Model.h"
 
 class QLabel;
+class QButtonGroup;
 class QCheckBox;
 class QProgressBar;
 class QPushButton;
+class QRadioButton;
 class CollapsibleGroupBox;
 
 namespace document_ocr {
@@ -63,8 +65,8 @@ class OptionsWidget : public FilterOptionsWidget {
  signals:
   void recognitionDialogRequested();
   void doctrBatchRecognitionRequested();
-  void confirmationDialogRequested();
-  void outputModelDialogRequested();
+  void applyDialogRequested();
+  void outputModelChanged(OutputModel model);
   void projectLanguagesRequested();
   void pageRecognitionRequested();
   void doctrRecognitionRequested();
@@ -85,8 +87,6 @@ class OptionsWidget : public FilterOptionsWidget {
   CollapsibleGroupBox* m_statisticsGroup;
   QPushButton* m_recognize;
   QPushButton* m_recognizeDoctrPages;
-  QPushButton* m_applyConfirmation;
-  QPushButton* m_applyOutputModel;
   QPushButton* m_projectLanguagesButton;
   QPushButton* m_recognizePage;
   QPushButton* m_recognizeDoctr;
@@ -94,7 +94,11 @@ class OptionsWidget : public FilterOptionsWidget {
   QPushButton* m_recognizeParagraph;
   QPushButton* m_exportRasters;
   QLabel* m_confirmationStats;
+  QButtonGroup* m_outputModelGroup;
+  QRadioButton* m_outputModelTesseract;
+  QRadioButton* m_outputModelDoctr;
   QCheckBox* m_confirm;
+  QPushButton* m_applyParameters;
   QLabel* m_status;
   QLabel* m_review;
   QLabel* m_runStats;

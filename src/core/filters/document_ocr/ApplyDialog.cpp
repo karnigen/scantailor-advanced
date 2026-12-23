@@ -45,19 +45,16 @@ ApplyDialog::ApplyDialog(QWidget* parent,
       m_outputModel(outputModel) {
   setWindowModality(Qt::WindowModal);
   const bool recognition = purpose == Purpose::Recognition;
-  const bool confirmation = purpose == Purpose::Confirmation;
+  const bool applyParameters = purpose == Purpose::ApplyParameters;
   const bool rasterExport = purpose == Purpose::RasterExport;
-  const bool outputModelSelection = purpose == Purpose::OutputModel;
-  setWindowTitle(recognition            ? tr("Run Document OCR")
-                 : confirmation         ? tr("Apply page confirmation")
-                 : outputModelSelection ? tr("Apply OCR result to pages")
-                                        : tr("Export OCR input images"));
+  setWindowTitle(recognition       ? tr("Run Document OCR")
+                 : applyParameters ? tr("Apply OCR settings")
+                                   : tr("Export OCR input images"));
 
   auto* layout = new QVBoxLayout(this);
-  auto* scopeBox = new QGroupBox(confirmation || outputModelSelection ? tr("Apply to") : tr("Pages"), this);
-  scopeBox->setToolTip(confirmation           ? tr("Choose which pages receive the current page's confirmation state.")
-                       : outputModelSelection ? tr("Choose which pages should use the current OCR result for output.")
-                                              : tr("Choose the pages to process."));
+  auto* scopeBox = new QGroupBox(applyParameters ? tr("Apply to") : tr("Pages"), this);
+  scopeBox->setToolTip(applyParameters ? tr("Choose which pages receive settings from the current page.")
+                                       : tr("Choose the pages to process."));
   layout->addWidget(scopeBox);
   auto* scopeLayout = new QVBoxLayout(scopeBox);
   const std::array<QString, 7> labels{
@@ -131,44 +128,43 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     layout->addWidget(m_skipExistingOcrResults);
   }
 
-  if (confirmation || outputModelSelection) {
+  if (applyParameters) {
     auto* applyParametersBox = new QGroupBox(tr("Apply parameters"), this);
     auto* applyParametersLayout = new QVBoxLayout(applyParametersBox);
-    if (confirmation) {
-      m_applyConfirmationState = new QCheckBox(tr("Confirmation state"), applyParametersBox);
-      m_applyConfirmationState->setObjectName(QStringLiteral("documentOcrApplyConfirmationState"));
-      m_applyConfirmationState->setChecked(true);
-      m_applyConfirmationState->setToolTip(
-          tr("Copy this page's confirmed or unconfirmed state to the target pages.\n"
-             "Pages without current OCR text remain unconfirmed."));
-      applyParametersLayout->addWidget(m_applyConfirmationState);
-    } else {
-      auto* selectedOutput = new QLabel(tr("Use the %1 OCR result for output.")
-                                            .arg(outputModel == OutputModel::DocTR ? tr("docTR") : tr("Tesseract")),
-                                        applyParametersBox);
-      selectedOutput->setObjectName(QStringLiteral("documentOcrOutputModelDescription"));
-      selectedOutput->setWordWrap(true);
-      selectedOutput->setToolTip(
-          tr("Pages without a saved result from the selected OCR engine will have no text layer until OCR is run."));
-      applyParametersLayout->addWidget(selectedOutput);
-    }
+    m_applyOutputModel = new QCheckBox(tr("OCR output selection"), applyParametersBox);
+    m_applyOutputModel->setObjectName(QStringLiteral("documentOcrApplyOutputModel"));
+    m_applyOutputModel->setChecked(true);
+    m_applyOutputModel->setToolTip(tr("Copy this page's Tesseract or docTR output choice to the target pages."));
+    applyParametersLayout->addWidget(m_applyOutputModel);
+
+    m_applyConfirmationState = new QCheckBox(tr("Confirmed state"), applyParametersBox);
+    m_applyConfirmationState->setObjectName(QStringLiteral("documentOcrApplyConfirmationState"));
+    m_applyConfirmationState->setToolTip(
+        tr("Copy this page's confirmed or unconfirmed state to the target pages.\n"
+           "Pages without current OCR text cannot be confirmed."));
+    applyParametersLayout->addWidget(m_applyConfirmationState);
     layout->addWidget(applyParametersBox);
   }
 
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
   buttons->button(QDialogButtonBox::Ok)
-      ->setText(recognition                            ? tr("Recognize")
-                : confirmation || outputModelSelection ? tr("Apply")
-                                                       : tr("Export"));
+      ->setText(recognition       ? tr("Recognize")
+                : applyParameters ? tr("Apply")
+                                  : tr("Export"));
   buttons->button(QDialogButtonBox::Ok)
-      ->setToolTip(recognition                            ? tr("Start OCR on the selected pages.")
-                   : confirmation || outputModelSelection ? tr("Copy the selected parameters to the target pages.")
-                                                          : tr("Export the selected OCR input PNG images."));
+      ->setToolTip(recognition       ? tr("Start OCR on the selected pages.")
+                   : applyParameters ? tr("Copy the selected parameters to the target pages.")
+                                     : tr("Export the selected OCR input PNG images."));
   buttons->button(QDialogButtonBox::Cancel)->setToolTip(tr("Close without applying changes or starting the export."));
   layout->addWidget(buttons);
-  if (confirmation) {
-    connect(m_applyConfirmationState, &QCheckBox::toggled, buttons->button(QDialogButtonBox::Ok),
-            &QPushButton::setEnabled);
+  if (applyParameters) {
+    const auto updateApplyEnabled = [this, buttons] {
+      buttons->button(QDialogButtonBox::Ok)
+          ->setEnabled(m_applyConfirmationState->isChecked() || m_applyOutputModel->isChecked());
+    };
+    connect(m_applyConfirmationState, &QCheckBox::toggled, this, updateApplyEnabled);
+    connect(m_applyOutputModel, &QCheckBox::toggled, this, updateApplyEnabled);
+    updateApplyEnabled();
   }
   connect(buttons, &QDialogButtonBox::accepted, this, &ApplyDialog::submit);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -184,6 +180,10 @@ bool ApplyDialog::confirmationValue() const {
 
 bool ApplyDialog::shouldApplyConfirmation() const {
   return m_applyConfirmationState && m_applyConfirmationState->isChecked();
+}
+
+bool ApplyDialog::shouldApplyOutputModel() const {
+  return m_applyOutputModel && m_applyOutputModel->isChecked();
 }
 
 OutputModel ApplyDialog::outputModel() const {

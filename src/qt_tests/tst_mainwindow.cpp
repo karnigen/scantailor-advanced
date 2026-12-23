@@ -1686,6 +1686,25 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
       = window.m_stages->documentOcrFilter()->setOutputModelPages(pagesForOutput, document_ocr::OutputModel::DocTR);
   QVERIFY(useDoctr.changed);
   QCOMPARE(useDoctr.pagesWithoutSelectedResult, std::size_t(0));
+  auto* tesseractOutput = window.findChild<QRadioButton*>(QStringLiteral("documentOcrOutputTesseract"));
+  auto* doctrOutput = window.findChild<QRadioButton*>(QStringLiteral("documentOcrOutputDoctr"));
+  QVERIFY(tesseractOutput && doctrOutput);
+  QVERIFY(doctrOutput->isChecked());
+  old = editor();
+  tesseractOutput->click();
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  auto selectedTesseract = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
+  QVERIFY(selectedTesseract && selectedTesseract->outputModel);
+  QVERIFY(*selectedTesseract->outputModel == document_ocr::OutputModel::Tesseract);
+  old = editor();
+  doctrOutput = window.findChild<QRadioButton*>(QStringLiteral("documentOcrOutputDoctr"));
+  QVERIFY(doctrOutput && doctrOutput->isEnabled());
+  doctrOutput->click();
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && editor(), 20000);
+  auto selectedDoctr = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
+  QVERIFY(selectedDoctr && selectedDoctr->outputModel);
+  QVERIFY(*selectedDoctr->outputModel == document_ocr::OutputModel::DocTR);
+
   auto* outputStatistics = window.findChild<QLabel*>(QStringLiteral("documentOcrConfirmationStats"));
   QVERIFY(outputStatistics);
   const QString outputStatisticsHtml = outputStatistics->text();

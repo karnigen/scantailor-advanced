@@ -72,6 +72,9 @@ class TabbedDebugImages;
 class ProcessingTaskQueue;
 class FixDpiDialog;
 class OutOfMemoryDialog;
+namespace document_ocr {
+enum class OutputModel;
+}
 class QLineF;
 class QProcess;
 class QProgressDialog;
@@ -188,9 +191,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   void showDocumentOcrDoctrRecognitionDialog();
   void showDocumentOcrRecognitionDialogFor(bool doctr);
 
-  void showDocumentOcrConfirmationDialog();
-
-  void showDocumentOcrOutputModelDialog();
+  void showDocumentOcrApplyDialog();
+  void setDocumentOcrOutputModel(document_ocr::OutputModel model);
 
   void showDocumentOcrRasterExportDialog();
 
