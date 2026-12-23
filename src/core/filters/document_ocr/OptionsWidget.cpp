@@ -68,8 +68,6 @@ OptionsWidget::OptionsWidget()
   m_recognizeDoctrPages->setObjectName(QStringLiteral("documentOcrBatchRecognizeDoctr"));
   m_recognizeDoctrPages->setToolTip(
       tr("Choose pages for docTR. Confirmed pages and pages with current docTR results are skipped by default."));
-  pageLayout->addWidget(m_status);
-  pageLayout->addWidget(m_review);
   m_status->setObjectName(QStringLiteral("documentOcrStatus"));
   m_status->setTextFormat(Qt::PlainText);
   m_status->setWordWrap(true);
@@ -100,7 +98,6 @@ OptionsWidget::OptionsWidget()
   pageRecognitionButtons->addWidget(m_recognizePage, 1);
   pageRecognitionButtons->addWidget(m_recognizeDoctr, 1);
   pageLayout->addLayout(pageRecognitionButtons);
-  pageLayout->addWidget(m_runStats);
   auto* pageBatchRecognitionButtons = new QHBoxLayout;
   pageBatchRecognitionButtons->setObjectName(QStringLiteral("documentOcrBatchRecognitionButtons"));
   pageBatchRecognitionButtons->setContentsMargins(0, 0, 0, 0);
@@ -108,6 +105,9 @@ OptionsWidget::OptionsWidget()
   pageBatchRecognitionButtons->addWidget(m_recognize, 1);
   pageBatchRecognitionButtons->addWidget(m_recognizeDoctrPages, 1);
   pageLayout->addLayout(pageBatchRecognitionButtons);
+  pageLayout->addWidget(m_status);
+  pageLayout->addWidget(m_review);
+  pageLayout->addWidget(m_runStats);
   layout->addWidget(m_pageGroup);
 
   m_paragraphGroup->setObjectName(QStringLiteral("documentOcrParagraphGroup"));
@@ -402,6 +402,7 @@ void OptionsWidget::refreshPageControls() {
   m_exportRasters->setEnabled(m_hasPageContext && !m_recognitionActive);
 
   m_status->setText(m_statusMessage);
+  m_status->setVisible(!m_statusMessage.isEmpty());
   const bool tesseractFoundNoText = m_page.paragraphs.isEmpty() && m_page.lastOcrAttempt == OcrAttemptStatus::NoText;
   const QString reviewMessage
       = !m_hasPageContext      ? QString()
@@ -410,6 +411,7 @@ void OptionsWidget::refreshPageControls() {
         : outputParagraphs(m_page).isEmpty() ? tr("No text from the selected OCR result.")
                                              : QString();
   m_review->setText(reviewMessage);
+  m_review->setVisible(!reviewMessage.isEmpty());
 
   QStringList statistics;
   if (m_hasPageContext && m_page.hasRecognitionStatistics && m_page.recognitionStatistics.otsuAttempted) {
@@ -426,7 +428,9 @@ void OptionsWidget::refreshPageControls() {
                           ? tr("docTR: saved result is from a different OCR input.")
                           : tr("docTR: a separate result is saved; Tesseract text was not changed."));
   }
-  m_runStats->setText(statistics.join(QLatin1Char('\n')));
+  const QString runStatistics = statistics.join(QLatin1Char('\n'));
+  m_runStats->setText(runStatistics);
+  m_runStats->setVisible(!runStatistics.isEmpty());
 
   refreshParagraphControls();
 }

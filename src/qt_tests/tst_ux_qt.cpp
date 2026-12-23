@@ -736,6 +736,7 @@ void TestUxQt::testDocumentOcrAllowsDoctrWithoutTesseract() {
   editor.setActiveModel(QStringLiteral("doctr"));
   QCOMPARE(modelSelector->currentData().toString(), QStringLiteral("doctr"));
   QVERIFY(doctrButton->isEnabled());
+  QVERIFY(!reviewStatus->isHidden());
   QVERIFY(reviewStatus->text().contains(QStringLiteral("Tesseract found no text")));
 }
 
@@ -972,7 +973,9 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   connect(&editor, &document_ocr::Editor::edited, &editor,
           [&confirmed](const document_ocr::Page& edited) { confirmed = edited.confirmed; });
   auto* checkbox = options.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed"));
+  auto* pageStatus = options.findChild<QLabel*>(QStringLiteral("documentOcrStatus"));
   auto* reviewStatus = options.findChild<QLabel*>(QStringLiteral("documentOcrReviewStatus"));
+  auto* runStatistics = options.findChild<QLabel*>(QStringLiteral("documentOcrRunStatistics"));
   auto* confirmationStats = options.findChild<QLabel*>(QStringLiteral("documentOcrConfirmationStats"));
   auto* reviewGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrReviewGroup"));
   auto* statisticsGroup = options.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrStatisticsGroup"));
@@ -988,6 +991,9 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   words->setCurrentItem(words->topLevelItem(0)->child(0));
   QCOMPARE(options.sizeHint().height(), initialOptionsHeight);
   QVERIFY(checkbox && checkbox->isEnabled());
+  QVERIFY(pageStatus && pageStatus->isHidden());
+  QVERIFY(reviewStatus && reviewStatus->isHidden());
+  QVERIFY(runStatistics && runStatistics->isHidden());
   QVERIFY(confirmationStats);
   QVERIFY(reviewGroup && statisticsGroup);
   QVERIFY(options.layout()->indexOf(statisticsGroup) > options.layout()->indexOf(reviewGroup));
