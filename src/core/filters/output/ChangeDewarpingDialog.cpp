@@ -26,6 +26,8 @@ ChangeDewarpingDialog::ChangeDewarpingDialog(QWidget* parent,
   m_scopeGroup->addButton(ui.selectedPagesRB);
   if (m_selectedPages.size() <= 1) {
     ui.selectedPagesWidget->setEnabled(false);
+  } else {
+    ui.selectedPagesRB->setChecked(true);
   }
 
   switch (dewarpingOptions.dewarpingMode()) {

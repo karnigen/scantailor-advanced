@@ -7,6 +7,7 @@
 #include <QGraphicsItem>
 #include <QRectF>
 #include <QSizeF>
+#include <QString>
 #include <QTransform>
 #include <memory>
 
@@ -16,6 +17,19 @@
 #include "ThumbnailPixmapCache.h"
 
 class ThumbnailLoadResult;
+
+struct ThumbnailStatus {
+  bool tesseract = false;
+  bool doctr = false;
+  bool otherOcr = false;
+  bool confirmed = false;
+  bool tesseractSelectedForOutput = false;
+  bool doctrSelectedForOutput = false;
+
+  bool hasAny() const {
+    return tesseract || doctr || otherOcr || confirmed || tesseractSelectedForOutput || doctrSelectedForOutput;
+  }
+};
 
 class ThumbnailBase : public QGraphicsItem {
   DECLARE_NON_COPYABLE(ThumbnailBase)
@@ -30,15 +44,20 @@ class ThumbnailBase : public QGraphicsItem {
                 const QSizeF& maxSize,
                 const ImageId& imageId,
                 const ImageTransformation& imageXform,
-                QRectF displayArea);
+                QRectF displayArea,
+                QString caption = QString());
 
   ~ThumbnailBase() override;
 
   QRectF boundingRect() const override;
 
   void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
+  void setThumbnailStatus(ThumbnailStatus status);
+  void setUnsavedSettings(bool unsaved);
 
  protected:
+  virtual QPixmap preparePixmap(const QPixmap& pixmap) const { return pixmap; }
+
   /**
    * \brief A hook to allow subclasses to draw over the thumbnail.
    *
@@ -84,6 +103,9 @@ class ThumbnailBase : public QGraphicsItem {
   class LoadCompletionHandler;
 
   void handleLoadResult(const ThumbnailLoadResult& result);
+  void paintCaption(QPainter& painter, const QTransform& thumbToDisplay) const;
+  void paintStatus(QPainter& painter, const QRectF& displayRect) const;
+  void paintUnsavedSettings(QPainter& painter, const QRectF& displayRect) const;
 
   std::shared_ptr<ThumbnailPixmapCache> m_thumbnailCache;
   QSizeF m_maxSize;
@@ -91,6 +113,10 @@ class ThumbnailBase : public QGraphicsItem {
   ImageTransformation m_imageXform;
   QRectF m_boundingRect;
   QRectF m_displayArea;
+  QString m_caption;
+  double m_captionHeight;
+  ThumbnailStatus m_status;
+  bool m_unsavedSettings = false;
 
   /**
    * Transforms virtual image coordinates into thumbnail coordinates.

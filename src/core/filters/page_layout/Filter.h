@@ -6,14 +6,17 @@
 
 #include <QCoreApplication>
 #include <memory>
+#include <set>
 #include <vector>
 
 #include "AbstractFilter.h"
+#include "Alignment.h"
 #include "FilterResult.h"
 #include "NonCopyable.h"
 #include "PageOrderOption.h"
 #include "PageView.h"
 #include "SafeDeletingQObjectPtr.h"
+#include "Settings.h"
 
 class ProjectPages;
 class PageSelectionAccessor;
@@ -21,16 +24,19 @@ class ImageTransformation;
 class QString;
 class QRectF;
 
-namespace output {
-class Task;
+namespace dewarp {
 class CacheDrivenTask;
-}  // namespace output
+class Task;
+}  // namespace dewarp
+
+namespace page_number {
+class Settings;
+}
 
 namespace page_layout {
 class OptionsWidget;
 class Task;
 class CacheDrivenTask;
-class Settings;
 
 class Filter : public AbstractFilter {
   DECLARE_NON_COPYABLE(Filter)
@@ -74,13 +80,29 @@ class Filter : public AbstractFilter {
   bool checkReadyForOutput(const ProjectPages& pages, const PageId* ignore = nullptr);
 
   std::shared_ptr<Task> createTask(const PageId& pageId,
-                                   std::shared_ptr<output::Task> nextTask,
+                                   std::shared_ptr<dewarp::Task> nextTask,
                                    bool batch,
                                    bool debug);
 
-  std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask);
+  std::shared_ptr<CacheDrivenTask> createCacheDrivenTask(std::shared_ptr<dewarp::CacheDrivenTask> nextTask,
+                                                         bool highlightMarginDeviation = true,
+                                                         std::shared_ptr<page_number::Settings> pageNumberSettings
+                                                         = nullptr,
+                                                         std::vector<PageId> orderedPageIds = {});
 
   OptionsWidget* optionsWidget();
+
+  struct SavedPageSettings {
+    Margins hardMargins;
+    Alignment alignment;
+    bool autoMargins;
+  };
+
+  SavedPageSettings savedPageSettings(const PageId& pageId) const;
+
+  void restorePageSettings(const PageId& pageId, const SavedPageSettings& settings);
+
+  void setRestoreSavedPageIds(const std::set<PageId>& savedPageIds, const std::set<PageId>& changedPageIds);
 
  private:
   void writePageSettings(QDomDocument& doc, QDomElement& filterEl, const PageId& pageId, int numericId) const;

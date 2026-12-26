@@ -5,9 +5,12 @@
 #pragma once
 
 #include <QSizeF>
+#include <functional>
 #include <memory>
 
 #include "NonCopyable.h"
+#include "PageId.h"
+#include "ThumbnailBase.h"
 #include "ThumbnailPixmapCache.h"
 
 class PageInfo;
@@ -20,7 +23,9 @@ class ThumbnailFactory {
  public:
   ThumbnailFactory(std::shared_ptr<ThumbnailPixmapCache> pixmapCache,
                    const QSizeF& maxSize,
-                   std::shared_ptr<CompositeCacheDrivenTask> task);
+                   std::shared_ptr<CompositeCacheDrivenTask> task,
+                   std::function<ThumbnailStatus(const PageId&)> statusProvider = {},
+                   std::function<bool(const PageId&)> settingsChangedProvider = {});
 
   virtual ~ThumbnailFactory();
 
@@ -32,4 +37,6 @@ class ThumbnailFactory {
   std::shared_ptr<ThumbnailPixmapCache> m_pixmapCache;
   QSizeF m_maxSize;
   std::shared_ptr<CompositeCacheDrivenTask> m_task;
+  std::function<ThumbnailStatus(const PageId&)> m_statusProvider;
+  std::function<bool(const PageId&)> m_settingsChangedProvider;
 };

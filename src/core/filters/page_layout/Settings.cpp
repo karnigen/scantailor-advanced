@@ -22,14 +22,92 @@
 
 #include "AbstractRelinker.h"
 #include "Guide.h"
+#include "ImageTransformation.h"
 #include "PageId.h"
 #include "PageSequence.h"
 #include "Params.h"
 #include "RelinkablePath.h"
+#include "Utils.h"
 #include "core/PathUtils.h"
 
 
 namespace page_layout {
+namespace {
+struct PlacementAdjustment {
+  Margins margins;
+  bool warning = false;
+};
+
+enum class AxisAlignment { Before, Center, After };
+
+PlacementAdjustment preservePlacement(const ImageTransformation& xform,
+                                      const Params& oldParams,
+                                      const Params& newParams,
+                                      const QSizeF& oldAggregate,
+                                      const QSizeF& newAggregate) {
+  const auto pageRect = [&](const Params& params, const QSizeF& aggregate) {
+    const QPolygonF content(xform.transformBack().map(params.contentRect()));
+    return xform.transform().map(Utils::calcPageRectPhys(xform, content, params, aggregate)).boundingRect();
+  };
+  const QRectF oldPage(pageRect(oldParams, oldAggregate));
+  const QRectF newPage(pageRect(newParams, newAggregate));
+  const QRectF content(newParams.contentRect());
+  PlacementAdjustment result{newParams.hardMarginsMM(), false};
+  constexpr double toleranceMm = 1e-5;
+
+  const auto adjustAxis = [&](const double contentStart, const double contentExtent, const double contentMm,
+                              const double pageExtent, const double oldPageCenter, const AxisAlignment alignment,
+                              double& before, double& after) {
+    const double scale = contentMm / contentExtent;
+    const double space = std::max(0.0, (pageExtent - contentExtent) * scale);
+    const double requested = (contentStart - oldPageCenter + pageExtent / 2.0) * scale;
+    const double beforeTotal = std::clamp(requested, 0.0, space);
+    if (std::abs(requested - beforeTotal) > toleranceMm) {
+      result.warning = true;
+    }
+
+    // Leave room for the margin constraint's strict aggregate-size tolerance.
+    const double hardSpace = std::max(0.0, space - 1e-6);
+    if (alignment == AxisAlignment::Before) {
+      before = std::min(beforeTotal, hardSpace);
+      after = std::min(std::max(0.0, after), hardSpace - before);
+    } else if (alignment == AxisAlignment::After) {
+      after = std::min(space - beforeTotal, hardSpace);
+      before = std::min(std::max(0.0, before), hardSpace - after);
+    } else {
+      const double difference = std::clamp(2.0 * beforeTotal - space, -hardSpace, hardSpace);
+      after
+          = std::clamp((before + after - difference) / 2.0, std::max(0.0, -difference), (hardSpace - difference) / 2.0);
+      before = after + difference;
+    }
+  };
+
+  if (!newParams.alignment().isAutoHorizontal()) {
+    double left = result.margins.left();
+    double right = result.margins.right();
+    const auto alignment = newParams.alignment().horizontal() == Alignment::LEFT    ? AxisAlignment::Before
+                           : newParams.alignment().horizontal() == Alignment::RIGHT ? AxisAlignment::After
+                                                                                    : AxisAlignment::Center;
+    adjustAxis(content.left(), content.width(), newParams.contentSizeMM().width(), newPage.width(),
+               oldPage.center().x(), alignment, left, right);
+    result.margins.setLeft(left);
+    result.margins.setRight(right);
+  }
+  if (!newParams.alignment().isAutoVertical()) {
+    double top = result.margins.top();
+    double bottom = result.margins.bottom();
+    const auto alignment = newParams.alignment().vertical() == Alignment::TOP      ? AxisAlignment::Before
+                           : newParams.alignment().vertical() == Alignment::BOTTOM ? AxisAlignment::After
+                                                                                   : AxisAlignment::Center;
+    adjustAxis(content.top(), content.height(), newParams.contentSizeMM().height(), newPage.height(),
+               oldPage.center().y(), alignment, top, bottom);
+    result.margins.setTop(top);
+    result.margins.setBottom(bottom);
+  }
+  return result;
+}
+}  // namespace
+
 class Settings::Item {
  public:
   PageId pageId;
@@ -41,6 +119,7 @@ class Settings::Item {
   bool autoMargins;
   bool pageBoundaryEnabled;
   QSizeF pageBoundarySizeMM;
+  bool placementWarning = false;
   std::size_t sequenceNumber = 0;
 
   Item(const PageId& pageId,
@@ -51,7 +130,8 @@ class Settings::Item {
        const Alignment& alignment,
        bool autoMargins,
        bool pageBoundaryEnabled = false,
-       const QSizeF& pageBoundarySizeMm = QSizeF());
+       const QSizeF& pageBoundarySizeMm = QSizeF(),
+       bool placementWarning = false);
 
   double hardWidthMM() const;
 
@@ -67,17 +147,23 @@ class Settings::Item {
 
 class Settings::ModifyMargins {
  public:
-  ModifyMargins(const Margins& marginsMm, const bool autoMargins)
-      : m_marginsMM(marginsMm), m_autoMargins(autoMargins) {}
+  ModifyMargins(const Margins& marginsMm, const bool autoMargins, const bool acknowledgePlacementWarning = true)
+      : m_marginsMM(marginsMm),
+        m_autoMargins(autoMargins),
+        m_acknowledgePlacementWarning(acknowledgePlacementWarning) {}
 
   void operator()(Item& item) {
     item.hardMarginsMM = m_marginsMM;
     item.autoMargins = m_autoMargins;
+    if (m_acknowledgePlacementWarning) {
+      item.placementWarning = false;
+    }
   }
 
  private:
   Margins m_marginsMM;
   bool m_autoMargins;
+  bool m_acknowledgePlacementWarning;
 };
 
 
@@ -153,11 +239,12 @@ class Settings::Impl {
                                        bool pageBoundaryEnabled,
                                        const QSizeF& pageBoundarySizeMm,
                                        QSizeF* aggHardSizeBefore,
-                                       QSizeF* aggHardSizeAfter);
+                                       QSizeF* aggHardSizeAfter,
+                                       const ImageTransformation* xform);
 
   Margins getHardMarginsMM(const PageId& pageId) const;
 
-  void setHardMarginsMM(const PageId& pageId, const Margins& marginsMm);
+  void setHardMarginsMM(const PageId& pageId, const Margins& marginsMm, bool acknowledgePlacementWarning);
 
   Alignment getPageAlignment(const PageId& pageId) const;
 
@@ -451,17 +538,20 @@ Params Settings::updateContentSizeAndGetParams(const PageId& pageId,
                                                const bool pageBoundaryEnabled,
                                                const QSizeF& pageBoundarySizeMm,
                                                QSizeF* aggHardSizeBefore,
-                                               QSizeF* aggHardSizeAfter) {
+                                               QSizeF* aggHardSizeAfter,
+                                               const ImageTransformation* xform) {
   return m_impl->updateContentSizeAndGetParams(pageId, pageRect, contentRect, contentSizeMm, pageBoundaryEnabled,
-                                               pageBoundarySizeMm, aggHardSizeBefore, aggHardSizeAfter);
+                                               pageBoundarySizeMm, aggHardSizeBefore, aggHardSizeAfter, xform);
 }
 
 Margins Settings::getHardMarginsMM(const PageId& pageId) const {
   return m_impl->getHardMarginsMM(pageId);
 }
 
-void Settings::setHardMarginsMM(const PageId& pageId, const Margins& marginsMm) {
-  m_impl->setHardMarginsMM(pageId, marginsMm);
+void Settings::setHardMarginsMM(const PageId& pageId,
+                                const Margins& marginsMm,
+                                const bool acknowledgePlacementWarning) {
+  m_impl->setHardMarginsMM(pageId, marginsMm, acknowledgePlacementWarning);
 }
 
 Alignment Settings::getPageAlignment(const PageId& pageId) const {
@@ -538,7 +628,8 @@ Settings::Item::Item(const PageId& pageId,
                      const Alignment& alignment,
                      const bool autoMargins,
                      const bool pageBoundaryEnabled,
-                     const QSizeF& pageBoundarySizeMm)
+                     const QSizeF& pageBoundarySizeMm,
+                     const bool placementWarning)
     : pageId(pageId),
       hardMarginsMM(hardMarginsMm),
       pageRect(pageRect),
@@ -547,7 +638,8 @@ Settings::Item::Item(const PageId& pageId,
       alignment(alignment),
       autoMargins(autoMargins),
       pageBoundaryEnabled(pageBoundaryEnabled),
-      pageBoundarySizeMM(pageBoundarySizeMm) {}
+      pageBoundarySizeMM(pageBoundarySizeMm),
+      placementWarning(placementWarning) {}
 
 double Settings::Item::hardWidthMM() const {
   const double hardWidth = contentSizeMM.width() + hardMarginsMM.left() + hardMarginsMM.right();
@@ -672,7 +764,8 @@ std::unique_ptr<Params> Settings::Impl::getPageParams(const PageId& pageId) cons
     return nullptr;
   }
   return std::make_unique<Params>(it->hardMarginsMM, it->pageRect, it->contentRect, it->contentSizeMM, it->alignment,
-                                  it->autoMargins, it->pageBoundaryEnabled, it->pageBoundarySizeMM);
+                                  it->autoMargins, it->pageBoundaryEnabled, it->pageBoundarySizeMM,
+                                  it->placementWarning);
 }
 
 std::unordered_map<PageId, QSizeF> Settings::Impl::getOrderSizesSnapshot() const {
@@ -700,7 +793,7 @@ void Settings::Impl::setPageParams(const PageId& pageId, const Params& params) {
 
   const Item newItem(pageId, params.hardMarginsMM(), params.pageRect(), params.contentRect(), params.contentSizeMM(),
                      params.alignment(), params.isAutoMarginsEnabled(), params.isPageBoundaryEnabled(),
-                     params.pageBoundarySizeMM());
+                     params.pageBoundarySizeMM(), params.hasPlacementWarning());
 
   const Container::iterator it(m_items.find(pageId));
   if (it == m_items.end()) {
@@ -719,12 +812,29 @@ Params Settings::Impl::updateContentSizeAndGetParams(const PageId& pageId,
                                                      const bool pageBoundaryEnabled,
                                                      const QSizeF& pageBoundarySizeMm,
                                                      QSizeF* aggHardSizeBefore,
-                                                     QSizeF* aggHardSizeAfter) {
+                                                     QSizeF* aggHardSizeAfter,
+                                                     const ImageTransformation* xform) {
   const QMutexLocker locker(&m_mutex);
 
   const Container::iterator it(m_items.find(pageId));
+  std::unique_ptr<Params> oldParams;
+  const auto sameSize = [](const QSizeF& lhs, const QSizeF& rhs) {
+    constexpr double toleranceMm = 1e-4;
+    return std::abs(lhs.width() - rhs.width()) < toleranceMm && std::abs(lhs.height() - rhs.height()) < toleranceMm;
+  };
+  if (xform && it != m_items.end() && !it->autoMargins && !it->alignment.isNull()
+      && (!it->alignment.isAutoHorizontal() || !it->alignment.isAutoVertical()) && it->contentRect.isValid()
+      && contentRect.isValid() && !it->contentSizeMM.isEmpty() && !contentSizeMm.isEmpty()
+      && it->contentRect != contentRect && it->pageRect == pageRect && it->pageBoundaryEnabled == pageBoundaryEnabled
+      && it->pageBoundarySizeMM == pageBoundarySizeMm
+      && sameSize(Utils::calcRectSizeMM(*xform, it->contentRect), it->contentSizeMM)) {
+    oldParams
+        = std::make_unique<Params>(it->hardMarginsMM, it->pageRect, it->contentRect, it->contentSizeMM, it->alignment,
+                                   it->autoMargins, it->pageBoundaryEnabled, it->pageBoundarySizeMM);
+  }
+  const QSizeF oldAggregate = (oldParams || aggHardSizeBefore) ? getAggregateHardSizeMMLocked() : QSizeF();
   if (aggHardSizeBefore) {
-    *aggHardSizeBefore = getAggregateHardSizeMMLocked();
+    *aggHardSizeBefore = oldAggregate;
   }
 
   Container::iterator itemIt(it);
@@ -737,13 +847,25 @@ Params Settings::Impl::updateContentSizeAndGetParams(const PageId& pageId,
                    ModifyContentSize(contentSizeMm, contentRect, pageRect, pageBoundaryEnabled, pageBoundarySizeMm));
   }
 
+  if (oldParams) {
+    const Params newParams(itemIt->hardMarginsMM, itemIt->pageRect, itemIt->contentRect, itemIt->contentSizeMM,
+                           itemIt->alignment, itemIt->autoMargins, itemIt->pageBoundaryEnabled,
+                           itemIt->pageBoundarySizeMM);
+    const PlacementAdjustment adjustment
+        = preservePlacement(*xform, *oldParams, newParams, oldAggregate, getAggregateHardSizeMMLocked());
+    m_items.modify(itemIt, [&](Item& item) {
+      item.hardMarginsMM = adjustment.margins;
+      item.placementWarning = item.placementWarning || adjustment.warning;
+    });
+  }
+
   if (aggHardSizeAfter) {
     *aggHardSizeAfter = getAggregateHardSizeMMLocked();
   }
 
   m_deviationProvider.addOrUpdate(pageId);
   return Params(itemIt->hardMarginsMM, itemIt->pageRect, itemIt->contentRect, itemIt->contentSizeMM, itemIt->alignment,
-                itemIt->autoMargins, itemIt->pageBoundaryEnabled, itemIt->pageBoundarySizeMM);
+                itemIt->autoMargins, itemIt->pageBoundaryEnabled, itemIt->pageBoundarySizeMM, itemIt->placementWarning);
 }  // Settings::Impl::updateContentSizeAndGetParams
 
 Margins Settings::Impl::getHardMarginsMM(const PageId& pageId) const {
@@ -757,7 +879,9 @@ Margins Settings::Impl::getHardMarginsMM(const PageId& pageId) const {
   }
 }
 
-void Settings::Impl::setHardMarginsMM(const PageId& pageId, const Margins& marginsMm) {
+void Settings::Impl::setHardMarginsMM(const PageId& pageId,
+                                      const Margins& marginsMm,
+                                      const bool acknowledgePlacementWarning) {
   const QMutexLocker locker(&m_mutex);
 
   const Container::iterator it(m_items.find(pageId));
@@ -766,7 +890,7 @@ void Settings::Impl::setHardMarginsMM(const PageId& pageId, const Margins& margi
                     m_autoMarginsDefault);
     m_items.insert(it, item);
   } else {
-    m_items.modify(it, ModifyMargins(marginsMm, it->autoMargins));
+    m_items.modify(it, ModifyMargins(marginsMm, it->autoMargins, acknowledgePlacementWarning));
   }
 
   m_deviationProvider.addOrUpdate(pageId);

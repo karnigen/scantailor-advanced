@@ -1,0 +1,840 @@
+// SPDX-FileCopyrightText: 2026 project contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#include "Filter.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QImageWriter>
+#include <QMetaObject>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPointer>
+#include <QSaveFile>
+#include <stdexcept>
+#include <utility>
+
+#include "AbstractRelinker.h"
+#include "ApplicationSettings.h"
+#include "Dpi.h"
+#include "Dpm.h"
+#include "Editor.h"
+#include "Engine.h"
+#include "FilterData.h"
+#include "FilterOptionsWidget.h"
+#include "FilterUiInterface.h"
+#include "ImageAllocationLimit.h"
+#include "OptionsWidget.h"
+#include "PathUtils.h"
+#include "ProjectReader.h"
+#include "ProjectWriter.h"
+#include "RelinkablePath.h"
+#include "TaskStatus.h"
+#include "TiffReader.h"
+
+namespace document_ocr {
+namespace {
+QImage pageRaster(const FilterData& data) {
+  const auto& originalDpi = data.xform().origDpi();
+  const int resolution = std::max(originalDpi.horizontal(), originalDpi.vertical());
+  if (resolution <= 0) {
+    throw std::runtime_error("Document OCR requires a valid source DPI.");
+  }
+  const Dpm dpm(Dpi(resolution, resolution));
+  if (data.pageWarp()) {
+    QImage image = data.origImage();
+    image.setDotsPerMeterX(dpm.horizontal());
+    image.setDotsPerMeterY(dpm.vertical());
+    return image;
+  }
+  auto xform = data.xform();
+  const Dpi dpi(resolution, resolution);
+  xform.postScaleToDpi(dpi);
+  const QRect frame = xform.resultingRect().toAlignedRect();
+  const QReadLocker allocationLock(&ImageAllocationLimit::readWriteLock());
+  if (frame.isEmpty() || ImageAllocationLimit::exceeds(frame.size(), 32, nullptr)) {
+    throw std::runtime_error("The OCR page is empty or exceeds the image allocation limit.");
+  }
+  QImage image(frame.size(), QImage::Format_RGB32);
+  if (image.isNull()) {
+    throw std::bad_alloc();
+  }
+  image.fill(Qt::white);
+  QPainter painter(&image);
+  painter.translate(-frame.topLeft());
+  QPainterPath clip;
+  clip.addPolygon(xform.resultingPreCropArea());
+  painter.setClipPath(clip);
+  painter.setWorldTransform(xform.transform(), true);
+  painter.setRenderHint(QPainter::SmoothPixmapTransform);
+  painter.drawImage(QPointF(), data.origImage());
+  painter.end();
+  image.setDotsPerMeterX(Dpm(dpi).horizontal());
+  image.setDotsPerMeterY(Dpm(dpi).vertical());
+  return image;
+}
+
+QByteArray rasterKey(const QImage& image, const TaskStatus& status) {
+  QCryptographicHash hash(QCryptographicHash::Sha256);
+  for (const int value : {image.width(), image.height(), image.dotsPerMeterX(), image.dotsPerMeterY()}) {
+    hash.addData(QByteArray::number(value) + ':');
+  }
+  // Use visible pixels rather than a path or a transient Qt cacheKey; the same
+  // reopened or relinked scan must match, even for an indexed source image.
+  const QImage rgb = image.convertToFormat(QImage::Format_RGB32);
+  if (rgb.isNull()) {
+    throw std::bad_alloc();
+  }
+  for (int y = 0; y < rgb.height(); ++y) {
+    status.throwIfCancelled();
+    hash.addData(QByteArrayView(reinterpret_cast<const char*>(rgb.constScanLine(y)), qsizetype(rgb.width()) * 4));
+  }
+  return hash.result().toHex();
+}
+
+bool savePng(const QString& path, const QImage& image, QString& error, const TaskStatus& status) {
+  status.throwIfCancelled();
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly)) {
+    error = file.errorString();
+    return false;
+  }
+  QImageWriter writer(&file, "png");
+  if (!writer.write(image)) {
+    file.cancelWriting();
+    error = writer.errorString();
+    return false;
+  }
+  if (status.isCancelled()) {
+    file.cancelWriting();
+    error = "OCR input export cancelled.";
+    return false;
+  }
+  if (!file.commit()) {
+    error = file.errorString();
+    return false;
+  }
+  return true;
+}
+
+QString formatDuration(const qint64 milliseconds) {
+  if (milliseconds < 1000) {
+    return Filter::tr("%1 ms").arg(milliseconds);
+  }
+  return Filter::tr("%1 s").arg(double(milliseconds) / 1000.0, 0, 'f', 1);
+}
+
+QString statisticsSummary(const RecognitionStatistics& statistics) {
+  QStringList lines;
+  if (statistics.otsuAttempted) {
+    lines.append(Filter::tr("Tesseract: %1 word boxes (%2)")
+                     .arg(statistics.otsuBoxes)
+                     .arg(formatDuration(statistics.otsuMilliseconds)));
+  }
+  if (statistics.otsuAttempted) {
+    lines.append(Filter::tr("Total OCR time: %1").arg(formatDuration(statistics.totalMilliseconds)));
+  }
+  return lines.join(QLatin1Char('\n'));
+}
+
+QString progressMessage(const RecognitionStage stage,
+                        const int completed,
+                        const int,
+                        const RecognitionStatistics& statistics) {
+  switch (stage) {
+    case RecognitionStage::Otsu:
+      return completed == 0 ? Filter::tr("Tesseract is recognizing the page…")
+                            : Filter::tr("Tesseract recognized %1 word boxes (%2).")
+                                  .arg(statistics.otsuBoxes)
+                                  .arg(formatDuration(statistics.otsuMilliseconds));
+    case RecognitionStage::Complete:
+      return statisticsSummary(statistics);
+  }
+  return {};
+}
+
+bool hasCurrentModelResult(const Page& page, const QString& model, const QByteArray& geometryKey) {
+  const auto result = page.modelResults.find(model);
+  if (result != page.modelResults.end()) {
+    return !result->second.paragraphs.isEmpty() && result->second.geometryKey == geometryKey;
+  }
+  const auto current = page.modelResults.find(page.model);
+  if (model == QStringLiteral("tesseract") && page.model.startsWith(model) && current != page.modelResults.end()) {
+    return !current->second.paragraphs.isEmpty() && current->second.geometryKey == geometryKey;
+  }
+  return model == QStringLiteral("tesseract") && page.model.startsWith(model) && !page.paragraphs.isEmpty()
+         && page.geometryKey == geometryKey;
+}
+
+}  // namespace
+
+QByteArray Filter::outputRasterFileSignature(const QString& path) {
+  QFileInfo fileInfo(path);
+  fileInfo.refresh();
+  const QDateTime modified = fileInfo.lastModified();
+  if (!fileInfo.isFile() || !modified.isValid() || fileInfo.size() < 0) {
+    return {};
+  }
+  return QByteArray::number(fileInfo.size()) + ':' + QByteArray::number(modified.toMSecsSinceEpoch());
+}
+
+Filter::Filter() : m_options(new OptionsWidget) {
+  QObject::connect(m_options.get(), &OptionsWidget::projectLanguagesRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->editProjectLanguages();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::pageRecognitionRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->recognizePageFromOptions();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::doctrRecognitionRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->recognizeDoctrFromOptions();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::paragraphLanguagesRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->editSelectedParagraphLanguages();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::paragraphRecognitionRequested, m_options.get(), [this] {
+    if (m_editor) {
+      m_editor->recognizeSelectedParagraph();
+    }
+  });
+  QObject::connect(m_options.get(), &OptionsWidget::confirmationChanged, m_options.get(), [this](const bool confirmed) {
+    if (m_editor) {
+      m_editor->setPageConfirmed(confirmed);
+    }
+  });
+}
+Filter::~Filter() = default;
+
+void Filter::performRelinking(const AbstractRelinker& relinker) {
+  m_outputRasterFileSignatures.clear();
+  std::map<PageId, Page> pages;
+  for (auto& [id, page] : m_pages) {
+    PageId newId(id);
+    newId.imageId().setFilePath(
+        relinker.substitutionPathFor(RelinkablePath(id.imageId().filePath(), RelinkablePath::File)));
+    pages.emplace(newId, std::move(page));
+  }
+  m_pages.swap(pages);
+  m_request.reset();
+}
+
+void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& page) {
+  if (m_request && m_request->id != page.id()) {
+    m_request.reset();
+  }
+  QObject::disconnect(m_pageContextConnection);
+  QObject::disconnect(m_selectionConnection);
+  m_pageContextConnection = {};
+  m_selectionConnection = {};
+  for (const QMetaObject::Connection& connection : m_editorPageConnections) {
+    QObject::disconnect(connection);
+  }
+  m_editorPageConnections.clear();
+  m_options->clearPageContext();
+  ui->setOptionsWidget(m_options.get(), ui->KEEP_OWNERSHIP);
+}
+
+QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {
+  auto filter = doc.createElement("document-ocr");
+  filter.setAttribute("languages", m_languages);
+  writer.enumPages([&](const PageId& id, int numericId) {
+    const auto it = m_pages.find(id);
+    if (it != m_pages.end()) {
+      auto element = toXml(it->second, doc);
+      element.setAttribute("id", numericId);
+      filter.appendChild(element);
+    }
+  });
+  return filter;
+}
+
+void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filters) {
+  m_pages.clear();
+  m_outputRasterFileSignatures.clear();
+  m_request.reset();
+  const auto filter = filters.firstChildElement("document-ocr");
+  m_languages = filter.attribute("languages", "ces");
+  for (auto el = filter.firstChildElement("page"); !el.isNull(); el = el.nextSiblingElement("page")) {
+    bool ok;
+    const int numericId = el.attribute("id").toInt(&ok);
+    auto page = fromXml(el);
+    const auto id = ok ? reader.pageId(numericId) : PageId();
+    if (id.isNull() || !page) {
+      qWarning() << "Invalid document OCR entry for page" << el.attribute("id");
+      continue;
+    }
+    updateOcrStaleness(*page, page->geometryKey);
+    if (page->confirmed && !hasCurrentOutputText(*page)) {
+      qWarning() << "Clearing Document OCR confirmation without OCR text for page" << el.attribute("id");
+      page->confirmed = false;
+    }
+    m_pages.emplace(id, std::move(*page));
+  }
+}
+
+std::shared_ptr<Task> Filter::createTask(const PageId& id,
+                                         const bool batch,
+                                         const bool forceRecognition,
+                                         QString outputRasterPath,
+                                         QString rasterExportPath,
+                                         const bool forceDoctrRecognition,
+                                         const bool skipExistingResults) {
+  auto task = std::make_shared<Task>();
+  task->m_filter = std::static_pointer_cast<Filter>(shared_from_this());
+  task->m_id = id;
+  task->m_outputRasterPath = std::move(outputRasterPath);
+  task->m_rasterExportPath = std::move(rasterExportPath);
+  task->m_batch = batch;
+  task->m_forceRecognition = forceRecognition;
+  task->m_forceDoctrRecognition = forceDoctrRecognition;
+  task->m_skipExistingResults = skipExistingResults;
+  task->m_forceLanguages = m_languages;
+  if (!batch || forceRecognition || forceDoctrRecognition) {
+    if (const auto it = m_pages.find(id); it != m_pages.end()) {
+      task->m_page = it->second;
+    }
+    if (forceDoctrRecognition) {
+      task->m_request = Request{id, -1, {}, task->m_page.geometryKey, {}, {}, true};
+    } else if (m_request && m_request->id == id) {
+      task->m_request = std::exchange(m_request, std::nullopt);
+    }
+  }
+  return task;
+}
+
+ThumbnailStatus Filter::thumbnailStatus(const PageId& id) const {
+  const auto it = m_pages.find(id);
+  if (it == m_pages.end()) {
+    ThumbnailStatus status;
+    status.tesseractSelectedForOutput = true;
+    return status;
+  }
+  return thumbnailStatus(it->second);
+}
+
+ThumbnailStatus Filter::thumbnailStatus(const Page& page) {
+  ThumbnailStatus status;
+  status.confirmed = page.confirmed;
+  status.tesseract = page.modelResults.find(QStringLiteral("tesseract")) != page.modelResults.end()
+                     || (page.model == QStringLiteral("tesseract") && !page.paragraphs.isEmpty());
+  status.doctr = page.modelResults.find(QStringLiteral("doctr")) != page.modelResults.end();
+  status.otherOcr = hasOcrResult(page) && !status.tesseract && !status.doctr;
+  const OutputModel outputModel = outputModelForPage(page);
+  status.tesseractSelectedForOutput = outputModel == OutputModel::Tesseract;
+  status.doctrSelectedForOutput = outputModel == OutputModel::DocTR;
+  return status;
+}
+
+std::optional<Page> Filter::pageData(const PageId& id) const {
+  const auto it = m_pages.find(id);
+  return it == m_pages.end() ? std::nullopt : std::optional<Page>(it->second);
+}
+
+bool Filter::pageConfirmed(const PageId& id) const {
+  const auto it = m_pages.find(id);
+  return it != m_pages.end() && it->second.confirmed;
+}
+
+Filter::ConfirmationUpdate Filter::setConfirmedPages(const std::set<PageId>& ids, const bool confirmed) {
+  ConfirmationUpdate update;
+  for (const PageId& id : ids) {
+    if (id.isNull()) {
+      continue;
+    }
+    auto it = m_pages.find(id);
+    if (confirmed && (it == m_pages.end() || !hasCurrentOutputText(it->second))) {
+      ++update.skippedWithoutCurrentOcr;
+      continue;
+    }
+    if (it == m_pages.end()) {
+      continue;
+    }
+    Page& page = it->second;
+    if (page.confirmed != confirmed) {
+      page.confirmed = confirmed;
+      update.changed = true;
+    }
+  }
+  if (update.changed) {
+    emit m_options->projectSettingsChanged();
+    emit m_options->invalidateAllThumbnails();
+  }
+  return update;
+}
+
+Filter::OutputModelUpdate Filter::setOutputModelPages(const std::set<PageId>& ids, const OutputModel model) {
+  OutputModelUpdate update;
+  for (const PageId& id : ids) {
+    if (id.isNull()) {
+      continue;
+    }
+    const auto it = m_pages.find(id);
+    if (it == m_pages.end()) {
+      continue;
+    }
+    Page& page = it->second;
+    if (page.confirmed) {
+      ++update.skippedConfirmed;
+      continue;
+    }
+    if (page.outputModel != model) {
+      page.outputModel = model;
+      updateOcrStaleness(page, page.geometryKey);
+      update.changed = true;
+    }
+    if (!hasCurrentOutputText(page)) {
+      ++update.pagesWithoutSelectedResult;
+    }
+  }
+  if (update.changed) {
+    emit m_options->projectSettingsChanged();
+    emit m_options->invalidateAllThumbnails();
+  }
+  return update;
+}
+
+class Task::Result final : public FilterResult {
+ public:
+  Result(std::shared_ptr<Filter> owner, PageId id, const bool backgroundRecognition)
+      : owner(std::move(owner)), id(std::move(id)), backgroundRecognition(backgroundRecognition) {}
+  std::shared_ptr<AbstractFilter> filter() override { return owner; }
+
+  QString failureDescription() const override { return failed ? message : QString(); }
+  QString skippedDescription() const override { return skipped ? message : QString(); }
+
+  void updateUI(FilterUiInterface* ui) override {
+    if (rasterExport) {
+      return;
+    }
+    if (!sourceFileSignature.isEmpty() && !outputRasterFileSignature.isEmpty()) {
+      owner->m_outputRasterFileSignatures[id] = {sourceFileSignature, outputRasterFileSignature};
+    }
+    if (!backgroundRecognition) {
+      owner->m_options->clearProgress();
+    }
+    Page pageForDisplay = page;
+    if (!backgroundRecognition && !image.isNull()) {
+      pageForDisplay.outputModel = outputModelForPage(page);
+      updateOcrStaleness(pageForDisplay, key);
+      page.stale = pageForDisplay.stale;
+    }
+    if (changed) {
+      const auto current = owner->m_pages.find(id);
+      if (backgroundRecognition && current != owner->m_pages.end() && current->second.confirmed) {
+        return;
+      }
+      owner->m_pages[id] = page;
+      emit owner->m_options->projectSettingsChanged();
+      emit owner->m_options->invalidateAllThumbnails();
+    }
+    if (backgroundRecognition || image.isNull()) {
+      return;
+    }
+    const bool newEditor = owner->m_editor.isNull();
+    Editor* editor = owner->m_editor.data();
+    if (newEditor) {
+      editor = new Editor;
+      owner->m_editor = editor;
+    }
+    for (const QMetaObject::Connection& connection : owner->m_editorPageConnections) {
+      QObject::disconnect(connection);
+    }
+    owner->m_editorPageConnections.clear();
+    QObject::disconnect(owner->m_pageContextConnection);
+    QObject::disconnect(owner->m_selectionConnection);
+    owner->m_pageContextConnection = QObject::connect(editor, &Editor::pageControlsChanged, owner->m_options.get(),
+                                                      &OptionsWidget::setPageContext);
+    owner->m_selectionConnection = QObject::connect(editor, &Editor::selectionChanged, owner->m_options.get(),
+                                                    &OptionsWidget::setSelectedParagraph);
+    editor->display(image, pageForDisplay, key, owner->m_languages, languages, message);
+    editor->setEnabled(!owner->m_options->recognitionActive());
+    const auto request = [filter = owner, id = id, key = key, editor](int index, const QString& langs, bool doctr) {
+      editor->setEnabled(false);
+      filter->m_options->setProgress(doctr ? Filter::tr("docTR is recognizing the page…")
+                                           : Filter::tr("Starting Document OCR…"));
+
+      const auto progressActive = std::make_shared<std::atomic_bool>(true);
+      const QPointer<OptionsWidget> options(filter->m_options.get());
+      RecognitionProgressCallback progress
+          = [progressActive, options](const RecognitionStage stage, const int completed, const int total,
+                                      const RecognitionStatistics& statistics) {
+              QMetaObject::invokeMethod(
+                  QCoreApplication::instance(),
+                  [progressActive, options, stage, completed, total, statistics] {
+                    if (!progressActive->load(std::memory_order_relaxed) || !options) {
+                      return;
+                    }
+                    options->setProgress(progressMessage(stage, completed, total, statistics), completed,
+                                         total > 0 ? total : -1);
+                  },
+                  Qt::QueuedConnection);
+            };
+      filter->m_request = Filter::Request{id, index, langs, key, std::move(progress), progressActive, doctr};
+      emit filter->m_options->reloadRequested();
+    };
+    owner->m_editorPageConnections.push_back(QObject::connect(
+        editor, &Editor::recognizePage, editor, [request](const QString& langs) { request(-1, langs, false); }));
+    owner->m_editorPageConnections.push_back(
+        QObject::connect(editor, &Editor::recognizeDoctr, editor, [request] { request(-1, {}, true); }));
+    owner->m_editorPageConnections.push_back(
+        QObject::connect(editor, &Editor::recognizeParagraph, editor,
+                         [request](const int index, const QString& langs) { request(index, langs, false); }));
+    owner->m_editorPageConnections.push_back(QObject::connect(
+        editor, &Editor::recognizeDoctrParagraph, editor, [request](const int index) { request(index, {}, true); }));
+    owner->m_editorPageConnections.push_back(
+        QObject::connect(editor, &Editor::projectLanguagesChanged, editor, [filter = owner](const QString& langs) {
+          filter->m_languages = langs;
+          emit filter->m_options->projectSettingsChanged();
+        }));
+    owner->m_editorPageConnections.push_back(
+        QObject::connect(editor, &Editor::edited, editor, [filter = owner, id = id](const Page& page) {
+          filter->m_pages[id] = page;
+          emit filter->m_options->projectSettingsChanged();
+          emit filter->m_options->invalidateAllThumbnails();
+        }));
+    ui->setOptionsWidget(owner->m_options.get(), ui->KEEP_OWNERSHIP);
+    ui->setImageWidget(editor, newEditor ? ui->TRANSFER_OWNERSHIP : ui->KEEP_OWNERSHIP, nullptr, !newEditor);
+  }
+  std::shared_ptr<Filter> owner;
+  PageId id;
+  Page page;
+  QImage image;
+  QByteArray key;
+  QStringList languages;
+  QString message;
+  bool changed = false;
+  bool failed = false;
+  bool skipped = false;
+  bool backgroundRecognition = false;
+  bool rasterExport = false;
+  QByteArray sourceFileSignature;
+  QByteArray outputRasterFileSignature;
+};
+
+FilterResultPtr Filter::cachedSkipResult(const PageId& id,
+                                         const QString& model,
+                                         const QString& sourceFilePath,
+                                         const QString& outputRasterPath) {
+  const auto page = m_pages.find(id);
+  const auto signatures = m_outputRasterFileSignatures.find(id);
+  if (page == m_pages.end() || page->second.stale || signatures == m_outputRasterFileSignatures.end()
+      || !hasCurrentModelResult(page->second, model, page->second.geometryKey)
+      || signatures->second.first != outputRasterFileSignature(sourceFilePath)
+      || signatures->second.second != outputRasterFileSignature(outputRasterPath)) {
+    return {};
+  }
+
+  auto result = std::make_shared<Task::Result>(std::static_pointer_cast<Filter>(shared_from_this()), id, true);
+  result->page = page->second;
+  result->message = Filter::tr("Current %1 OCR already exists; page skipped.")
+                        .arg(model == QStringLiteral("doctr") ? QStringLiteral("docTR") : QStringLiteral("Tesseract"));
+  result->skipped = true;
+  result->sourceFileSignature = signatures->second.first;
+  result->outputRasterFileSignature = signatures->second.second;
+  return result;
+}
+
+FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, const QPolygonF& content) {
+  struct ProgressDeactivation {
+    std::shared_ptr<std::atomic_bool> active;
+    ~ProgressDeactivation() {
+      if (active) {
+        active->store(false, std::memory_order_relaxed);
+      }
+    }
+  } progressDeactivation{m_request ? m_request->progressActive : nullptr};
+
+  status.throwIfCancelled();
+  auto result = std::make_shared<Result>(m_filter, m_id, m_forceRecognition || m_forceDoctrRecognition);
+  result->rasterExport = !m_rasterExportPath.isEmpty();
+  if (m_batch && !m_forceRecognition && !m_forceDoctrRecognition && !result->rasterExport) {
+    return result;
+  }
+  result->page = m_page;
+  const bool fullPageAttempt = m_forceRecognition || (m_request && !m_request->doctr && m_request->paragraph < 0);
+  const auto recordAttemptFailure = [&] {
+    if (fullPageAttempt) {
+      result->page.lastOcrAttempt = OcrAttemptStatus::Failed;
+      result->changed = true;
+    }
+  };
+  const bool fullDocumentOcrAttempt
+      = fullPageAttempt || m_forceDoctrRecognition || (m_request && m_request->doctr && m_request->paragraph < 0);
+  const QString sourceFilePath = core::toQString(m_id.imageId().filePath());
+  const QByteArray sourceFileSignatureBefore
+      = fullDocumentOcrAttempt ? Filter::outputRasterFileSignature(sourceFilePath) : QByteArray();
+  const QByteArray outputRasterFileSignatureBefore = fullDocumentOcrAttempt && !m_outputRasterPath.isEmpty()
+                                                         ? Filter::outputRasterFileSignature(m_outputRasterPath)
+                                                         : QByteArray();
+  if ((m_forceRecognition || m_forceDoctrRecognition) && result->page.confirmed) {
+    result->message = Filter::tr("Confirmed page skipped.");
+    result->skipped = true;
+    return result;
+  }
+  if (!m_outputRasterPath.isEmpty()) {
+    QFile file(m_outputRasterPath);
+    if (!file.open(QIODevice::ReadOnly)) {
+      result->failed = true;
+      result->message = file.errorString();
+      recordAttemptFailure();
+      return result;
+    }
+    result->image = TiffReader::readImage(file);
+    if (result->image.isNull()) {
+      result->failed = true;
+      result->message = Filter::tr("Failed to read the processed Output TIFF for OCR.");
+      recordAttemptFailure();
+      return result;
+    }
+  } else {
+    result->image = pageRaster(data);
+  }
+  if (result->image.isNull()) {
+    result->failed = true;
+    result->message = Filter::tr("Failed to read the processed Output image for OCR.");
+    recordAttemptFailure();
+    return result;
+  }
+  result->key = rasterKey(result->image, status);
+  if (result->rasterExport) {
+    QString error;
+    if (!savePng(m_rasterExportPath, result->image, error, status)) {
+      result->message = error;
+      result->failed = true;
+    }
+    return result;
+  }
+  auto& page = result->page;
+  updateOcrStaleness(page, result->key);
+  const auto rememberCurrentRasterSignatures = [&](const QString& model) {
+    if (sourceFileSignatureBefore.isEmpty() || outputRasterFileSignatureBefore.isEmpty()
+        || sourceFileSignatureBefore != Filter::outputRasterFileSignature(sourceFilePath)
+        || outputRasterFileSignatureBefore != Filter::outputRasterFileSignature(m_outputRasterPath)
+        || !hasCurrentModelResult(page, model, result->key)) {
+      return;
+    }
+    result->sourceFileSignature = sourceFileSignatureBefore;
+    result->outputRasterFileSignature = outputRasterFileSignatureBefore;
+  };
+  if (m_skipExistingResults && (m_forceRecognition || m_forceDoctrRecognition)) {
+    const QString model = m_forceDoctrRecognition ? QStringLiteral("doctr") : QStringLiteral("tesseract");
+    if (hasCurrentModelResult(page, model, result->key)) {
+      rememberCurrentRasterSignatures(model);
+      result->message
+          = Filter::tr("Current %1 OCR already exists; page skipped.")
+                .arg(model == QStringLiteral("doctr") ? QStringLiteral("docTR") : QStringLiteral("Tesseract"));
+      result->skipped = true;
+      return result;
+    }
+  }
+  if (!page.rasterSize.isEmpty()) {
+    const Dpi currentDpi(Dpm(result->image));
+    const bool sizeChanged = page.rasterSize != result->image.size();
+    const bool dpiChanged = page.rasterDpiX > 0 && page.rasterDpiY > 0
+                            && (page.rasterDpiX != currentDpi.horizontal() || page.rasterDpiY != currentDpi.vertical());
+    if (sizeChanged || dpiChanged) {
+      const QString storedDpi = page.rasterDpiX > 0
+                                    ? Filter::tr("%1 x %2 DPI").arg(page.rasterDpiX).arg(page.rasterDpiY)
+                                    : Filter::tr("unknown DPI");
+      const QString currentDpiText = Filter::tr("%1 x %2 DPI").arg(currentDpi.horizontal()).arg(currentDpi.vertical());
+      result->message = Filter::tr(
+                            "OCR resolution differs: OCR raster was %1, current Output raster is %2. Stored OCR boxes "
+                            "are scaled for "
+                            "preview, but rerun OCR before relying on them.")
+                            .arg(storedDpi, currentDpiText);
+    }
+  }
+  result->languages = installedLanguages(result->message);
+  if (m_request && page.confirmed) {
+    result->message = Filter::tr("Confirmed page is locked. Unconfirm it before running OCR.");
+    result->skipped = m_forceDoctrRecognition;
+    return result;
+  }
+  if (m_request || m_forceRecognition || m_forceDoctrRecognition) {
+    const int index = m_request ? m_request->paragraph : -1;
+    const QString& languages = m_request ? m_request->languages : m_forceLanguages;
+    if (m_request && result->key != m_request->geometry && !m_forceDoctrRecognition) {
+      result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
+      recordAttemptFailure();
+    } else if (m_request && m_request->doctr) {
+      auto& results = page.modelResults;
+      auto existing = results.find(QStringLiteral("doctr"));
+      if (index >= 0
+          && (existing == results.end() || existing->second.geometryKey != result->key
+              || index >= existing->second.paragraphs.size())) {
+        result->message = Filter::tr("The selected docTR paragraph is no longer available. Review the current page.");
+      } else {
+        const QRect region = index < 0 ? result->image.rect()
+                                       : existing->second.paragraphs[index].box.intersected(result->image.rect());
+        if (region.isEmpty()) {
+          result->message = Filter::tr("The selected docTR paragraph has no area on the current page.");
+        } else {
+          OcrModelResult recognized;
+          QString error;
+          QElapsedTimer timer;
+          timer.start();
+          const QString executable = ApplicationSettings::getInstance().getExternalToolSettings().doctrExecutable();
+          if (!recognizeDoctr(result->image.copy(region), executable, recognized, error, status)) {
+            result->message = error;
+            result->failed = true;
+          } else if (recognized.paragraphs.isEmpty()) {
+            result->message = index < 0
+                                  ? Filter::tr("docTR found no text. Existing results were kept.")
+                                  : Filter::tr("docTR found no text in this paragraph. Existing results were kept.");
+            result->skipped = m_forceDoctrRecognition;
+          } else {
+            const Dpi dpi(Dpm(result->image));
+            recognized.geometryKey = result->key;
+            recognized.rasterSize = result->image.size();
+            recognized.rasterDpiX = dpi.horizontal();
+            recognized.rasterDpiY = dpi.vertical();
+            recognized.elapsedMilliseconds = timer.elapsed();
+            if (index < 0) {
+              preserveCurrentModelResult(page);
+              results.insert_or_assign(QStringLiteral("doctr"), std::move(recognized));
+              page.geometryKey = result->key;
+              page.rasterSize = result->image.size();
+              page.rasterDpiX = dpi.horizontal();
+              page.rasterDpiY = dpi.vertical();
+            } else {
+              const auto translateParagraph = [&region](Paragraph& paragraph) {
+                paragraph.box.translate(region.topLeft());
+                for (Line& line : paragraph.lines) {
+                  line.box.translate(region.topLeft());
+                  for (Word& word : line.words) {
+                    word.box.translate(region.topLeft());
+                  }
+                }
+              };
+              for (Paragraph& paragraph : recognized.paragraphs) {
+                translateParagraph(paragraph);
+              }
+              auto& paragraphs = existing->second.paragraphs;
+              paragraphs.removeAt(index);
+              for (int i = recognized.paragraphs.size() - 1; i >= 0; --i) {
+                paragraphs.insert(index, std::move(recognized.paragraphs[i]));
+              }
+              for (int i = 0; i < paragraphs.size(); ++i) {
+                paragraphs[i].block = i;
+              }
+              existing->second.elapsedMilliseconds = recognized.elapsedMilliseconds;
+              page.geometryKey = result->key;
+              page.rasterSize = result->image.size();
+            }
+            updateOcrStaleness(page, result->key);
+            result->message = index < 0 ? Filter::tr("docTR result saved separately. Tesseract text was not changed.")
+                                        : Filter::tr("Selected docTR paragraph updated.");
+            result->changed = true;
+          }
+        }
+      }
+    } else if (index >= 0 && page.model != QStringLiteral("tesseract")) {
+      result->message = Filter::tr("Run full-page Tesseract OCR before recognizing a paragraph from this model.");
+    } else if (index >= 0 && (page.stale || index >= page.paragraphs.size())) {
+      result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
+    } else {
+      QList<Paragraph> recognized;
+      RecognitionStatistics statistics;
+      bool statisticsPersisted = false;
+      QString recognitionError;
+      const auto region = index < 0 ? result->image.rect() : page.paragraphs.at(index).box;
+      const RecognitionProgressCallback progress = m_request ? m_request->progress : RecognitionProgressCallback{};
+      if (recognize(result->image, region, languages, index >= 0, recognized, recognitionError, status, &statistics,
+                    progress)) {
+        result->message.clear();
+        if (recognized.isEmpty()) {
+          result->message = Filter::tr("No text was found. Existing text was kept.");
+          if (index < 0) {
+            page.lastOcrAttempt = OcrAttemptStatus::NoText;
+            if (!page.paragraphs.isEmpty()) {
+              preserveCurrentModelResult(page);
+            }
+            const Dpi dpi(Dpm(result->image));
+            page.geometryKey = result->key;
+            page.rasterSize = result->image.size();
+            page.rasterDpiX = dpi.horizontal();
+            page.rasterDpiY = dpi.vertical();
+            page.recognitionStatistics = statistics;
+            page.hasRecognitionStatistics = true;
+            statisticsPersisted = true;
+            updateOcrStaleness(page, result->key);
+            result->changed = true;
+          }
+        } else {
+          const Dpi recognizedDpi(Dpm(result->image));
+          page.rasterSize = result->image.size();
+          page.rasterDpiX = recognizedDpi.horizontal();
+          page.rasterDpiY = recognizedDpi.vertical();
+          if (index < 0) {
+            preserveCurrentModelResult(page);
+            OcrModelResult original;
+            original.model = QStringLiteral("tesseract");
+            original.geometryKey = result->key;
+            original.rasterSize = result->image.size();
+            original.rasterDpiX = recognizedDpi.horizontal();
+            original.rasterDpiY = recognizedDpi.vertical();
+            original.elapsedMilliseconds = statistics.totalMilliseconds;
+            original.paragraphs = recognized;
+            page.modelResults.insert_or_assign(QStringLiteral("tesseract"), std::move(original));
+            page.paragraphs = std::move(recognized);
+            page.model = QStringLiteral("tesseract");
+            page.recognitionStatistics = statistics;
+            page.hasRecognitionStatistics = true;
+            page.lastOcrAttempt = OcrAttemptStatus::TextFound;
+            statisticsPersisted = true;
+          } else {
+            auto& target = page.paragraphs[index];
+            target.lines.clear();
+            for (const auto& paragraph : recognized) {
+              target.lines.append(paragraph.lines);
+            }
+            target.recognizedWith = m_request->languages;
+            page.hasRecognitionStatistics = false;
+          }
+          page.geometryKey = result->key;
+          page.confirmed = false;
+          updateOcrStaleness(page, result->key);
+          result->changed = true;
+        }
+      } else {
+        result->message = recognitionError;
+        result->failed = true;
+        if (index < 0) {
+          recordAttemptFailure();
+        }
+      }
+      const QString summary = statisticsSummary(statistics);
+      if (!summary.isEmpty() && !statisticsPersisted) {
+        if (!result->message.isEmpty()) {
+          result->message.append(QStringLiteral("\n\n"));
+        }
+        result->message.append(summary);
+      }
+    }
+  }
+  if (fullDocumentOcrAttempt) {
+    rememberCurrentRasterSignatures(m_forceDoctrRecognition || (m_request && m_request->doctr)
+                                        ? QStringLiteral("doctr")
+                                        : QStringLiteral("tesseract"));
+  }
+  status.throwIfCancelled();
+  return result;
+}
+
+FilterResultPtr Task::processOutputRaster(const TaskStatus& status) {
+  if (m_outputRasterPath.isEmpty()) {
+    throw std::logic_error("Document OCR output-raster processing requires a raster path.");
+  }
+  return process(status, FilterData(QImage()), {});
+}
+}  // namespace document_ocr

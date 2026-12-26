@@ -7,9 +7,14 @@
 #include <PolygonUtils.h>
 
 #include <QApplication>
+#include <QCoreApplication>
+#include <QFont>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmapCache>
+#include <QStringList>
 #include <QStyleOptionGraphicsItem>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -41,12 +46,15 @@ ThumbnailBase::ThumbnailBase(std::shared_ptr<ThumbnailPixmapCache> thumbnailCach
                              const QSizeF& maxSize,
                              const ImageId& imageId,
                              const ImageTransformation& imageXform,
-                             QRectF displayArea)
+                             QRectF displayArea,
+                             QString caption)
     : m_thumbnailCache(std::move(thumbnailCache)),
       m_maxSize(maxSize),
       m_imageId(imageId),
       m_imageXform(imageXform),
       m_displayArea(displayArea) {
+  m_caption = std::move(caption);
+  m_captionHeight = m_caption.isEmpty() ? 0.0 : 14.0;
   setImageXform(m_imageXform);
 }
 
@@ -67,6 +75,10 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
     }
   }
 
+  if (!pixmap.isNull()) {
+    pixmap = preparePixmap(pixmap);
+  }
+
   const QTransform thumbToDisplay = painter->worldTransform();
   const QTransform imageToDisplay = m_postScaleXform * thumbToDisplay;
 
@@ -80,6 +92,12 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
     painter->fillRect(rect, QColor(0xff, 0xff, 0xff));
 
     paintOverImage(*painter, imageToDisplay, thumbToDisplay);
+    const QRectF displayRect(
+        thumbToDisplay.map(QRectF(0.0, 0.0, m_boundingRect.width(), m_boundingRect.height() - m_captionHeight))
+            .boundingRect());
+    paintStatus(*painter, displayRect);
+    paintUnsavedSettings(*painter, displayRect);
+    paintCaption(*painter, thumbToDisplay);
     return;
   }
 
@@ -165,42 +183,208 @@ void ThumbnailBase::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
   tempPainter.end();
 
   painter->setWorldTransform(QTransform());
-  painter->setClipRect(displayRect);
+  painter->setClipRect(thumbToDisplay.map(m_boundingRect).boundingRect());
   painter->setRenderHint(QPainter::SmoothPixmapTransform, false);
   painter->setCompositionMode(QPainter::CompositionMode_SourceOver);
   painter->drawPixmap(displayRect.topLeft(), tempPixmap);
+  paintStatus(*painter, displayRect);
+  paintUnsavedSettings(*painter, displayRect);
+  paintCaption(*painter, thumbToDisplay);
 }  // ThumbnailBase::paint
+
+void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) const {
+  if (!m_status.hasAny() || displayRect.width() < 24.0 || displayRect.height() < 18.0) {
+    return;
+  }
+
+  const bool missingTesseractOutput = m_status.tesseractSelectedForOutput && !m_status.tesseract;
+  const bool missingDoctrOutput = m_status.doctrSelectedForOutput && !m_status.doctr;
+  const int count = int(m_status.tesseract) + int(m_status.doctr) + int(m_status.otherOcr) + int(m_status.confirmed)
+                    + int(missingTesseractOutput) + int(missingDoctrOutput);
+  const qreal height = std::min<qreal>(16.0, std::max<qreal>(10.0, displayRect.height() * 0.16));
+  const qreal selectedHeight = std::min<qreal>(20.0, std::max(height, displayRect.height() * 0.22));
+  const qreal width = std::min<qreal>(14.0, height * 0.9);
+  const qreal selectedWidth = std::min<qreal>(18.0, selectedHeight * 0.9);
+  const qreal gap = 1.0;
+  const auto badgeWidth = [&](const bool selected) { return selected ? selectedWidth : width; };
+  const qreal totalWidth = (m_status.tesseract ? badgeWidth(m_status.tesseractSelectedForOutput) : 0.0)
+                           + (m_status.doctr ? badgeWidth(m_status.doctrSelectedForOutput) : 0.0)
+                           + (m_status.otherOcr ? width : 0.0) + (m_status.confirmed ? width : 0.0)
+                           + (missingTesseractOutput ? selectedWidth : 0.0) + (missingDoctrOutput ? selectedWidth : 0.0)
+                           + (count - 1) * gap;
+  qreal left = displayRect.right() - totalWidth - 2.0;
+  const qreal top = displayRect.top() + 2.0;
+  painter.save();
+  painter.setWorldTransform(QTransform());
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(Qt::NoPen);
+  QFont font = painter.font();
+  font.setBold(true);
+  font.setPixelSize(std::max(7, qRound(height * 0.68)));
+  painter.setFont(font);
+  const auto drawBadge
+      = [&](const QColor& color, const QString& text, const bool check = false, const bool selected = false) {
+          const qreal badgeHeight = selected ? selectedHeight : height;
+          const qreal badgeW = selected ? selectedWidth : width;
+          const QRectF badge(left, top, badgeW, badgeHeight);
+          painter.setPen(selected ? QPen(Qt::white, 1.5) : QPen(Qt::NoPen));
+          painter.setBrush(color);
+          painter.drawRoundedRect(badge, 2.0, 2.0);
+          if (check) {
+            QPen pen(Qt::white, std::max<qreal>(1.2, badgeHeight * 0.1), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+            painter.setPen(pen);
+            painter.drawLine(QPointF(badge.left() + badgeW * 0.25, badge.top() + badgeHeight * 0.52),
+                             QPointF(badge.left() + badgeW * 0.43, badge.top() + badgeHeight * 0.7));
+            painter.drawLine(QPointF(badge.left() + badgeW * 0.43, badge.top() + badgeHeight * 0.7),
+                             QPointF(badge.left() + badgeW * 0.76, badge.top() + badgeHeight * 0.32));
+          } else {
+            painter.setPen(Qt::white);
+            painter.drawText(badge, Qt::AlignCenter, text);
+          }
+          left += badgeW + gap;
+        };
+  if (m_status.tesseract) {
+    drawBadge(QColor(0x15, 0x65, 0xc0), QStringLiteral("T"), false, m_status.tesseractSelectedForOutput);
+  } else if (missingTesseractOutput) {
+    drawBadge(QColor(0x75, 0x75, 0x75), QStringLiteral("T"), false, true);
+  }
+  if (m_status.doctr) {
+    drawBadge(QColor(0x6a, 0x1b, 0x9a), QStringLiteral("D"), false, m_status.doctrSelectedForOutput);
+  } else if (missingDoctrOutput) {
+    drawBadge(QColor(0x75, 0x75, 0x75), QStringLiteral("D"), false, true);
+  }
+  if (m_status.otherOcr) {
+    drawBadge(QColor(0x54, 0x6e, 0x7a), QStringLiteral("?"));
+  }
+  if (m_status.confirmed) {
+    drawBadge(QColor(0x2e, 0x7d, 0x32), QString(), true);
+  }
+  painter.restore();
+}
+
+void ThumbnailBase::setThumbnailStatus(const ThumbnailStatus status) {
+  if (m_status.tesseract == status.tesseract && m_status.doctr == status.doctr && m_status.otherOcr == status.otherOcr
+      && m_status.confirmed == status.confirmed
+      && m_status.tesseractSelectedForOutput == status.tesseractSelectedForOutput
+      && m_status.doctrSelectedForOutput == status.doctrSelectedForOutput) {
+    return;
+  }
+  m_status = status;
+  QStringList labels;
+  if (status.tesseract) {
+    labels.append(status.tesseractSelectedForOutput
+                      ? QCoreApplication::translate("ThumbnailBase", "Tesseract OCR (selected for output)")
+                      : QCoreApplication::translate("ThumbnailBase", "Tesseract OCR"));
+  } else if (status.tesseractSelectedForOutput) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "Tesseract selected for output (no saved result)"));
+  }
+  if (status.doctr) {
+    labels.append(status.doctrSelectedForOutput
+                      ? QCoreApplication::translate("ThumbnailBase", "docTR OCR (selected for output)")
+                      : QCoreApplication::translate("ThumbnailBase", "docTR OCR"));
+  } else if (status.doctrSelectedForOutput) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "docTR selected for output (no saved result)"));
+  }
+  if (status.otherOcr) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "OCR engine not identified"));
+  }
+  if (status.confirmed) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "Page confirmed"));
+  }
+  setToolTip(labels.join(QLatin1Char('\n')));
+  update();
+}
+
+void ThumbnailBase::setUnsavedSettings(const bool unsaved) {
+  if (m_unsavedSettings != unsaved) {
+    m_unsavedSettings = unsaved;
+    update();
+  }
+}
+
+void ThumbnailBase::paintUnsavedSettings(QPainter& painter, const QRectF& displayRect) const {
+  if (!m_unsavedSettings || displayRect.width() < 12.0 || displayRect.height() < 12.0) {
+    return;
+  }
+
+  const qreal size = std::min<qreal>(14.0, displayRect.height() * 0.18);
+  const QRectF badge(displayRect.left() + 2.0, displayRect.top() + 2.0, size, size);
+  painter.save();
+  painter.setWorldTransform(QTransform());
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(QPen(QColor(0x6d, 0x4c, 0x00), 1.0));
+  painter.setBrush(QColor(0xff, 0xc1, 0x07));
+  painter.drawEllipse(badge);
+  QFont font = painter.font();
+  font.setBold(true);
+  font.setPixelSize(std::max(7, qRound(size * 0.9)));
+  painter.setFont(font);
+  painter.setPen(QColor(0x3e, 0x2d, 0x00));
+  painter.drawText(badge, Qt::AlignCenter, QStringLiteral("*"));
+  painter.restore();
+}
+
+void ThumbnailBase::paintCaption(QPainter& painter, const QTransform& thumbToDisplay) const {
+  if (m_caption.isEmpty()) {
+    return;
+  }
+
+  const QRectF captionRect(
+      thumbToDisplay.map(QRectF(0.0, 0.0, m_boundingRect.width(), m_captionHeight)).boundingRect());
+  painter.save();
+  painter.setWorldTransform(QTransform());
+  painter.fillRect(captionRect, QColor(0x20, 0x20, 0x20, 210));
+  painter.setPen(Qt::white);
+  QFont font = painter.font();
+  font.setBold(true);
+  font.setPixelSize(std::max(1, qRound(captionRect.height() * 0.72)));
+  painter.setFont(font);
+  painter.drawText(captionRect, Qt::AlignCenter, m_caption);
+  painter.restore();
+}
 
 void ThumbnailBase::paintDeviant(QPainter& painter) {
   if (!ApplicationSettings::getInstance().isHighlightDeviationEnabled()) {
     return;
   }
 
-  QPen pen(QColor(0xdd, 0x00, 0x00, 0xcc));
-  pen.setWidth(5);
-  pen.setCosmetic(true);
-  painter.setPen(pen);
+  const qreal size = std::min(boundingRect().width(), boundingRect().height()) * 0.42;
+  QRectF marker(0.0, 0.0, size, size);
+  marker.moveCenter(boundingRect().center());
 
-  QFont font("Serif");
-  font.setWeight(QFont::Bold);
-  font.setPixelSize(static_cast<int>(boundingRect().width() / 2));
-  painter.setFont(font);
+  QPainterPath warning;
+  warning.moveTo(marker.center().x(), marker.top());
+  warning.lineTo(marker.right(), marker.bottom());
+  warning.lineTo(marker.left(), marker.bottom());
+  warning.closeSubpath();
 
-  painter.drawText(boundingRect(), Qt::AlignCenter, "*");
+  painter.save();
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setPen(QPen(QColor(0x6d, 0x4c, 0x00), 2.0));
+  painter.setBrush(QColor(0xff, 0xc1, 0x07, 0xf2));
+  painter.drawPath(warning);
+  painter.setPen(QPen(QColor(0x3e, 0x2d, 0x00), 2.0));
+  const qreal stemTop = marker.top() + size * 0.34;
+  painter.drawLine(QPointF(marker.center().x(), stemTop), QPointF(marker.center().x(), marker.top() + size * 0.64));
+  painter.setBrush(QColor(0x3e, 0x2d, 0x00));
+  painter.drawEllipse(QPointF(marker.center().x(), marker.top() + size * 0.78), size * 0.035, size * 0.035);
+  painter.restore();
 }
 
 void ThumbnailBase::setImageXform(const ImageTransformation& imageXform) {
   m_imageXform = imageXform;
   const QSizeF unscaledSize(m_displayArea.size().expandedTo(QSizeF(1, 1)));
   QSizeF scaledSize(unscaledSize);
-  scaledSize.scale(m_maxSize, Qt::KeepAspectRatio);
+  const QSizeF imageMaxSize(m_maxSize.width(), std::max(1.0, m_maxSize.height() - m_captionHeight));
+  scaledSize.scale(imageMaxSize, Qt::KeepAspectRatio);
 
-  m_boundingRect = QRectF(QPointF(0.0, 0.0), scaledSize);
+  m_boundingRect = QRectF(QPointF(0.0, 0.0), QSizeF(scaledSize.width(), scaledSize.height() + m_captionHeight));
 
   const double xPostScale = scaledSize.width() / unscaledSize.width();
   const double yPostScale = scaledSize.height() / unscaledSize.height();
   m_postScaleXform.reset();
   m_postScaleXform.scale(xPostScale, yPostScale);
+  m_postScaleXform.translate(0.0, m_captionHeight / yPostScale);
 }
 
 void ThumbnailBase::handleLoadResult(const ThumbnailLoadResult& result) {

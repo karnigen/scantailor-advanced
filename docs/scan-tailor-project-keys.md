@@ -32,10 +32,43 @@ Runtime validation and migration must be verified with real project files.
 | `<deskew><params oblique-mode>` | Not written | `auto` or `manual` | Separate mode for automatic or manual oblique correction. Off is stored as `manual` plus `oblique-disabled="1"` so older readers do not enable shear. |
 | `<deskew><params oblique-disabled>` | Not written | `1` only for Off | Distinguishes Off from Manual at 0°. The current reader checks this before `oblique-mode`. |
 | `<deskew><params autoOblique>` | Legacy boolean in an intermediate v4 implementation | Reader compatibility fallback | Legacy `1`/`0` representation for automatic oblique correction. The current reader prefers `oblique-disabled`, then `oblique-mode`, then `autoOblique`; it falls back to `mode` only when an `oblique` value exists. |
+| `<page-layout><page><params placementWarning>` | Not written | Optional `1` | The previous content position could not be preserved after changing the content box. A manual margins adjustment clears the warning; a missing attribute means no warning. |
+| `<page-number-check><page><region><point x y>` | Not written | Four points when a per-page region is stored | Region corners normalized to the original scan. Legacy regions without points use the surrounding `region` rectangle. Pending copies use `region-space="filtered"` and are resolved when the target page is processed. |
+| `<page-number-check><page confirmed-number>` | Not written | `1` or `0` | A confirmed manual or OCR page label remains valid when OCR settings or the region change and is not overwritten by OCR. If absent, a nonempty manual label is treated as confirmed for compatibility. `processed="0"` marks a stale OCR candidate, which is still preserved for review. |
+| `<page-number-check><page page-warp-key>` | Not written | Optional | Dewarp geometry at the time of OCR. A change makes unconfirmed OCR results stale. Result bounds remain relative to the original Page Number Check preview. |
+| `<page-number-check filtered-characters>` | Not written | String, possibly empty | Characters removed from OCR page labels. An absent attribute uses the default punctuation filter. Manual labels are not filtered. Changing the filter makes unconfirmed OCR results stale. |
+| `<dewarp><page id mode depth auto-key><curves>` | Not written | Optional per-page dewarp settings | Mode is `off`, `auto`, or `manual`. Curves are stored in original scan coordinates. `auto-key` identifies the source, page geometry, depth, and detector revision used for automatic detection. Legacy Output dewarp options are ignored. |
+| `<output-params><image page-warp-key>` | Not written | Present only for dewarped output | Identifies the nonlinear transform used to generate the output image so a guide or depth change invalidates it. |
+| `<document-ocr languages><page id geometry model confirmed>` | Not written | Optional document OCR | `id` maps to the original project `PageId` (source image, source page and logical sub-page), not to a recognized text position. `model` identifies the editable result, normally `tesseract`. `geometry` fingerprints the processed OCR raster pixels, dimensions and DPI. |
+| `<paragraph block ocr-language language-override text-language><line><word>` | Not written | Editable document text | Paragraphs, lines and words are stored in reading order with pixel boxes on the OCR page. Line baselines use hOCR slope and intercept. A paragraph's requested model override, models actually used and human language label are distinct. |
+| `<recognition-statistics>` under a document OCR page | Not written | Optional Tesseract run metadata | Stores the single Tesseract pass's word-box count and elapsed time. Legacy Otsu/Ovis statistics remain readable for existing projects. |
+| `<ocr-results><result model geometry>` under a document OCR page | Not written | Optional named OCR results | Results are keyed by engine and kept separate from editable text. New full-page Tesseract runs save their original paragraph, line, and word structure; docTR runs save a separate structure, word confidence, raster size and DPI, and model identifiers when supplied by the helper. The `geometry` key identifies the exact processed raster for each result. A legacy result may instead contain Markdown or a flat word list. Legacy `<gpt-6-luna>` entries are loaded into this collection. Older application versions may discard the new structured results when saving. |
+
 | `<color-or-grayscale fillOutsidePageBox>` | Not written | `1` or `0`; default `0` | Fill areas outside the original page box instead of only regular margins/offcut areas. |
 | `<color-or-grayscale wienerCoef>` | Already written by `v1.1.1` | Present | Wiener denoising coefficient. Valid range is approximately `0..1`; values outside the range are reset to `0`. |
 | `<color-or-grayscale wienerWinSize>` | Already written by `v1.1.1` | Present | Wiener filter window size. Values below `3` are reset to the default `5`. |
 | `<color-or-grayscale fillingColor>` | `background`, `white`, or `black` | Same | Requested filling color. |
+
+### Optional docTR OCR
+
+Configure the local docTR launcher under **Settings → External tools**, or make
+`doctr` available on the application's `PATH`. The launcher accepts an input PNG
+and `--output` JSON in the docTR export format; models and Python dependencies
+are managed separately. The green launcher status only checks whether it is
+executable; **Test OCR** runs a sample through the models and may take longer.
+With a compatible docTR launcher on POSIX, the local server reuses the loaded
+models and exits after five minutes idle or after its last client exits.
+**Stop docTR server** refuses to stop it while another client or OCR is using it.
+After full-page Tesseract OCR, **Run docTR on this page**
+saves its result without changing editable text or manual corrections. A failed
+or empty run keeps the previous result. Confirmed pages must first be unlocked.
+The results are stored in the project; model weights and credentials are not.
+**Compare OCR results** displays both originals and the editable PDF text.
+It groups overlapping word boxes to highlight differences, including unmatched
+words and differences in segmentation, and can replace a selected editable word
+with a word selected in docTR. Older projects may not contain the Tesseract
+original; results from a different OCR input are marked outdated and cannot
+be applied.
 
 ## Common project keys
 

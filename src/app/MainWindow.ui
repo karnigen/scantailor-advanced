@@ -869,7 +869,7 @@ QToolButton:pressed {
           </size>
          </property>
          <property name="toolTip">
-          <string>Highlight deviation.</string>
+          <string>Toggle highlighting of statistical outlier pages for the current filter.&#10;This does not indicate OCR confidence or page-number quality.</string>
          </property>
          <property name="styleSheet">
           <string notr="true">QToolButton:!hover {
@@ -1157,10 +1157,10 @@ QToolButton:pressed {
   </action>
   <action name="actionExportPagesToPdf">
    <property name="text">
-    <string>Export Processed Pages as PDF ...</string>
+    <string>Export Processed Pages as Searchable PDF ...</string>
    </property>
    <property name="toolTip">
-    <string>Export all processed pages as one multi-page PDF.</string>
+    <string>Export Output pages as one multi-page PDF and add saved OCR text as a searchable layer.</string>
    </property>
   </action>
   <action name="actionExtractPdfImages">
@@ -1454,7 +1454,7 @@ QToolButton:pressed {
     <bool>false</bool>
    </property>
    <property name="toolTip">
-    <string>Open the manual Fix Orientation stage. It does not automatically detect upside-down text. Shortcut: Ctrl+1.</string>
+    <string>Open the manual Fix Orientation stage.&#10;It does not automatically detect upside-down text.&#10;Shortcut: Ctrl+1.</string>
    </property>
   </action>
   <action name="actionSwitchFilter2">
@@ -1515,16 +1515,58 @@ QToolButton:pressed {
   </action>
   <action name="actionSwitchFilter6">
    <property name="text">
-    <string>Switch filter to orientation</string>
+    <string>Switch filter to dewarp</string>
    </property>
    <property name="toolTip">
-    <string>Switch filter to output. Shortcut: Ctrl+6.</string>
+    <string>Switch filter to dewarp. Shortcut: Ctrl+6.</string>
    </property>
    <property name="shortcut">
     <string notr="true">Ctrl+6</string>
    </property>
    <property name="autoRepeat">
     <bool>false</bool>
+   </property>
+  </action>
+  <action name="actionSwitchFilter7">
+   <property name="text">
+    <string>Switch filter to page number check</string>
+   </property>
+   <property name="shortcut">
+    <string notr="true">Ctrl+7</string>
+   </property>
+   <property name="autoRepeat">
+    <bool>false</bool>
+   </property>
+   <property name="toolTip">
+    <string>Switch filter to page number check. Shortcut: Ctrl+7.</string>
+   </property>
+  </action>
+  <action name="actionSwitchFilter8">
+   <property name="text">
+    <string>Switch filter to document OCR</string>
+   </property>
+   <property name="shortcut">
+    <string notr="true">Ctrl+8</string>
+   </property>
+   <property name="autoRepeat">
+    <bool>false</bool>
+   </property>
+   <property name="toolTip">
+    <string>Switch filter to document OCR. Shortcut: Ctrl+8.</string>
+   </property>
+  </action>
+  <action name="actionSwitchFilter9">
+   <property name="text">
+    <string>Switch filter to output</string>
+   </property>
+   <property name="shortcut">
+    <string notr="true">Ctrl+9</string>
+   </property>
+   <property name="autoRepeat">
+    <bool>false</bool>
+   </property>
+   <property name="toolTip">
+    <string>Switch filter to output. Shortcut: Ctrl+9.</string>
    </property>
   </action>
   <action name="actionPixels">

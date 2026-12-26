@@ -33,6 +33,8 @@ DefaultParamsDialog::DefaultParamsDialog(QWidget* parent)
       m_currentUnits(MILLIMETRES),
       m_connectionManager(std::bind(&DefaultParamsDialog::setupUiConnections, this)) {
   setupUi(this);
+  dewarpingPanel->hide();
+  depthPerceptionPanel->hide();
   setupIcons();
 
   layoutModeCB->addItem(tr("Auto"), MODE_AUTO);
@@ -42,9 +44,12 @@ DefaultParamsDialog::DefaultParamsDialog(QWidget* parent)
   colorModeSelector->addItem(tr("Color / Grayscale"), COLOR_GRAYSCALE);
   colorModeSelector->addItem(tr("Mixed"), MIXED);
 
-  fillingColorBox->addItem(tr("Background"), FILL_BACKGROUND);
+  fillingColorBox->addItem(tr("Detected background"), FILL_BACKGROUND);
   fillingColorBox->addItem(tr("White"), FILL_WHITE);
   fillingColorBox->addItem(tr("Black"), FILL_BLACK);
+  fillingColorBox->setToolTip(
+      tr("Fill margins and other empty regions.\n"
+         "Use the dominant background color detected from the page."));
 
   thresholdMethodBox->addItem(tr("Otsu"), T_OTSU);
   thresholdMethodBox->addItem(tr("Sauvola"), T_SAUVOLA);

@@ -61,6 +61,8 @@ class ImageView : public ImageViewBase, private InteractionHandler {
 
   void marginsSetLocally(const Margins& marginsMm);
 
+  void placementWarningAcknowledged();
+
  public slots:
 
   void marginsSetExternally(const Margins& marginsMm);

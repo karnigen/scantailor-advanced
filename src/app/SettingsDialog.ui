@@ -75,7 +75,7 @@
            <item>
             <widget class="QSpinBox" name="projectBackupCountSB">
              <property name="toolTip">
-              <string>Keep this many previous versions when a project changes. Backups are stored beside the project. Set to 0 to disable.</string>
+              <string>Keep this many previous versions when a project changes.&#10;Backups are stored beside the project.&#10;Set to 0 to disable.</string>
              </property>
              <property name="minimum">
               <number>0</number>
@@ -435,26 +435,26 @@ Higher limits can exhaust memory.</string>
        <item>
         <widget class="QGroupBox" name="groupBox_4">
          <property name="title">
-          <string>White on black detection</string>
+           <string>Reversed page detection</string>
          </property>
          <layout class="QVBoxLayout" name="verticalLayout_6" stretch="0,0">
           <item>
            <widget class="QCheckBox" name="blackOnWhiteDetectionCB">
             <property name="toolTip">
-             <string>Auto detect pages with light content on dark background. The corrections to all the auto algorithms are made for such pages.</string>
+             <string>Detect pages with light content on a dark background&#10;and apply polarity corrections throughout processing.</string>
             </property>
             <property name="text">
-             <string>Auto detect light content on dark background</string>
+             <string>Detect reversed pages automatically</string>
             </property>
            </widget>
           </item>
           <item>
            <widget class="QCheckBox" name="blackOnWhiteDetectionAtOutputCB">
             <property name="toolTip">
-             <string>Whether to use auto detection at the output stage. The wrong result can be changed manually in the output filter options.</string>
+             <string>Apply detected polarity at the Output stage.&#10;Manual polarity choices in the Output filter take precedence.</string>
             </property>
             <property name="text">
-             <string>Use auto detection at the output stage</string>
+             <string>Apply reversed-page detection at Output stage</string>
             </property>
            </widget>
           </item>
@@ -470,110 +470,65 @@ Higher limits can exhaust memory.</string>
           <item>
            <widget class="QCheckBox" name="highlightDeviationCB">
             <property name="text">
-             <string>Highlight the thumbnails of pages with high deviation</string>
+             <string>Highlight statistical outliers in thumbnails</string>
             </property>
             <property name="toolTip">
-             <string>Highlight pages whose size differs significantly from others.</string>
+             <string>Highlights pages with values unusually far from the document mean.&#10;Measurement: deskew angle, selected-content diagonal size, or combined margins.&#10;Not a quality score or OCR confidence; requires at least three page values.</string>
             </property>
            </widget>
           </item>
           <item>
            <widget class="QGroupBox" name="deviationParams">
             <property name="title">
-             <string>Params</string>
+             <string>Outlier detection settings</string>
             </property>
             <layout class="QHBoxLayout" name="horizontalLayout_3">
              <item>
               <layout class="QGridLayout" name="gridLayout_2">
-               <item row="0" column="0">
-                <widget class="QLabel" name="deskewDeviationLabel">
-                 <property name="text">
-                  <string>Deskew:</string>
-                 </property>
-                </widget>
-               </item>
-               <item row="1" column="0">
-                <widget class="QLabel" name="selectContentDeviationLabel">
-                 <property name="text">
-                  <string>Select content:</string>
-                 </property>
-                </widget>
-               </item>
-               <item row="1" column="1">
-                <widget class="QDoubleSpinBox" name="selectContentDeviationCoefSB">
-                 <property name="toolTip">
-                  <string>Higher values reduce sensitivity to small deviations.</string>
-                 </property>
-                 <property name="minimum">
-                  <double>0.100000000000000</double>
-                 </property>
-                 <property name="maximum">
-                  <double>9.990000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>0.050000000000000</double>
-                 </property>
-                </widget>
-               </item>
-               <item row="2" column="0">
-                <widget class="QLabel" name="marginsDeviationLabel">
-                 <property name="text">
-                  <string>Margins:</string>
-                 </property>
-                </widget>
-               </item>
                <item row="0" column="1">
-                <widget class="QDoubleSpinBox" name="deskewDeviationCoefSB">
+                <widget class="QLabel" name="deviationCoefHeaderLabel">
                  <property name="toolTip">
-                  <string>Higher values reduce sensitivity to small deviations.</string>
+                  <string>Multiplier applied to the sample standard deviation across pages.&#10;Higher values make highlighting less sensitive.</string>
                  </property>
-                 <property name="minimum">
-                  <double>0.100000000000000</double>
-                 </property>
-                 <property name="maximum">
-                  <double>9.990000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>0.050000000000000</double>
+                 <property name="text">
+                  <string>Std. dev. factor</string>
                  </property>
                 </widget>
                </item>
                <item row="0" column="2">
-                <widget class="QDoubleSpinBox" name="deskewDeviationThresholdSB">
+                <widget class="QLabel" name="deviationThresholdHeaderLabel">
                  <property name="toolTip">
-                  <string>The minimum deviation to be highlighted.</string>
+                  <string>Minimum difference from the document mean, as a percentage of that mean.</string>
                  </property>
-                 <property name="decimals">
-                  <number>1</number>
-                 </property>
-                 <property name="maximum">
-                  <double>999.000000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>1.000000000000000</double>
+                 <property name="text">
+                  <string>Mean threshold (%)</string>
                  </property>
                 </widget>
                </item>
-               <item row="1" column="2">
-                <widget class="QDoubleSpinBox" name="selectContentDeviationThresholdSB">
+               <item row="1" column="0">
+                <widget class="QLabel" name="deskewDeviationLabel">
+                 <property name="text">
+                  <string>Deskew:</string>
+                 </property>
                  <property name="toolTip">
-                  <string>The minimum deviation to be highlighted.</string>
+                  <string>Compares each page's deskew angle with the document's mean angle;&#10;it does not measure distance from zero.</string>
                  </property>
-                 <property name="decimals">
-                  <number>1</number>
+                </widget>
+               </item>
+               <item row="2" column="0">
+                <widget class="QLabel" name="selectContentDeviationLabel">
+                 <property name="text">
+                  <string>Select content:</string>
                  </property>
-                 <property name="maximum">
-                  <double>999.000000000000000</double>
-                 </property>
-                 <property name="singleStep">
-                  <double>1.000000000000000</double>
+                 <property name="toolTip">
+                  <string>Compares the diagonal size of each selected content area,&#10;in millimetres, with the document mean.&#10;It does not assess whether the selection is correct.</string>
                  </property>
                 </widget>
                </item>
                <item row="2" column="1">
-                <widget class="QDoubleSpinBox" name="marginsDeviationCoefSB">
+                <widget class="QDoubleSpinBox" name="selectContentDeviationCoefSB">
                  <property name="toolTip">
-                  <string>Higher values reduce sensitivity to small deviations.</string>
+                  <string>Multiplier applied to the sample standard deviation across pages.&#10;Higher values make highlighting less sensitive.</string>
                  </property>
                  <property name="minimum">
                   <double>0.100000000000000</double>
@@ -586,10 +541,93 @@ Higher limits can exhaust memory.</string>
                  </property>
                 </widget>
                </item>
+               <item row="3" column="0">
+                <widget class="QLabel" name="marginsDeviationLabel">
+                 <property name="text">
+                  <string>Margins:</string>
+                 </property>
+                 <property name="toolTip">
+                  <string>Compares the combined horizontal and vertical hard margins with the document mean;&#10;it does not assess each side independently.</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="1">
+                <widget class="QDoubleSpinBox" name="deskewDeviationCoefSB">
+                 <property name="toolTip">
+                  <string>Multiplier applied to the sample standard deviation across pages.&#10;Higher values make highlighting less sensitive.</string>
+                 </property>
+                 <property name="minimum">
+                  <double>0.100000000000000</double>
+                 </property>
+                 <property name="maximum">
+                  <double>9.990000000000000</double>
+                 </property>
+                 <property name="singleStep">
+                  <double>0.050000000000000</double>
+                 </property>
+                </widget>
+               </item>
+               <item row="1" column="2">
+                <widget class="QDoubleSpinBox" name="deskewDeviationThresholdSB">
+                 <property name="toolTip">
+                  <string>Minimum difference from the document mean, as a percentage of that mean.&#10;A page is highlighted only when its difference exceeds this&#10;and the standard-deviation cutoff.</string>
+                 </property>
+                 <property name="suffix">
+                  <string>%</string>
+                 </property>
+                 <property name="decimals">
+                  <number>1</number>
+                 </property>
+                 <property name="maximum">
+                  <double>999.000000000000000</double>
+                 </property>
+                 <property name="singleStep">
+                  <double>1.000000000000000</double>
+                 </property>
+                </widget>
+               </item>
                <item row="2" column="2">
+                <widget class="QDoubleSpinBox" name="selectContentDeviationThresholdSB">
+                 <property name="toolTip">
+                  <string>Minimum difference from the document mean, as a percentage of that mean.&#10;A page is highlighted only when its difference exceeds this&#10;and the standard-deviation cutoff.</string>
+                 </property>
+                 <property name="suffix">
+                  <string>%</string>
+                 </property>
+                 <property name="decimals">
+                  <number>1</number>
+                 </property>
+                 <property name="maximum">
+                  <double>999.000000000000000</double>
+                 </property>
+                 <property name="singleStep">
+                  <double>1.000000000000000</double>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="1">
+                <widget class="QDoubleSpinBox" name="marginsDeviationCoefSB">
+                 <property name="toolTip">
+                  <string>Multiplier applied to the sample standard deviation across pages.&#10;Higher values make highlighting less sensitive.</string>
+                 </property>
+                 <property name="minimum">
+                  <double>0.100000000000000</double>
+                 </property>
+                 <property name="maximum">
+                  <double>9.990000000000000</double>
+                 </property>
+                 <property name="singleStep">
+                  <double>0.050000000000000</double>
+                 </property>
+                </widget>
+               </item>
+               <item row="3" column="2">
                 <widget class="QDoubleSpinBox" name="marginsDeviationThresholdSB">
                  <property name="toolTip">
-                  <string>The minimum deviation to be highlighted.</string>
+                  <string>Minimum difference from the document mean, as a percentage of that mean.&#10;A page is highlighted only when its difference exceeds this&#10;and the standard-deviation cutoff.</string>
+                 </property>
+                 <property name="suffix">
+                  <string>%</string>
                  </property>
                  <property name="decimals">
                   <number>1</number>
@@ -644,7 +682,7 @@ Higher limits can exhaust memory.</string>
             <item>
              <widget class="QLineEdit" name="externalAlarmCommandEdit">
               <property name="toolTip">
-               <string>Optional command to play a sound when batch processing finishes. Leave blank for the system sound.</string>
+               <string>Optional command to play a sound when batch processing finishes.&#10;Leave blank for the system sound.</string>
               </property>
               <property name="placeholderText">
                <string>e.g. paplay /path/to/sound.oga</string>
@@ -678,6 +716,178 @@ Higher limits can exhaust memory.</string>
        </item>
        <item>
         <spacer name="verticalSpacer">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>0</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="pageNumberOcrTab">
+      <attribute name="title">
+       <string>Page number OCR</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="pageNumberOcrLayout">
+       <item>
+        <widget class="QGroupBox" name="pageNumberOcrGroupBox">
+         <property name="title">
+          <string>Local Ollama model</string>
+         </property>
+         <layout class="QFormLayout" name="pageNumberOcrFormLayout">
+          <item row="0" column="0">
+           <widget class="QLabel" name="ollamaHostLabel">
+            <property name="text">
+             <string>Server address:</string>
+            </property>
+            <property name="buddy">
+             <cstring>ollamaHostEdit</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QLineEdit" name="ollamaHostEdit">
+            <property name="toolTip">
+             <string>Ollama server host name or IP address, without the scheme or port.</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="ollamaPortLabel">
+            <property name="text">
+             <string>Port:</string>
+            </property>
+            <property name="buddy">
+             <cstring>ollamaPortSB</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QSpinBox" name="ollamaPortSB">
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>65535</number>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="0">
+           <widget class="QLabel" name="pageNumberOcrModelLabel">
+            <property name="text">
+             <string>Installed model:</string>
+            </property>
+            <property name="buddy">
+             <cstring>pageNumberOcrModelBox</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="2" column="1">
+           <widget class="QComboBox" name="pageNumberOcrModelBox"/>
+          </item>
+          <item row="3" column="0" colspan="2">
+           <widget class="QCheckBox" name="pageNumberOcrLocalOnlyCheckBox">
+            <property name="toolTip">
+             <string>Hide cloud-hosted models and show only models installed on this computer.</string>
+            </property>
+            <property name="text">
+             <string>Show only local models</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="0">
+           <widget class="QPushButton" name="refreshOllamaModelsButton">
+            <property name="text">
+             <string>Refresh model list</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="1">
+           <widget class="QLabel" name="pageNumberOcrHelpLabel">
+            <property name="text">
+             <string>Recommended models: OvisOCR3 (recommended), PaddleOCR-VL-1.6 (alternative), qwen3-vl:2b (slowest). Review page-number gaps manually.</string>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="0">
+           <widget class="QLabel" name="pageNumberOcrTimeoutLabel">
+            <property name="text">
+             <string>Request timeout (seconds):</string>
+            </property>
+            <property name="buddy">
+             <cstring>pageNumberOcrTimeoutSB</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="5" column="1">
+           <widget class="QSpinBox" name="pageNumberOcrTimeoutSB">
+            <property name="toolTip">
+             <string>Stop waiting after this many seconds. If OCR times out, enter the page number manually.</string>
+            </property>
+            <property name="minimum">
+             <number>1</number>
+            </property>
+            <property name="maximum">
+             <number>300</number>
+            </property>
+            <property name="value">
+             <number>20</number>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="0" colspan="2">
+           <widget class="QLabel" name="ollamaModelsStatusLabel">
+            <property name="text">
+             <string/>
+            </property>
+            <property name="wordWrap">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item>
+        <spacer name="pageNumberOcrVerticalSpacer">
+         <property name="orientation">
+          <enum>Qt::Vertical</enum>
+         </property>
+         <property name="sizeHint" stdset="0">
+          <size>
+           <width>20</width>
+           <height>0</height>
+          </size>
+         </property>
+        </spacer>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="documentOcrTab">
+      <attribute name="title">
+       <string>Document OCR</string>
+      </attribute>
+      <layout class="QVBoxLayout" name="documentOcrLayout">
+       <item>
+        <widget class="QLabel" name="documentOcrPlannedLabel">
+         <property name="text">
+          <string>Document OCR uses one local Tesseract pass. Choose the project and paragraph languages in the Document OCR stage. Page Number Check has separate settings.</string>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <spacer name="documentOcrVerticalSpacer">
          <property name="orientation">
           <enum>Qt::Vertical</enum>
          </property>

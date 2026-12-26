@@ -1,0 +1,475 @@
+// SPDX-FileCopyrightText: 2026 project contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#include "OptionsWidget.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QCursor>
+#include <QDebug>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QMenu>
+#include <QPalette>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <utility>
+
+#include <core/PathUtils.h>
+#include "CollapsibleGroupBox.h"
+
+namespace document_ocr {
+OptionsWidget::OptionsWidget()
+    : m_pageGroup(new CollapsibleGroupBox(tr("Page OCR"), this)),
+      m_paragraphGroup(new CollapsibleGroupBox(tr("Paragraph OCR"), this)),
+      m_reviewGroup(new CollapsibleGroupBox(tr("Confirmation and export"), this)),
+      m_statisticsGroup(new CollapsibleGroupBox(tr("Statistics"), this)),
+      m_recognize(new QPushButton(tr("Tesseract pages…"), this)),
+      m_recognizeDoctrPages(new QPushButton(tr("docTR pages…"), this)),
+      m_projectLanguagesButton(new QPushButton(this)),
+      m_recognizePage(new QPushButton(tr("Tesseract this page"), this)),
+      m_recognizeDoctr(new QPushButton(tr("docTR this page"), this)),
+      m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
+      m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
+      m_exportRasters(new QPushButton(tr("Export PNG…"), this)),
+      m_confirmationStats(new QLabel(this)),
+      m_outputModelGroup(new QButtonGroup(this)),
+      m_outputModelTesseract(new QRadioButton(tr("Tesseract"), this)),
+      m_outputModelDoctr(new QRadioButton(tr("docTR"), this)),
+      m_confirm(new QCheckBox(tr("Confirmed page"), this)),
+      m_applyParameters(new QPushButton(tr("Apply…"), this)),
+      m_status(new QLabel(this)),
+      m_review(new QLabel(this)),
+      m_runStats(new QLabel(this)),
+      m_paragraphInfo(new QLabel(this)),
+      m_progressLabel(new QLabel(this)),
+      m_progressBar(new QProgressBar(this)) {
+  auto* layout = new QVBoxLayout(this);
+
+  m_pageGroup->setObjectName(QStringLiteral("documentOcrPageGroup"));
+  m_pageGroup->setToolTip(tr("Run full-page OCR or manage the language settings used for recognition."));
+  auto* pageLayout = new QVBoxLayout(m_pageGroup);
+  auto* hint = new QLabel(tr("Document OCR runs one local Tesseract pass using Otsu thresholding."));
+  hint->setWordWrap(true);
+  hint->setToolTip(tr("OCR is run locally; confirmed pages are skipped by the batch action."));
+  pageLayout->addWidget(hint);
+
+  m_recognize->setObjectName(QStringLiteral("documentOcrBatchRecognize"));
+  m_recognize->setToolTip(
+      tr("Choose pages for Tesseract. Confirmed pages and pages with current Tesseract OCR are skipped by default."));
+  m_recognizeDoctrPages->setObjectName(QStringLiteral("documentOcrBatchRecognizeDoctr"));
+  m_recognizeDoctrPages->setToolTip(
+      tr("Choose pages for docTR. Confirmed pages and pages with current docTR results are skipped by default."));
+  m_status->setObjectName(QStringLiteral("documentOcrStatus"));
+  m_status->setTextFormat(Qt::PlainText);
+  m_status->setWordWrap(true);
+  m_status->setMinimumHeight(2 * m_status->fontMetrics().lineSpacing() + 4);
+  m_status->setToolTip(tr("Current OCR status for this page."));
+  m_review->setObjectName(QStringLiteral("documentOcrReviewStatus"));
+  m_review->setTextFormat(Qt::PlainText);
+  m_review->setWordWrap(true);
+  m_review->setMinimumHeight(2 * m_review->fontMetrics().lineSpacing() + 4);
+  m_review->setToolTip(tr("Review warnings about stale or missing OCR text before editing."));
+  m_projectLanguagesButton->setObjectName(QStringLiteral("documentOcrProjectLanguages"));
+  m_projectLanguagesButton->setToolTip(tr("Choose the installed Tesseract languages for full-page OCR."));
+  m_recognizePage->setObjectName(QStringLiteral("documentOcrRecognizePage"));
+  m_recognizePage->setToolTip(tr("Run full-page OCR on this page."));
+  m_recognizeDoctr->setObjectName(QStringLiteral("documentOcrRecognizeDoctr"));
+  m_recognizeDoctr->setToolTip(tr("Run full-page docTR OCR independently of Tesseract."));
+  m_runStats->setObjectName(QStringLiteral("documentOcrRunStatistics"));
+  m_runStats->setAccessibleName(tr("OCR run statistics"));
+  m_runStats->setTextFormat(Qt::PlainText);
+  m_runStats->setWordWrap(true);
+  m_runStats->setMinimumHeight(3 * m_runStats->fontMetrics().lineSpacing() + 4);
+  m_runStats->setToolTip(tr("Statistics from the latest full-page OCR run."));
+  pageLayout->addWidget(m_projectLanguagesButton);
+  auto* pageRecognitionButtons = new QHBoxLayout;
+  pageRecognitionButtons->setObjectName(QStringLiteral("documentOcrPageRecognitionButtons"));
+  pageRecognitionButtons->setContentsMargins(0, 0, 0, 0);
+  pageRecognitionButtons->setSpacing(6);
+  pageRecognitionButtons->addWidget(m_recognizePage, 1);
+  pageRecognitionButtons->addWidget(m_recognizeDoctr, 1);
+  pageLayout->addLayout(pageRecognitionButtons);
+  auto* pageBatchRecognitionButtons = new QHBoxLayout;
+  pageBatchRecognitionButtons->setObjectName(QStringLiteral("documentOcrBatchRecognitionButtons"));
+  pageBatchRecognitionButtons->setContentsMargins(0, 0, 0, 0);
+  pageBatchRecognitionButtons->setSpacing(6);
+  pageBatchRecognitionButtons->addWidget(m_recognize, 1);
+  pageBatchRecognitionButtons->addWidget(m_recognizeDoctrPages, 1);
+  pageLayout->addLayout(pageBatchRecognitionButtons);
+  pageLayout->addWidget(m_status);
+  pageLayout->addWidget(m_review);
+  pageLayout->addWidget(m_runStats);
+  layout->addWidget(m_pageGroup);
+
+  m_paragraphGroup->setObjectName(QStringLiteral("documentOcrParagraphGroup"));
+  m_paragraphGroup->setToolTip(tr("Choose OCR languages or rerun OCR for the selected paragraph."));
+  auto* paragraphLayout = new QVBoxLayout(m_paragraphGroup);
+  m_paragraphInfo->setTextFormat(Qt::PlainText);
+  m_paragraphInfo->setWordWrap(true);
+  m_paragraphInfo->setMinimumHeight(2 * m_paragraphInfo->fontMetrics().lineSpacing() + 4);
+  m_paragraphInfo->setToolTip(tr("OCR languages and model used for the selected paragraph."));
+  paragraphLayout->addWidget(m_paragraphInfo);
+  m_paragraphLanguages->setObjectName(QStringLiteral("documentOcrParagraphLanguages"));
+  m_paragraphLanguages->setToolTip(tr("Choose a language override for the selected paragraph."));
+  m_recognizeParagraph->setObjectName(QStringLiteral("documentOcrRecognizeParagraph"));
+  m_recognizeParagraph->setToolTip(tr("Rerun OCR for this paragraph; other paragraphs are preserved."));
+  paragraphLayout->addWidget(m_paragraphLanguages);
+  paragraphLayout->addWidget(m_recognizeParagraph);
+  layout->addWidget(m_paragraphGroup);
+
+  m_reviewGroup->setObjectName(QStringLiteral("documentOcrReviewGroup"));
+  m_reviewGroup->setToolTip(
+      tr("Choose this page's default OCR result, confirm pages to lock their OCR text, or export OCR input images."));
+  auto* reviewLayout = new QVBoxLayout(m_reviewGroup);
+
+  m_statisticsGroup->setObjectName(QStringLiteral("documentOcrStatisticsGroup"));
+  m_statisticsGroup->setToolTip(tr("Project-wide Document OCR statistics."));
+  auto* statisticsLayout = new QVBoxLayout(m_statisticsGroup);
+  m_confirmationStats->setObjectName(QStringLiteral("documentOcrConfirmationStats"));
+  m_confirmationStats->setAccessibleName(tr("Document OCR page statistics"));
+  m_confirmationStats->setTextFormat(Qt::RichText);
+  m_confirmationStats->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+  m_confirmationStats->setWordWrap(true);
+  m_confirmationStats->setToolTip(
+      tr("Pages without saved Tesseract text are split into not run, no text found, and failed.\n"
+         "A failed rerun can leave previous Tesseract text available.\n"
+         "Click a category or count to choose a page."));
+  statisticsLayout->addWidget(m_confirmationStats);
+  m_statisticsGroup->hide();
+
+  m_outputModelGroup->setObjectName(QStringLiteral("documentOcrOutputModelGroup"));
+  m_outputModelGroup->addButton(m_outputModelTesseract, 0);
+  m_outputModelGroup->addButton(m_outputModelDoctr, 1);
+  m_outputModelTesseract->setObjectName(QStringLiteral("documentOcrOutputTesseract"));
+  m_outputModelTesseract->setToolTip(tr("Use the Tesseract OCR result as this page's default for the PDF text layer."));
+  m_outputModelDoctr->setObjectName(QStringLiteral("documentOcrOutputDoctr"));
+  m_outputModelDoctr->setToolTip(tr("Use the docTR OCR result as this page's default for the PDF text layer."));
+  auto* outputModelLayout = new QHBoxLayout;
+  outputModelLayout->setObjectName(QStringLiteral("documentOcrOutputModelButtons"));
+  outputModelLayout->setContentsMargins(0, 0, 0, 0);
+  outputModelLayout->addWidget(m_outputModelTesseract, 1);
+  outputModelLayout->addWidget(m_outputModelDoctr, 1);
+  reviewLayout->addLayout(outputModelLayout);
+
+  m_confirm->setObjectName(QStringLiteral("documentOcrConfirmed"));
+  m_confirm->setToolTip(tr("Confirmed pages are locked against OCR and text edits. Uncheck to unlock this page."));
+  reviewLayout->addWidget(m_confirm);
+  m_applyParameters->setObjectName(QStringLiteral("documentOcrApplyParameters"));
+  m_applyParameters->setToolTip(tr("Choose a page scope and which settings to apply from this page."));
+  reviewLayout->addWidget(m_applyParameters);
+  m_exportRasters->setObjectName(QStringLiteral("documentOcrExportRasters"));
+  m_exportRasters->setToolTip(
+      tr("Export the selected pages as PNG images at Project DPI for use with external OCR tools.\n"
+         "Files are saved in the output directory's ocr_input subfolder (out/ocr_input by default)."));
+  reviewLayout->addWidget(m_exportRasters);
+  layout->addWidget(m_reviewGroup);
+
+  m_progressLabel->setAccessibleName(tr("OCR progress"));
+  m_progressLabel->setWordWrap(true);
+  m_progressLabel->setTextFormat(Qt::PlainText);
+  m_progressLabel->setToolTip(tr("Progress and current status of an OCR operation."));
+  m_progressLabel->hide();
+  layout->addWidget(m_progressLabel);
+
+  m_progressBar->setAccessibleName(tr("OCR progress"));
+  m_progressBar->setTextVisible(false);
+  m_progressBar->setToolTip(tr("Progress of the current OCR operation."));
+  m_progressBar->hide();
+  layout->addWidget(m_progressBar);
+  layout->addWidget(m_statisticsGroup);
+  layout->addStretch();
+
+  connect(m_recognize, &QPushButton::clicked, this, &OptionsWidget::recognitionDialogRequested);
+  connect(m_recognizeDoctrPages, &QPushButton::clicked, this, &OptionsWidget::doctrBatchRecognitionRequested);
+  connect(m_applyParameters, &QPushButton::clicked, this, &OptionsWidget::applyDialogRequested);
+  connect(m_outputModelGroup, &QButtonGroup::idToggled, this, [this](const int id, const bool checked) {
+    if (checked) {
+      emit outputModelChanged(id == 1 ? OutputModel::DocTR : OutputModel::Tesseract);
+    }
+  });
+  connect(m_projectLanguagesButton, &QPushButton::clicked, this, &OptionsWidget::projectLanguagesRequested);
+  connect(m_recognizePage, &QPushButton::clicked, this, &OptionsWidget::pageRecognitionRequested);
+  connect(m_recognizeDoctr, &QPushButton::clicked, this, &OptionsWidget::doctrRecognitionRequested);
+  connect(m_paragraphLanguages, &QPushButton::clicked, this, &OptionsWidget::paragraphLanguagesRequested);
+  connect(m_recognizeParagraph, &QPushButton::clicked, this, &OptionsWidget::paragraphRecognitionRequested);
+  connect(m_confirm, &QCheckBox::toggled, this, &OptionsWidget::confirmationChanged);
+  connect(m_exportRasters, &QPushButton::clicked, this, &OptionsWidget::rasterExportRequested);
+  connect(m_confirmationStats, &QLabel::linkActivated, this, &OptionsWidget::showStatisticsPages);
+  refreshPageControls();
+}
+
+void OptionsWidget::setRecognitionActive(const bool active) {
+  m_recognitionActive = active;
+  m_recognize->setEnabled(!active);
+  m_recognizeDoctrPages->setEnabled(!active);
+  m_exportRasters->setEnabled(!active);
+  refreshPageControls();
+}
+
+void OptionsWidget::setProgress(const QString& text, const int completed, const int total) {
+  m_progressLabel->setText(text);
+  m_progressLabel->setVisible(!text.isEmpty());
+  if (total >= 0) {
+    m_progressBar->setRange(0, total);
+    m_progressBar->setValue(std::clamp(completed, 0, total));
+  } else {
+    m_progressBar->setRange(0, 0);
+  }
+  m_progressBar->setVisible(!text.isEmpty());
+}
+
+void OptionsWidget::clearProgress() {
+  setProgress(QString());
+}
+
+void OptionsWidget::setProjectStatistics(ProjectStatistics statistics) {
+  m_projectStatistics = std::move(statistics);
+  const ProjectStatistics& stats = m_projectStatistics;
+  const QString linkColor = QApplication::palette().color(QPalette::Link).name();
+  const auto statisticsRow = [&](const QString& label, const std::vector<StatisticsPage>& pages,
+                                 const QString& category, const bool prominent = false) {
+    QString labelHtml = label.toHtmlEscaped();
+    QString countHtml = QString::number(static_cast<qulonglong>(pages.size())).toHtmlEscaped();
+    if (prominent) {
+      labelHtml = QStringLiteral("<b><big>%1</big></b>").arg(labelHtml);
+      countHtml = QStringLiteral("<b><big>%1</big></b>").arg(countHtml);
+    }
+    if (!pages.empty()) {
+      labelHtml = QStringLiteral("<a href=\"%1\" style=\"color:%2;\">%3</a>").arg(category, linkColor, labelHtml);
+      countHtml = QStringLiteral("<a href=\"%1\" style=\"color:%2;\">%3</a>").arg(category, linkColor, countHtml);
+    }
+    return QStringLiteral("<tr><td>%1</td><td align=\"right\">%2</td></tr>").arg(labelHtml, countHtml);
+  };
+
+  QStringList rows{
+      statisticsRow(tr("Output: Tesseract"), stats.pagesUsingTesseractOutput, QStringLiteral("output-tesseract")),
+      statisticsRow(tr("Output: docTR"), stats.pagesUsingDoctrOutput, QStringLiteral("output-doctr")),
+      statisticsRow(tr("Tesseract text"), stats.pagesWithText, QStringLiteral("text"), true),
+      statisticsRow(tr("Confirmed"), stats.confirmedPages, QStringLiteral("confirmed")),
+      statisticsRow(tr("To review"), stats.pagesAwaitingReview, QStringLiteral("review")),
+      statisticsRow(tr("No Tesseract text"), stats.pagesWithoutTesseractText, QStringLiteral("no-text"), true),
+      statisticsRow(tr("Not run"), stats.pagesNotRun, QStringLiteral("not-run")),
+      statisticsRow(tr("Found none"), stats.pagesWithoutText, QStringLiteral("no-text-found")),
+      statisticsRow(tr("Failed"), stats.failedPagesWithoutText, QStringLiteral("failed"))};
+  if (!stats.noTextAttemptsWithText.empty()) {
+    rows.push_back(statisticsRow(tr("No-text rerun; earlier text retained"), stats.noTextAttemptsWithText,
+                                 QStringLiteral("no-text-retained")));
+  }
+  if (!stats.failedAttemptsWithText.empty()) {
+    rows.push_back(statisticsRow(tr("Failed rerun; earlier text retained"), stats.failedAttemptsWithText,
+                                 QStringLiteral("failed-retained")));
+  }
+  const QString tableHeader = QStringLiteral("<tr><th align=\"left\">%1</th><th align=\"right\">%2</th></tr>")
+                                  .arg(tr("Category").toHtmlEscaped(), tr("Count").toHtmlEscaped());
+  m_confirmationStats->setText(QStringLiteral("<table width=\"100%\" cellspacing=\"0\" cellpadding=\"1\">%1%2</table>")
+                                   .arg(tableHeader, rows.join(QString())));
+  m_statisticsGroup->setVisible(stats.totalPages > 0);
+}
+
+void OptionsWidget::showStatisticsPages(const QString& category) {
+  const std::vector<StatisticsPage>* pages = nullptr;
+  if (category == QStringLiteral("output-tesseract")) {
+    pages = &m_projectStatistics.pagesUsingTesseractOutput;
+  } else if (category == QStringLiteral("output-doctr")) {
+    pages = &m_projectStatistics.pagesUsingDoctrOutput;
+  } else if (category == QStringLiteral("text")) {
+    pages = &m_projectStatistics.pagesWithText;
+  } else if (category == QStringLiteral("confirmed")) {
+    pages = &m_projectStatistics.confirmedPages;
+  } else if (category == QStringLiteral("review")) {
+    pages = &m_projectStatistics.pagesAwaitingReview;
+  } else if (category == QStringLiteral("no-text")) {
+    pages = &m_projectStatistics.pagesWithoutTesseractText;
+  } else if (category == QStringLiteral("not-run")) {
+    pages = &m_projectStatistics.pagesNotRun;
+  } else if (category == QStringLiteral("no-text-found")) {
+    pages = &m_projectStatistics.pagesWithoutText;
+  } else if (category == QStringLiteral("failed")) {
+    pages = &m_projectStatistics.failedPagesWithoutText;
+  } else if (category == QStringLiteral("no-text-retained")) {
+    pages = &m_projectStatistics.noTextAttemptsWithText;
+  } else if (category == QStringLiteral("failed-retained")) {
+    pages = &m_projectStatistics.failedAttemptsWithText;
+  } else {
+    qWarning("Unknown Document OCR statistics category");
+    return;
+  }
+  if (pages->empty()) {
+    return;
+  }
+
+  auto* menu = new QMenu(this);
+  menu->setObjectName(QStringLiteral("documentOcrStatisticsPages"));
+  menu->setToolTipsVisible(true);
+  connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+  for (const StatisticsPage& page : *pages) {
+    const QString path = core::toQString(page.id.imageId().filePath());
+    QString name = QFileInfo(path).fileName().replace(QLatin1Char('&'), QStringLiteral("&&"));
+    if (page.id.imageId().isMultiPageFile()) {
+      name += tr(" (page %1)").arg(page.id.imageId().page());
+    }
+    if (page.id.subPage() == PageId::LEFT_PAGE) {
+      name += tr(" [left]");
+    } else if (page.id.subPage() == PageId::RIGHT_PAGE) {
+      name += tr(" [right]");
+    }
+    QAction* action = menu->addAction(tr("%1. %2").arg(static_cast<qulonglong>(page.pageNumber)).arg(name));
+    action->setToolTip(path);
+    connect(action, &QAction::triggered, this, [this, page] { emit goToPage(page.id); });
+  }
+  menu->popup(QCursor::pos());
+}
+
+void OptionsWidget::setPageContext(Page page,
+                                   QString projectLanguages,
+                                   QStringList installedLanguages,
+                                   const int selectedParagraph,
+                                   QString selectedModel,
+                                   const bool hasImage,
+                                   QString statusMessage) {
+  m_page = std::move(page);
+  m_projectLanguages = std::move(projectLanguages);
+  m_installedLanguages = std::move(installedLanguages);
+  m_selectedParagraph = selectedParagraph;
+  m_selectedModel = std::move(selectedModel);
+  m_hasImage = hasImage;
+  m_statusMessage = std::move(statusMessage);
+  m_hasPageContext = true;
+  refreshPageControls();
+}
+
+void OptionsWidget::clearPageContext() {
+  m_page = {};
+  m_projectLanguages.clear();
+  m_installedLanguages.clear();
+  m_statusMessage.clear();
+  m_selectedParagraph = -1;
+  m_selectedModel = QStringLiteral("tesseract");
+  m_hasImage = false;
+  m_hasPageContext = false;
+  refreshPageControls();
+}
+
+bool OptionsWidget::available(const QString& languages) const {
+  const QStringList codes = languages.split(QLatin1Char('+'), Qt::SkipEmptyParts);
+  return !codes.isEmpty() && std::all_of(codes.cbegin(), codes.cend(), [this](const QString& code) {
+    return m_installedLanguages.contains(code);
+  });
+}
+
+void OptionsWidget::setSelectedParagraph(const int selectedParagraph, QString selectedModel) {
+  m_selectedParagraph = selectedParagraph;
+  m_selectedModel = std::move(selectedModel);
+  refreshParagraphControls();
+}
+
+void OptionsWidget::refreshPageControls() {
+  m_projectLanguagesButton->setText(
+      tr("Project OCR languages: %1…").arg(m_projectLanguages.isEmpty() ? tr("not set") : m_projectLanguages));
+  m_projectLanguagesButton->setEnabled(m_hasPageContext && !m_recognitionActive && !m_installedLanguages.isEmpty());
+  const bool locked = m_hasPageContext && m_page.confirmed;
+  const OutputModel outputModel = m_hasPageContext ? outputModelForPage(m_page) : OutputModel::Tesseract;
+  {
+    const QSignalBlocker blocker(m_outputModelGroup);
+    m_outputModelGroup->button(outputModel == OutputModel::DocTR ? 1 : 0)->setChecked(true);
+  }
+  m_outputModelTesseract->setEnabled(m_hasPageContext && !locked && !m_recognitionActive);
+  m_outputModelDoctr->setEnabled(m_hasPageContext && !locked && !m_recognitionActive);
+  m_applyParameters->setEnabled(m_hasPageContext && !m_recognitionActive);
+  m_recognizePage->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive
+                              && available(m_projectLanguages));
+  m_recognizePage->setToolTip(locked                          ? tr("Unconfirm this page before rerunning OCR.")
+                              : available(m_projectLanguages) ? tr("Run full-page OCR on the current page.")
+                                                              : tr("Select installed project OCR languages first."));
+  m_recognizeDoctr->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive);
+  m_recognizeDoctr->setToolTip(locked ? tr("Unconfirm this page before running docTR.")
+                                      : tr("Run full-page docTR OCR independently of Tesseract."));
+  m_confirm->setEnabled(m_hasPageContext && m_hasImage && !m_recognitionActive
+                        && (locked || hasCurrentOutputText(m_page)));
+  {
+    const QSignalBlocker blocker(m_confirm);
+    m_confirm->setChecked(m_hasPageContext && m_page.confirmed);
+  }
+  m_exportRasters->setEnabled(m_hasPageContext && !m_recognitionActive);
+
+  m_status->setText(m_statusMessage);
+  m_status->setVisible(!m_statusMessage.isEmpty());
+  const bool tesseractFoundNoText = m_page.paragraphs.isEmpty() && m_page.lastOcrAttempt == OcrAttemptStatus::NoText;
+  const QString reviewMessage
+      = !m_hasPageContext      ? QString()
+        : m_page.stale         ? tr("Stale OCR: page geometry changed. Recognize the page again to align the text.")
+        : tesseractFoundNoText ? tr("Tesseract found no text.")
+        : outputParagraphs(m_page).isEmpty() ? tr("No text from the selected OCR result.")
+                                             : QString();
+  m_review->setText(reviewMessage);
+  m_review->setVisible(!reviewMessage.isEmpty());
+
+  QStringList statistics;
+  if (m_hasPageContext && m_page.hasRecognitionStatistics && m_page.recognitionStatistics.otsuAttempted) {
+    const RecognitionStatistics& run = m_page.recognitionStatistics;
+    const QString duration = run.totalMilliseconds < 1000
+                                 ? tr("%1 ms").arg(run.totalMilliseconds)
+                                 : tr("%1 s").arg(double(run.totalMilliseconds) / 1000.0, 0, 'f', 1);
+    statistics.append(
+        tr("Tesseract (%1): %2 word boxes; %3.").arg(m_page.model, QString::number(run.otsuBoxes), duration));
+  }
+  const auto doctr = m_page.modelResults.find(QStringLiteral("doctr"));
+  if (m_hasPageContext && doctr != m_page.modelResults.end()) {
+    statistics.append(doctr->second.geometryKey != m_page.geometryKey
+                          ? tr("docTR: saved result is from a different OCR input.")
+                          : tr("docTR: a separate result is saved; Tesseract text was not changed."));
+  }
+  const QString runStatistics = statistics.join(QLatin1Char('\n'));
+  m_runStats->setText(runStatistics);
+  m_runStats->setVisible(!runStatistics.isEmpty());
+
+  refreshParagraphControls();
+}
+
+void OptionsWidget::refreshParagraphControls() {
+  const bool doctrSelected = m_selectedModel == QStringLiteral("doctr");
+  const auto doctrResult = m_page.modelResults.find(QStringLiteral("doctr"));
+  const bool doctrCurrent = doctrResult != m_page.modelResults.end()
+                            && doctrResult->second.geometryKey == m_page.geometryKey && !m_page.stale
+                            && !doctrResult->second.paragraphs.isEmpty();
+  const int paragraphCount
+      = doctrSelected ? (doctrResult == m_page.modelResults.end() ? 0 : doctrResult->second.paragraphs.size())
+                      : m_page.paragraphs.size();
+  const bool selected = m_hasPageContext && m_selectedParagraph >= 0 && m_selectedParagraph < paragraphCount;
+  const QString languages
+      = selected && !doctrSelected && !m_page.paragraphs[m_selectedParagraph].languageOverride.isEmpty()
+            ? m_page.paragraphs[m_selectedParagraph].languageOverride
+            : m_projectLanguages;
+  const bool locked = m_hasPageContext && m_page.confirmed;
+  m_paragraphLanguages->setEnabled(selected && !doctrSelected && !locked && !m_recognitionActive);
+  m_recognizeParagraph->setText(doctrSelected ? tr("Recognize docTR paragraph") : tr("Recognize Tesseract paragraph"));
+  m_recognizeParagraph->setEnabled(
+      selected && m_hasImage && !m_page.stale && !m_recognitionActive && !locked
+      && (doctrSelected ? doctrCurrent : m_page.model == QStringLiteral("tesseract") && available(languages)));
+  m_recognizeParagraph->setToolTip(locked          ? tr("Unconfirm this page before rerunning OCR.")
+                                   : doctrSelected ? tr("Run docTR on the selected docTR paragraph.")
+                                                   : tr("Rerun Tesseract on the selected paragraph."));
+  if (selected) {
+    if (doctrSelected) {
+      m_paragraphInfo->setText(tr("docTR paragraph %1.").arg(m_selectedParagraph + 1));
+    } else {
+      const Paragraph& paragraph = m_page.paragraphs[m_selectedParagraph];
+      m_paragraphInfo->setText(
+          tr("OCR languages: %1\nRecognized with: %2")
+              .arg(paragraph.languageOverride.isEmpty() ? tr("project (%1)").arg(m_projectLanguages) : languages,
+                   paragraph.recognizedWith));
+    }
+  } else {
+    m_paragraphInfo->clear();
+  }
+}
+}  // namespace document_ocr

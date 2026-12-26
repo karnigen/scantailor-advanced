@@ -1,10 +1,15 @@
 set(sources
+    TestContentBoxFinder.cpp
     TestContentSpanFinder.cpp
     TestDefaultParamsProfileManager.cpp
     TestDeskewParams.cpp
+    TestDocumentOcrEngine.cpp
+    TestDocumentOcrModel.cpp
+    TestDocumentOcrPdf.cpp
     TestDeviationProvider.cpp
     TestEditableZoneSet.cpp
     TestFileNameDisambiguator.cpp
+    TestFilterStatusCollector.cpp
     TestImageAllocationLimit.cpp
     TestObliqueFinder.cpp
     TestImageId.cpp
@@ -14,8 +19,13 @@ set(sources
     TestOrderByDeviationProvider.cpp
     TestOrderProviderSnapshots.cpp
     TestPageId.cpp
+    TestPageNumberOcr.cpp
+    TestPageNumberSequence.cpp
+    TestPageNumberSettings.cpp
     TestPageRange.cpp
     TestPageSequence.cpp
+    TestPageWarp.cpp
+    TestOutputProcessingParams.cpp
     TestProcessedPagesExporter.cpp
     TestProjectMigration.cpp
     TestSettingsStore.cpp

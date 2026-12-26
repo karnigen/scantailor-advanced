@@ -23,6 +23,7 @@
 #include "PageSelectionAccessor.h"
 #include "ui_OptionsWidget.h"
 
+class QAction;
 class QToolButton;
 class ProjectPages;
 class QLineEdit;
@@ -42,6 +43,10 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
   void preUpdateUI(const PageInfo& pageInfo, const Margins& marginsMm, const Alignment& alignment);
 
   void postUpdateUI();
+
+  PageId pageId() const { return m_pageId; }
+
+  void setRestoreSavedPageIds(const std::set<PageId>& savedPageIds, const std::set<PageId>& changedPageIds);
 
   bool leftRightLinked() const;
 
@@ -69,6 +74,8 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
 
   void marginsSetExternally(const Margins& marginsMm);
 
+  void acknowledgePlacementWarning();
+
  private slots:
 
   void horMarginsChanged(double val);
@@ -94,6 +101,14 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
   void showApplySettingsDialog();
 
   void showApplyAlignmentDialog();
+
+  void restoreCurrentPage();
+
+  void restoreSelectedPages();
+
+  void restoreChangedPages();
+
+  void updateRestoreSavedActions();
 
   void freezeAggregateHardSizeToggled(bool checked);
 
@@ -160,6 +175,11 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
   QWidget* m_sourceDpiFocusWidget;
   Margins m_marginsMM;
   Alignment m_alignment;
+  std::set<PageId> m_savedPageIds;
+  std::set<PageId> m_changedPageIds;
+  QAction* m_restoreCurrentPageAction;
+  QAction* m_restoreSelectedPagesAction;
+  QAction* m_restoreChangedPagesAction;
   bool m_leftRightLinked;
   bool m_topBottomLinked;
   QButtonGroup* m_alignmentButtonGroup;

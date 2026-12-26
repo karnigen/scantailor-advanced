@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: 2026 project contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#pragma once
+
+#include <QByteArray>
+#include <QDomDocument>
+#include <QList>
+#include <QRect>
+#include <QSize>
+#include <QString>
+
+#include <map>
+#include <optional>
+
+namespace document_ocr {
+struct Word {
+  QString text;
+  QRect box;
+  std::optional<double> confidence = std::nullopt;
+};
+struct Line {
+  QRect box;
+  double slope = 0;
+  double intercept = 0;
+  QList<Word> words;
+};
+struct Paragraph {
+  QRect box;
+  QString languageOverride;
+  QString recognizedWith;
+  QList<Line> lines;
+  int block = 0;
+};
+
+struct RecognitionStatistics {
+  bool otsuAttempted = false;
+  bool otsuCompleted = false;
+  bool adaptiveOtsuAttempted = false;
+  bool adaptiveOtsuCompleted = false;
+  bool ovisAttempted = false;
+  bool ovisCompleted = false;
+  int otsuBoxes = 0;
+  int adaptiveOtsuBoxes = 0;
+  int candidateBoxes = 0;
+  int ovisRequests = 0;
+  int confirmedWords = 0;
+  int rejectedWords = 0;
+  int correctedWords = 0;
+  qint64 otsuMilliseconds = 0;
+  qint64 adaptiveOtsuMilliseconds = 0;
+  qint64 ovisMilliseconds = 0;
+  qint64 totalMilliseconds = 0;
+};
+
+enum class OcrAttemptStatus {
+  NotAttempted,
+  TextFound,
+  NoText,
+  Failed,
+};
+
+enum class OutputModel {
+  Tesseract,
+  DocTR,
+};
+
+struct UncertainReading {
+  QString bestReading;
+  QString location;
+};
+
+struct OcrModelResult {
+  QByteArray geometryKey;
+  QString model;
+  QString markdown;
+  QString engineVersion;
+  QString detectionModel;
+  QString recognitionModel;
+  QSize rasterSize;
+  int rasterDpiX = 0;
+  int rasterDpiY = 0;
+  QList<Paragraph> paragraphs;
+  QList<Word> words;
+  QList<UncertainReading> uncertain;
+  QString usageError;
+  bool usageAvailable = false;
+  qint64 elapsedMilliseconds = 0;
+  qint64 apiMilliseconds = 0;
+  qint64 inputTokens = 0;
+  qint64 outputTokens = 0;
+  qint64 cacheReadTokens = 0;
+  qint64 cacheWriteTokens = 0;
+  qint64 reasoningTokens = 0;
+  int apiCalls = 0;
+  int premiumRequestCost = 0;
+};
+
+struct Page {
+  QList<Paragraph> paragraphs;
+  QByteArray geometryKey;
+  QString model{QStringLiteral("tesseract")};
+  QSize rasterSize;
+  int rasterDpiX = 0;
+  int rasterDpiY = 0;
+  RecognitionStatistics recognitionStatistics;
+  std::map<QString, OcrModelResult> modelResults;
+  std::optional<OutputModel> outputModel;
+  OcrAttemptStatus lastOcrAttempt = OcrAttemptStatus::NotAttempted;
+  bool confirmed = false;
+  bool stale = false;
+  bool hasRecognitionStatistics = false;
+};
+
+void preserveCurrentModelResult(Page& page);
+bool hasOcrResult(const Page& page);
+OutputModel outputModelForPage(const Page& page);
+const QList<Paragraph>& outputParagraphs(const Page& page);
+bool hasCurrentOutputText(const Page& page);
+void updateOcrStaleness(Page& page, const QByteArray& geometryKey);
+QRect scaleRectForRaster(const QRect& rect, const QSize& sourceSize, const QSize& targetSize);
+void scalePageForRaster(Page& page, const QSize& targetSize);
+
+QDomElement toXml(const Page& page, QDomDocument& doc);
+std::optional<Page> fromXml(const QDomElement& element);
+}  // namespace document_ocr

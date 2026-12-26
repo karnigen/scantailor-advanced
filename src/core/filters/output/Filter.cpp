@@ -112,15 +112,35 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
       m_settings->setFillZones(pageId, fillZones);
     }
 
+    Params params;
+    bool paramsLoaded = false;
     const QDomElement paramsEl(el.namedItem("params").toElement());
     if (!paramsEl.isNull()) {
-      const Params params(paramsEl);
+      params = Params(paramsEl);
+      params.setDewarpingOptions(DewarpingOptions());
+      params.setDistortionModel(dewarping::DistortionModel());
       m_settings->setParams(pageId, params);
+      paramsLoaded = true;
     }
 
+    OutputProcessingParams outputProcessingParams;
+    bool outputProcessingParamsLoaded = false;
     const QDomElement outputProcessingParamsEl(el.namedItem("processing-params").toElement());
     if (!outputProcessingParamsEl.isNull()) {
-      const OutputProcessingParams outputProcessingParams(outputProcessingParamsEl);
+      outputProcessingParams = OutputProcessingParams(outputProcessingParamsEl);
+      outputProcessingParamsLoaded = true;
+    }
+
+    if (paramsLoaded && outputProcessingParamsLoaded && !outputProcessingParams.hasPolarityMode()) {
+      if (outputProcessingParams.isBlackOnWhiteSetManually()) {
+        outputProcessingParams.setPolarityMode(params.isBlackOnWhite()
+                                                   ? OutputProcessingParams::POLARITY_BLACK_ON_WHITE
+                                                   : OutputProcessingParams::POLARITY_WHITE_ON_BLACK);
+      } else {
+        outputProcessingParams.setPolarityMode(OutputProcessingParams::POLARITY_AUTO);
+      }
+      m_settings->setOutputProcessingParams(pageId, outputProcessingParams);
+    } else if (outputProcessingParamsLoaded) {
       m_settings->setOutputProcessingParams(pageId, outputProcessingParams);
     }
 
@@ -136,13 +156,15 @@ std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
                                          std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                                          const OutputFileNameGenerator& outFileNameGen,
                                          const bool batch,
-                                         const bool debug) {
+                                         const bool debug,
+                                         std::shared_ptr<document_ocr::Task> next) {
   ImageViewTab lastTab(TAB_OUTPUT);
   if (m_optionsWidget.get() != nullptr) {
     lastTab = m_optionsWidget->lastTab();
   }
   return std::make_shared<Task>(std::static_pointer_cast<Filter>(shared_from_this()), m_settings,
-                                std::move(thumbnailCache), pageId, outFileNameGen, lastTab, batch, debug);
+                                std::move(thumbnailCache), pageId, outFileNameGen, lastTab, batch, debug,
+                                std::move(next));
 }
 
 std::shared_ptr<CacheDrivenTask> Filter::createCacheDrivenTask(const OutputFileNameGenerator& outFileNameGen) {

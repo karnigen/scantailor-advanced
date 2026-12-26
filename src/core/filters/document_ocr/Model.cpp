@@ -1,0 +1,596 @@
+// SPDX-FileCopyrightText: 2026 project contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#include "Model.h"
+
+#include <cmath>
+#include <limits>
+
+#include <QStringList>
+#include <QtGlobal>
+
+namespace document_ocr {
+namespace {
+QDomElement boxElement(QDomDocument& doc, const QString& tag, const QRect& box) {
+  auto element = doc.createElement(tag);
+  element.setAttribute("x", box.x());
+  element.setAttribute("y", box.y());
+  element.setAttribute("w", box.width());
+  element.setAttribute("h", box.height());
+  return element;
+}
+
+QRect readBox(const QDomElement& element) {
+  bool okX, okY, okW, okH;
+  const int x = element.attribute("x").toInt(&okX), y = element.attribute("y").toInt(&okY);
+  const int w = element.attribute("w").toInt(&okW), h = element.attribute("h").toInt(&okH);
+  if (!okX || !okY || !okW || !okH || x < 0 || y < 0 || w <= 0 || h <= 0 || x > std::numeric_limits<int>::max() - w
+      || y > std::numeric_limits<int>::max() - h) {
+    return {};
+  }
+  return {x, y, w, h};
+}
+
+QDomElement wordElement(QDomDocument& doc, const Word& word) {
+  auto element = boxElement(doc, "word", word.box);
+  if (word.confidence) {
+    element.setAttribute("confidence", QString::number(*word.confidence, 'g', 17));
+  }
+  element.appendChild(doc.createTextNode(word.text));
+  return element;
+}
+
+bool readWord(const QDomElement& element, Word& word) {
+  word.box = readBox(element);
+  word.text = element.text();
+  if (word.box.isEmpty()) {
+    return false;
+  }
+  if (element.hasAttribute("confidence")) {
+    bool ok;
+    const double confidence = element.attribute("confidence").toDouble(&ok);
+    if (!ok || !std::isfinite(confidence) || confidence < 0 || confidence > 1) {
+      return false;
+    }
+    word.confidence = confidence;
+  }
+  return true;
+}
+
+void appendParagraphs(QDomElement& parent, const QList<Paragraph>& paragraphs, QDomDocument& doc) {
+  for (const Paragraph& p : paragraphs) {
+    auto par = boxElement(doc, "paragraph", p.box);
+    par.setAttribute("block", p.block);
+    par.setAttribute("ocr-language", p.recognizedWith);
+    if (!p.languageOverride.isEmpty()) {
+      par.setAttribute("language-override", p.languageOverride);
+    }
+    for (const Line& l : p.lines) {
+      auto line = boxElement(doc, "line", l.box);
+      line.setAttribute("slope", QString::number(l.slope, 'g', 17));
+      line.setAttribute("intercept", QString::number(l.intercept, 'g', 17));
+      for (const Word& w : l.words) {
+        line.appendChild(wordElement(doc, w));
+      }
+      par.appendChild(line);
+    }
+    parent.appendChild(par);
+  }
+}
+
+bool readParagraphs(const QDomElement& parent, QList<Paragraph>& paragraphs) {
+  for (auto par = parent.firstChildElement("paragraph"); !par.isNull(); par = par.nextSiblingElement("paragraph")) {
+    Paragraph p;
+    p.box = readBox(par);
+    if (p.box.isEmpty()) {
+      return false;
+    }
+    p.block = par.attribute("block").toInt();
+    p.recognizedWith = par.attribute("ocr-language");
+    p.languageOverride = par.attribute("language-override");
+    for (auto line = par.firstChildElement("line"); !line.isNull(); line = line.nextSiblingElement("line")) {
+      Line l;
+      l.box = readBox(line);
+      bool okSlope, okIntercept;
+      l.slope = line.attribute("slope").toDouble(&okSlope);
+      l.intercept = line.attribute("intercept").toDouble(&okIntercept);
+      if (l.box.isEmpty() || !okSlope || !okIntercept || !std::isfinite(l.slope) || !std::isfinite(l.intercept)) {
+        return false;
+      }
+      for (auto element = line.firstChildElement("word"); !element.isNull();
+           element = element.nextSiblingElement("word")) {
+        Word word;
+        if (!readWord(element, word)) {
+          return false;
+        }
+        l.words.append(std::move(word));
+      }
+      p.lines.append(std::move(l));
+    }
+    paragraphs.append(std::move(p));
+  }
+  return true;
+}
+
+bool readBoolAttribute(const QDomElement& element, const QString& name, bool& value) {
+  const QString attribute = element.attribute(name);
+  if (attribute != "0" && attribute != "1") {
+    return false;
+  }
+  value = attribute == "1";
+  return true;
+}
+
+bool readNonNegativeInt(const QDomElement& element, const QString& name, int& value) {
+  bool ok;
+  const qlonglong parsed = element.attribute(name).toLongLong(&ok);
+  if (!ok || parsed < 0 || parsed > std::numeric_limits<int>::max()) {
+    return false;
+  }
+  value = int(parsed);
+  return true;
+}
+
+bool readNonNegativeLongLong(const QDomElement& element, const QString& name, qint64& value) {
+  bool ok;
+  const qlonglong parsed = element.attribute(name).toLongLong(&ok);
+  if (!ok || parsed < 0) {
+    return false;
+  }
+  value = parsed;
+  return true;
+}
+
+QDomElement statisticsElement(const RecognitionStatistics& statistics, QDomDocument& doc) {
+  auto element = doc.createElement("recognition-statistics");
+  element.setAttribute("otsu-attempted", statistics.otsuAttempted ? 1 : 0);
+  element.setAttribute("otsu-completed", statistics.otsuCompleted ? 1 : 0);
+  element.setAttribute("adaptive-otsu-attempted", statistics.adaptiveOtsuAttempted ? 1 : 0);
+  element.setAttribute("adaptive-otsu-completed", statistics.adaptiveOtsuCompleted ? 1 : 0);
+  element.setAttribute("ovis-attempted", statistics.ovisAttempted ? 1 : 0);
+  element.setAttribute("ovis-completed", statistics.ovisCompleted ? 1 : 0);
+  element.setAttribute("otsu-boxes", statistics.otsuBoxes);
+  element.setAttribute("adaptive-otsu-boxes", statistics.adaptiveOtsuBoxes);
+  element.setAttribute("candidate-boxes", statistics.candidateBoxes);
+  element.setAttribute("ovis-requests", statistics.ovisRequests);
+  element.setAttribute("confirmed-words", statistics.confirmedWords);
+  element.setAttribute("rejected-words", statistics.rejectedWords);
+  element.setAttribute("corrected-words", statistics.correctedWords);
+  element.setAttribute("otsu-ms", QString::number(statistics.otsuMilliseconds));
+  element.setAttribute("adaptive-otsu-ms", QString::number(statistics.adaptiveOtsuMilliseconds));
+  element.setAttribute("ovis-ms", QString::number(statistics.ovisMilliseconds));
+  element.setAttribute("total-ms", QString::number(statistics.totalMilliseconds));
+  return element;
+}
+
+bool readStatistics(const QDomElement& element, RecognitionStatistics& statistics) {
+  return readBoolAttribute(element, "otsu-attempted", statistics.otsuAttempted)
+         && readBoolAttribute(element, "otsu-completed", statistics.otsuCompleted)
+         && readBoolAttribute(element, "adaptive-otsu-attempted", statistics.adaptiveOtsuAttempted)
+         && readBoolAttribute(element, "adaptive-otsu-completed", statistics.adaptiveOtsuCompleted)
+         && readBoolAttribute(element, "ovis-attempted", statistics.ovisAttempted)
+         && readBoolAttribute(element, "ovis-completed", statistics.ovisCompleted)
+         && readNonNegativeInt(element, "otsu-boxes", statistics.otsuBoxes)
+         && readNonNegativeInt(element, "adaptive-otsu-boxes", statistics.adaptiveOtsuBoxes)
+         && readNonNegativeInt(element, "candidate-boxes", statistics.candidateBoxes)
+         && readNonNegativeInt(element, "ovis-requests", statistics.ovisRequests)
+         && readNonNegativeInt(element, "confirmed-words", statistics.confirmedWords)
+         && readNonNegativeInt(element, "rejected-words", statistics.rejectedWords)
+         && readNonNegativeInt(element, "corrected-words", statistics.correctedWords)
+         && readNonNegativeLongLong(element, "otsu-ms", statistics.otsuMilliseconds)
+         && readNonNegativeLongLong(element, "adaptive-otsu-ms", statistics.adaptiveOtsuMilliseconds)
+         && readNonNegativeLongLong(element, "ovis-ms", statistics.ovisMilliseconds)
+         && readNonNegativeLongLong(element, "total-ms", statistics.totalMilliseconds);
+}
+
+QDomElement modelResultElement(const OcrModelResult& result, QDomDocument& doc) {
+  auto element = doc.createElement("result");
+  element.setAttribute("geometry", QString::fromLatin1(result.geometryKey));
+  element.setAttribute("model", result.model);
+  if (!result.engineVersion.isEmpty()) {
+    element.setAttribute("engine-version", result.engineVersion);
+  }
+  if (!result.detectionModel.isEmpty()) {
+    element.setAttribute("detection-model", result.detectionModel);
+  }
+  if (!result.recognitionModel.isEmpty()) {
+    element.setAttribute("recognition-model", result.recognitionModel);
+  }
+  if (!result.rasterSize.isEmpty()) {
+    element.setAttribute("raster-width", result.rasterSize.width());
+    element.setAttribute("raster-height", result.rasterSize.height());
+  }
+  if (result.rasterDpiX > 0 && result.rasterDpiY > 0) {
+    element.setAttribute("raster-dpi-x", result.rasterDpiX);
+    element.setAttribute("raster-dpi-y", result.rasterDpiY);
+  }
+  element.setAttribute("usage-available", result.usageAvailable ? 1 : 0);
+  element.setAttribute("usage-error", result.usageError);
+  element.setAttribute("elapsed-ms", QString::number(result.elapsedMilliseconds));
+  element.setAttribute("api-ms", QString::number(result.apiMilliseconds));
+  element.setAttribute("input-tokens", QString::number(result.inputTokens));
+  element.setAttribute("output-tokens", QString::number(result.outputTokens));
+  element.setAttribute("cache-read-tokens", QString::number(result.cacheReadTokens));
+  element.setAttribute("cache-write-tokens", QString::number(result.cacheWriteTokens));
+  element.setAttribute("reasoning-tokens", QString::number(result.reasoningTokens));
+  element.setAttribute("api-calls", result.apiCalls);
+  element.setAttribute("premium-request-cost", result.premiumRequestCost);
+
+  auto markdown = doc.createElement("markdown");
+  markdown.appendChild(doc.createTextNode(result.markdown));
+  element.appendChild(markdown);
+  auto words = doc.createElement("words");
+  for (const Word& word : result.words) {
+    words.appendChild(wordElement(doc, word));
+  }
+  element.appendChild(words);
+  if (!result.paragraphs.isEmpty()) {
+    auto paragraphs = doc.createElement("paragraphs");
+    appendParagraphs(paragraphs, result.paragraphs, doc);
+    element.appendChild(paragraphs);
+  }
+  auto uncertain = doc.createElement("uncertain");
+  for (const UncertainReading& reading : result.uncertain) {
+    auto readingElement = doc.createElement("reading");
+    readingElement.setAttribute("best-reading", reading.bestReading);
+    readingElement.setAttribute("location", reading.location);
+    uncertain.appendChild(readingElement);
+  }
+  element.appendChild(uncertain);
+  return element;
+}
+
+bool readOptionalLongLong(const QDomElement& element, const QString& name, qint64& value) {
+  return !element.hasAttribute(name) || readNonNegativeLongLong(element, name, value);
+}
+
+bool readOptionalInt(const QDomElement& element, const QString& name, int& value) {
+  return !element.hasAttribute(name) || readNonNegativeInt(element, name, value);
+}
+
+bool readModelResult(const QDomElement& element, OcrModelResult& result) {
+  result.geometryKey = element.attribute("geometry").toLatin1();
+  result.model = element.attribute("model");
+  result.engineVersion = element.attribute("engine-version");
+  result.detectionModel = element.attribute("detection-model");
+  result.recognitionModel = element.attribute("recognition-model");
+  bool rasterWidthOk = true;
+  bool rasterHeightOk = true;
+  bool rasterDpiXOk = true;
+  bool rasterDpiYOk = true;
+  result.rasterSize.setWidth(element.attribute("raster-width").toInt(&rasterWidthOk));
+  result.rasterSize.setHeight(element.attribute("raster-height").toInt(&rasterHeightOk));
+  result.rasterDpiX = element.attribute("raster-dpi-x").toInt(&rasterDpiXOk);
+  result.rasterDpiY = element.attribute("raster-dpi-y").toInt(&rasterDpiYOk);
+  if ((element.hasAttribute("raster-width") && (!rasterWidthOk || result.rasterSize.width() < 0))
+      || (element.hasAttribute("raster-height") && (!rasterHeightOk || result.rasterSize.height() < 0))
+      || (element.hasAttribute("raster-dpi-x") && (!rasterDpiXOk || result.rasterDpiX < 0))
+      || (element.hasAttribute("raster-dpi-y") && (!rasterDpiYOk || result.rasterDpiY < 0))) {
+    return false;
+  }
+  if (result.model.isEmpty()
+      || (element.hasAttribute("usage-available")
+          && !readBoolAttribute(element, "usage-available", result.usageAvailable))
+      || !readOptionalLongLong(element, "elapsed-ms", result.elapsedMilliseconds)
+      || !readOptionalLongLong(element, "api-ms", result.apiMilliseconds)
+      || !readOptionalLongLong(element, "input-tokens", result.inputTokens)
+      || !readOptionalLongLong(element, "output-tokens", result.outputTokens)
+      || !readOptionalLongLong(element, "cache-read-tokens", result.cacheReadTokens)
+      || !readOptionalLongLong(element, "cache-write-tokens", result.cacheWriteTokens)
+      || !readOptionalLongLong(element, "reasoning-tokens", result.reasoningTokens)
+      || !readOptionalInt(element, "api-calls", result.apiCalls)
+      || !readOptionalInt(element, "premium-request-cost", result.premiumRequestCost)) {
+    return false;
+  }
+  result.usageError = element.attribute("usage-error");
+  result.markdown = element.firstChildElement("markdown").text();
+  const auto words = element.firstChildElement("words");
+  if (!words.isNull()) {
+    for (auto word = words.firstChildElement("word"); !word.isNull(); word = word.nextSiblingElement("word")) {
+      Word parsed;
+      if (!readWord(word, parsed) || parsed.text.isEmpty()) {
+        return false;
+      }
+      result.words.append(std::move(parsed));
+    }
+  }
+  if (!readParagraphs(element.firstChildElement("paragraphs"), result.paragraphs)) {
+    return false;
+  }
+  const auto uncertain = element.firstChildElement("uncertain");
+  for (auto reading = uncertain.firstChildElement("reading"); !reading.isNull();
+       reading = reading.nextSiblingElement("reading")) {
+    if (!reading.hasAttribute("best-reading") || !reading.hasAttribute("location")) {
+      return false;
+    }
+    result.uncertain.append({reading.attribute("best-reading"), reading.attribute("location")});
+  }
+  return true;
+}
+}  // namespace
+
+void preserveCurrentModelResult(Page& page) {
+  if (page.model.isEmpty() || page.paragraphs.isEmpty()
+      || page.modelResults.find(page.model) != page.modelResults.end()) {
+    return;
+  }
+  OcrModelResult result;
+  result.model = page.model;
+  result.geometryKey = page.geometryKey;
+  result.rasterSize = page.rasterSize;
+  result.rasterDpiX = page.rasterDpiX;
+  result.rasterDpiY = page.rasterDpiY;
+  result.elapsedMilliseconds = page.recognitionStatistics.totalMilliseconds;
+  QStringList paragraphs;
+  for (const Paragraph& paragraph : page.paragraphs) {
+    QStringList lines;
+    for (const Line& line : paragraph.lines) {
+      QStringList words;
+      for (const Word& word : line.words) {
+        words.append(word.text);
+        result.words.append(word);
+      }
+      lines.append(words.join(QLatin1Char(' ')));
+    }
+    paragraphs.append(lines.join(QLatin1Char('\n')));
+  }
+  result.markdown = paragraphs.join(QStringLiteral("\n\n"));
+  page.modelResults.emplace(result.model, std::move(result));
+}
+
+bool hasOcrResult(const Page& page) {
+  return !page.paragraphs.isEmpty() || !page.modelResults.empty();
+}
+
+OutputModel outputModelForPage(const Page& page) {
+  if (page.outputModel) {
+    return *page.outputModel;
+  }
+  if (page.confirmed && page.model.startsWith(QStringLiteral("doctr"))) {
+    return OutputModel::DocTR;
+  }
+  const auto doctr = page.modelResults.find(QStringLiteral("doctr"));
+  const bool hasDoctrText = doctr != page.modelResults.end() && !doctr->second.paragraphs.isEmpty();
+  const auto tesseract = page.modelResults.find(QStringLiteral("tesseract"));
+  const bool hasTesseractText
+      = !page.paragraphs.isEmpty() || (tesseract != page.modelResults.end() && !tesseract->second.paragraphs.isEmpty());
+  if (!hasTesseractText && (page.lastOcrAttempt == OcrAttemptStatus::NoText || hasDoctrText)) {
+    return OutputModel::DocTR;
+  }
+  return OutputModel::Tesseract;
+}
+
+const QList<Paragraph>& outputParagraphs(const Page& page) {
+  static const QList<Paragraph> empty;
+  const OutputModel outputModel = outputModelForPage(page);
+  if (outputModel == OutputModel::DocTR) {
+    const auto result = page.modelResults.find(QStringLiteral("doctr"));
+    return result == page.modelResults.end() ? empty : result->second.paragraphs;
+  }
+  if (!page.outputModel) {
+    if (!page.paragraphs.isEmpty()) {
+      return page.paragraphs;
+    }
+    const auto result = page.modelResults.find(QStringLiteral("tesseract"));
+    return result == page.modelResults.end() ? empty : result->second.paragraphs;
+  }
+  if (page.model.startsWith(QStringLiteral("tesseract"))) {
+    return page.paragraphs;
+  }
+  const auto result = page.modelResults.find(QStringLiteral("tesseract"));
+  if (result != page.modelResults.end()) {
+    return result->second.paragraphs;
+  }
+  return empty;
+}
+
+namespace {
+QByteArray outputGeometryKey(const Page& page) {
+  const OutputModel outputModel = outputModelForPage(page);
+  if (outputModel == OutputModel::DocTR) {
+    const auto result = page.modelResults.find(QStringLiteral("doctr"));
+    return result == page.modelResults.end() ? QByteArray() : result->second.geometryKey;
+  }
+  if (!page.outputModel) {
+    const auto result = page.modelResults.find(page.model);
+    if (result != page.modelResults.end()) {
+      return result->second.geometryKey;
+    }
+    const auto tesseract = page.modelResults.find(QStringLiteral("tesseract"));
+    return tesseract == page.modelResults.end() ? page.geometryKey : tesseract->second.geometryKey;
+  }
+  const auto result = page.modelResults.find(QStringLiteral("tesseract"));
+  if (result != page.modelResults.end()) {
+    return result->second.geometryKey;
+  }
+  return page.model.startsWith(QStringLiteral("tesseract")) ? page.geometryKey : QByteArray();
+}
+}  // namespace
+
+bool hasCurrentOutputText(const Page& page) {
+  if (page.stale || outputParagraphs(page).isEmpty()) {
+    return false;
+  }
+  const QByteArray sourceGeometry = outputGeometryKey(page);
+  return page.geometryKey.isEmpty() || (!sourceGeometry.isEmpty() && sourceGeometry == page.geometryKey);
+}
+
+void updateOcrStaleness(Page& page, const QByteArray& geometryKey) {
+  if (page.confirmed) {
+    page.stale = false;
+  } else {
+    QByteArray sourceGeometry = outputGeometryKey(page);
+    if (sourceGeometry.isEmpty()) {
+      sourceGeometry = page.geometryKey;
+    }
+    page.stale = !sourceGeometry.isEmpty() && sourceGeometry != geometryKey;
+  }
+}
+
+QRect scaleRectForRaster(const QRect& rect, const QSize& sourceSize, const QSize& targetSize) {
+  if (sourceSize.isEmpty() || targetSize.isEmpty() || sourceSize == targetSize) {
+    return rect;
+  }
+  const double sx = double(targetSize.width()) / sourceSize.width();
+  const double sy = double(targetSize.height()) / sourceSize.height();
+  const int left = qRound(rect.left() * sx);
+  const int top = qRound(rect.top() * sy);
+  const int right = qRound((rect.right() + 1) * sx);
+  const int bottom = qRound((rect.bottom() + 1) * sy);
+  return QRect(left, top, std::max(1, right - left), std::max(1, bottom - top));
+}
+
+void scalePageForRaster(Page& page, const QSize& targetSize) {
+  const QSize sourceSize = page.rasterSize;
+  if (sourceSize.isEmpty() || targetSize.isEmpty()) {
+    return;
+  }
+  const auto scaleParagraphs = [&targetSize](QList<Paragraph>& paragraphs, const QSize& size) {
+    const double sx = double(targetSize.width()) / size.width();
+    const double sy = double(targetSize.height()) / size.height();
+    for (Paragraph& paragraph : paragraphs) {
+      paragraph.box = scaleRectForRaster(paragraph.box, size, targetSize);
+      for (Line& line : paragraph.lines) {
+        line.box = scaleRectForRaster(line.box, size, targetSize);
+        line.intercept *= sy;
+        line.slope *= sy / sx;
+        for (Word& word : line.words) {
+          word.box = scaleRectForRaster(word.box, size, targetSize);
+        }
+      }
+    }
+  };
+  scaleParagraphs(page.paragraphs, sourceSize);
+  for (auto& entry : page.modelResults) {
+    OcrModelResult& result = entry.second;
+    const QSize resultSize = result.rasterSize.isEmpty() ? sourceSize : result.rasterSize;
+    scaleParagraphs(result.paragraphs, resultSize);
+    for (Word& word : result.words) {
+      word.box = scaleRectForRaster(word.box, resultSize, targetSize);
+    }
+    if (!result.rasterSize.isEmpty()) {
+      result.rasterSize = targetSize;
+    }
+  }
+  page.rasterSize = targetSize;
+}
+
+QDomElement toXml(const Page& page, QDomDocument& doc) {
+  auto root = doc.createElement("page");
+  root.setAttribute("geometry", QString::fromLatin1(page.geometryKey));
+  root.setAttribute("model", page.model);
+  if (page.outputModel) {
+    root.setAttribute("output-model",
+                      *page.outputModel == OutputModel::DocTR ? QStringLiteral("doctr") : QStringLiteral("tesseract"));
+  }
+  root.setAttribute("confirmed", page.confirmed ? 1 : 0);
+  if (page.lastOcrAttempt == OcrAttemptStatus::TextFound) {
+    root.setAttribute("last-ocr-attempt", QStringLiteral("text-found"));
+  } else if (page.lastOcrAttempt == OcrAttemptStatus::NoText) {
+    root.setAttribute("last-ocr-attempt", QStringLiteral("no-text"));
+  } else if (page.lastOcrAttempt == OcrAttemptStatus::Failed) {
+    root.setAttribute("last-ocr-attempt", QStringLiteral("failed"));
+  }
+  if (!page.rasterSize.isEmpty()) {
+    root.setAttribute("raster-width", page.rasterSize.width());
+    root.setAttribute("raster-height", page.rasterSize.height());
+  }
+  if (page.rasterDpiX > 0 && page.rasterDpiY > 0) {
+    root.setAttribute("raster-dpi-x", page.rasterDpiX);
+    root.setAttribute("raster-dpi-y", page.rasterDpiY);
+  }
+  appendParagraphs(root, page.paragraphs, doc);
+  if (page.hasRecognitionStatistics) {
+    root.appendChild(statisticsElement(page.recognitionStatistics, doc));
+  }
+  if (!page.modelResults.empty()) {
+    auto results = doc.createElement("ocr-results");
+    for (const auto& entry : page.modelResults) {
+      results.appendChild(modelResultElement(entry.second, doc));
+    }
+    root.appendChild(results);
+  }
+  return root;
+}
+
+std::optional<Page> fromXml(const QDomElement& root) {
+  Page page;
+  page.geometryKey = root.attribute("geometry").toLatin1();
+  page.model = root.attribute("model", QStringLiteral("tesseract"));
+  if (page.model.isEmpty()) {
+    return std::nullopt;
+  }
+  if (root.hasAttribute("output-model")) {
+    const QString outputModel = root.attribute("output-model");
+    if (outputModel == QStringLiteral("tesseract")) {
+      page.outputModel = OutputModel::Tesseract;
+    } else if (outputModel == QStringLiteral("doctr")) {
+      page.outputModel = OutputModel::DocTR;
+    } else {
+      return std::nullopt;
+    }
+  }
+  bool rasterWidthOk = true;
+  bool rasterHeightOk = true;
+  bool rasterDpiXOk = true;
+  bool rasterDpiYOk = true;
+  page.rasterSize.setWidth(root.attribute("raster-width").toInt(&rasterWidthOk));
+  page.rasterSize.setHeight(root.attribute("raster-height").toInt(&rasterHeightOk));
+  page.rasterDpiX = root.attribute("raster-dpi-x").toInt(&rasterDpiXOk);
+  page.rasterDpiY = root.attribute("raster-dpi-y").toInt(&rasterDpiYOk);
+  if ((root.hasAttribute("raster-width") && (!rasterWidthOk || page.rasterSize.width() < 0))
+      || (root.hasAttribute("raster-height") && (!rasterHeightOk || page.rasterSize.height() < 0))
+      || (root.hasAttribute("raster-dpi-x") && (!rasterDpiXOk || page.rasterDpiX < 0))
+      || (root.hasAttribute("raster-dpi-y") && (!rasterDpiYOk || page.rasterDpiY < 0))) {
+    return std::nullopt;
+  }
+  page.confirmed = root.attribute("confirmed") == "1";
+  const QString lastOcrAttempt = root.attribute("last-ocr-attempt");
+  if (lastOcrAttempt == QStringLiteral("text-found")) {
+    page.lastOcrAttempt = OcrAttemptStatus::TextFound;
+  } else if (lastOcrAttempt == QStringLiteral("no-text")) {
+    page.lastOcrAttempt = OcrAttemptStatus::NoText;
+  } else if (lastOcrAttempt == QStringLiteral("failed")) {
+    page.lastOcrAttempt = OcrAttemptStatus::Failed;
+  } else if (!lastOcrAttempt.isEmpty()) {
+    return std::nullopt;
+  }
+  if (!readParagraphs(root, page.paragraphs)) {
+    return std::nullopt;
+  }
+  const auto statistics = root.firstChildElement("recognition-statistics");
+  if (!statistics.isNull()) {
+    if (!readStatistics(statistics, page.recognitionStatistics)) {
+      return std::nullopt;
+    }
+    page.hasRecognitionStatistics = true;
+    if (!root.hasAttribute("model") && statistics.attribute("ovis-attempted") == "1") {
+      page.model = QStringLiteral("tesseract+ovis3");
+    }
+  }
+  const auto results = root.firstChildElement("ocr-results");
+  for (auto resultElement = results.firstChildElement("result"); !resultElement.isNull();
+       resultElement = resultElement.nextSiblingElement("result")) {
+    OcrModelResult result;
+    if (!readModelResult(resultElement, result) || page.modelResults.find(result.model) != page.modelResults.end()) {
+      return std::nullopt;
+    }
+    page.modelResults.emplace(result.model, std::move(result));
+  }
+  const auto gpt = root.firstChildElement("gpt-6-luna");
+  if (!gpt.isNull()) {
+    OcrModelResult result;
+    if (!readModelResult(gpt, result) || page.modelResults.find(result.model) != page.modelResults.end()) {
+      return std::nullopt;
+    }
+    page.modelResults.emplace(result.model, std::move(result));
+  }
+  if (page.lastOcrAttempt == OcrAttemptStatus::TextFound && page.paragraphs.isEmpty()) {
+    return std::nullopt;
+  }
+  if (page.geometryKey.isEmpty() && hasOcrResult(page)) {
+    return std::nullopt;
+  }
+  return page;
+}
+}  // namespace document_ocr

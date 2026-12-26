@@ -10,6 +10,7 @@ class TestUxQt : public QObject {
   Q_OBJECT
  private slots:
   void testButtonClickEmitsSignal();
+  void testSelectContentRestoreSavedTargets();
   void testCheckBoxToggleChangesState();
   void testLineEditAcceptsInput();
   void testCollapsibleGroupBoxStateAndSignal();
@@ -17,4 +18,40 @@ class TestUxQt : public QObject {
   void testConfigurationDialogShowsPathsAndReloadsSettings();
   void testSingleColumnSettingUpdatesButtonState();
   void testSettingsDialogRestoresTiffCompressionDefaults();
+  void testDeviationHighlightTooltipUsesMultipleLines();
+  void testSettingsDialogSelectsPageNumberOcrModel();
+  void testSettingsDialogDiscoversOllamaModels();
+  void testDocumentOcrRasterExportControl();
+  void testDocumentOcrRasterExportWritesPngAtProjectDpi();
+  void testOutputPdfIncludesOcrTextLayer();
+  void testDocumentOcrControls();
+  void testDocumentOcrComparisonIsReadOnly();
+  void testDocumentOcrAllowsDoctrWithoutTesseract();
+  void testDocumentOcrActiveModelSelection();
+  void testDocumentOcrComparisonUsesGeometry();
+  void testDocumentOcrComparisonLargePage();
+  void testDocumentOcrConfirmationAndBatchActions();
+  void testDocumentOcrApplyDialogScopes();
+  void testDocumentOcrThumbnailStatusDistinguishesEngines();
+  void testExternalToolSettingsAndChecks();
+  void testExternalToolChecksWithPoppler();
+  void testExternalToolCheckWithTesseract();
+  void testExternalToolPlaceholderContrastInDarkTheme();
+  void testPageNumberOcrUsesConfiguredTimeout();
+  void testPageNumberOllamaUnavailableShowsError();
+  void testPageNumberManualOverrideCanBeCleared();
+  void testPageNumberRecognitionIsManualByDefaultAndCanBeRequested();
+  void testPageNumberOcrIndicatorTracksActualRecognition();
+  void testPageNumberUnnumberedPagesSkipOcr();
+  void testPageNumberUnnumberedRecognitionFeedback();
+  void testPageNumberCandidateEmphasizesNumberWithoutUnavailableText();
+  void testPageNumberSkippedRecognitionMessageIsTemporary();
+  void testPageNumberImageViewContextMenuAndXShortcut();
+  void testPageNumberApplyDialogDefaults();
+  void testOutputApplyDialogDefaults();
+  void testPageNumberRegionApplyAndProjectRoundTrip();
+  void testPageNumberRegionSaveDialogCanSaveCurrentPageWithoutOcr();
+  void testPageNumberStatisticsSummarizeProjectResults();
+  void testPageNumberStatisticsDistinguishPages();
+  void testPageNumberThumbnailColorsAndMarkers();
 };

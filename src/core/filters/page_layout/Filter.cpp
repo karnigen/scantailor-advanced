@@ -5,8 +5,7 @@
 #include "Filter.h"
 
 #include <OrderByDeviationProvider.h>
-#include <filters/output/CacheDrivenTask.h>
-#include <filters/output/Task.h>
+#include <filters/dewarp/Filter.h>
 
 #include <utility>
 
@@ -168,7 +167,7 @@ void Filter::setContentBox(const PageId& pageId,
   const QSizeF contentSizeMm(Utils::calcRectSizeMM(xform, contentRect));
   const QSizeF pageBoundarySizeMM = pageBoundaryEnabled ? Utils::calcRectSizeMM(xform, pageRect) : QSizeF();
   m_settings->updateContentSizeAndGetParams(pageId, pageRect, contentRect, contentSizeMm, pageBoundaryEnabled,
-                                            pageBoundarySizeMM);
+                                            pageBoundarySizeMM, nullptr, nullptr, &xform);
 }
 
 void Filter::invalidateContentBox(const PageId& pageId) {
@@ -181,15 +180,20 @@ bool Filter::checkReadyForOutput(const ProjectPages& pages, const PageId* ignore
 }
 
 std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
-                                         std::shared_ptr<output::Task> nextTask,
+                                         std::shared_ptr<dewarp::Task> nextTask,
                                          const bool batch,
                                          const bool debug) {
   return std::make_shared<Task>(std::static_pointer_cast<Filter>(shared_from_this()), std::move(nextTask), m_settings,
                                 pageId, batch, debug);
 }
 
-std::shared_ptr<CacheDrivenTask> Filter::createCacheDrivenTask(std::shared_ptr<output::CacheDrivenTask> nextTask) {
-  return std::make_shared<CacheDrivenTask>(std::move(nextTask), m_settings);
+std::shared_ptr<CacheDrivenTask> Filter::createCacheDrivenTask(
+    std::shared_ptr<dewarp::CacheDrivenTask> nextTask,
+    const bool highlightMarginDeviation,
+    std::shared_ptr<page_number::Settings> pageNumberSettings,
+    std::vector<PageId> orderedPageIds) {
+  return std::make_shared<CacheDrivenTask>(std::move(nextTask), m_settings, highlightMarginDeviation,
+                                           std::move(pageNumberSettings), std::move(orderedPageIds));
 }
 
 void Filter::loadDefaultSettings(const PageInfo& pageInfo) {
@@ -201,5 +205,21 @@ void Filter::loadDefaultSettings(const PageInfo& pageInfo) {
 
 OptionsWidget* Filter::optionsWidget() {
   return m_optionsWidget.get();
+}
+
+Filter::SavedPageSettings Filter::savedPageSettings(const PageId& pageId) const {
+  return {m_settings->getHardMarginsMM(pageId), m_settings->getPageAlignment(pageId),
+          m_settings->isPageAutoMarginsEnabled(pageId)};
+}
+
+void Filter::restorePageSettings(const PageId& pageId, const SavedPageSettings& settings) {
+  m_settings->setPageAutoMarginsEnabled(pageId, false);
+  m_settings->setPageAlignment(pageId, settings.alignment);
+  m_settings->setHardMarginsMM(pageId, settings.hardMargins);
+  m_settings->setPageAutoMarginsEnabled(pageId, settings.autoMargins);
+}
+
+void Filter::setRestoreSavedPageIds(const std::set<PageId>& savedPageIds, const std::set<PageId>& changedPageIds) {
+  m_optionsWidget->setRestoreSavedPageIds(savedPageIds, changedPageIds);
 }
 }  // namespace page_layout

@@ -11,6 +11,8 @@ class QDomElement;
 namespace output {
 class OutputProcessingParams {
  public:
+  enum PolarityMode { POLARITY_AUTO, POLARITY_BLACK_ON_WHITE, POLARITY_WHITE_ON_BLACK };
+
   OutputProcessingParams();
 
   explicit OutputProcessingParams(const QDomElement& el);
@@ -29,8 +31,16 @@ class OutputProcessingParams {
 
   void setBlackOnWhiteSetManually(bool blackOnWhiteSetManually);
 
+  PolarityMode getPolarityMode() const;
+
+  void setPolarityMode(PolarityMode polarityMode);
+
+  bool hasPolarityMode() const;
+
  private:
   bool m_autoZonesFound;
+  PolarityMode m_polarityMode;
+  bool m_hasPolarityMode;
   bool m_blackOnWhiteSetManually;
 };
 
@@ -49,5 +59,19 @@ inline bool OutputProcessingParams::isBlackOnWhiteSetManually() const {
 
 inline void OutputProcessingParams::setBlackOnWhiteSetManually(bool blackOnWhiteSetManually) {
   OutputProcessingParams::m_blackOnWhiteSetManually = blackOnWhiteSetManually;
+}
+
+inline OutputProcessingParams::PolarityMode OutputProcessingParams::getPolarityMode() const {
+  return m_polarityMode;
+}
+
+inline void OutputProcessingParams::setPolarityMode(PolarityMode polarityMode) {
+  m_polarityMode = polarityMode;
+  m_hasPolarityMode = true;
+  m_blackOnWhiteSetManually = polarityMode != POLARITY_AUTO;
+}
+
+inline bool OutputProcessingParams::hasPolarityMode() const {
+  return m_hasPolarityMode;
 }
 }  // namespace output

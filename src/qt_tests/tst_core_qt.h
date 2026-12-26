@@ -16,6 +16,12 @@ class TestCoreQt : public QObject {
   void testPageSizePresetsApplyPhysicalDimensions();
   void testPageSizePresetNameMatchesEitherOrientation();
   void testPageDimensionsCommitAfterEditing();
+  void testContentBoxDoesNotResizePage_data();
+  void testContentBoxDoesNotResizePage();
+  void testCustomPageDimensionsRemainFixed();
+  void testPageLayoutRestoreSavedSettings();
+  void testEnablingPageBoundaryConstrainsContent();
+  void testStoredContentIsConstrainedToPage();
   void testUtilsDoubleToString();
   void testSmartFilenameOrdering();
   void testSignalSpy();

@@ -7,11 +7,26 @@
 
 #include <foundation/NonCopyable.h>
 
+#include <QProcessEnvironment>
 #include <QSize>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 
 #include "SettingsStore.h"
+
+struct ExternalToolSettings {
+  QString tesseract;
+  QString tessdata;
+  QString pdfImages;
+  QString pdfToCairo;
+  QString doctr;
+
+  QString tesseractExecutable() const;
+  QString doctrExecutable() const;
+  QProcessEnvironment tesseractEnvironment() const;
+  QProcessEnvironment pdfEnvironment() const;
+};
 
 class ApplicationSettings {
   DECLARE_NON_COPYABLE(ApplicationSettings)
@@ -96,6 +111,37 @@ class ApplicationSettings {
 
   void setLanguage(const QString& language);
 
+  QString getPageNumberOcrModel() const;
+
+  bool setPageNumberOcrModel(const QString& model);
+
+  int getPageNumberOcrTimeoutSeconds() const;
+
+  bool setPageNumberOcrTimeoutSeconds(int timeoutSeconds);
+
+  bool isPageNumberOcrLocalOnly() const;
+
+  bool setPageNumberOcrLocalOnly(bool enabled);
+
+  QString getOllamaHost() const;
+
+  bool setOllamaHost(const QString& host);
+
+  int getOllamaPort() const;
+
+  bool setOllamaPort(int port);
+
+  QStringList getOllamaModels() const;
+
+  void setOllamaModels(const QStringList& models);
+
+  QStringList getOllamaLocalModels() const;
+
+  void setOllamaLocalModels(const QStringList& models);
+
+  ExternalToolSettings getExternalToolSettings() const;
+  bool setExternalToolSettings(const ExternalToolSettings& tools);
+
   QString getUnits() const;
 
   void setUnits(const QString& units);
@@ -145,6 +191,10 @@ class ApplicationSettings {
   static const QSizeF DEFAULT_MAX_LOGICAL_THUMBNAIL_SIZE;
   static const bool DEFAULT_SINGLE_COLUMN_THUMBNAIL_DISPLAY;
   static const QString DEFAULT_LANGUAGE;
+  static const QString DEFAULT_PAGE_NUMBER_OCR_MODEL;
+  static const int DEFAULT_PAGE_NUMBER_OCR_TIMEOUT_SECONDS;
+  static const bool DEFAULT_PAGE_NUMBER_OCR_LOCAL_ONLY;
+  static const QString DEFAULT_OLLAMA_HOST;
   static const QString DEFAULT_UNITS;
   static const QString DEFAULT_PROFILE;
   static const bool DEFAULT_SHOW_CANCELING_SELECTION_QUESTION;
@@ -168,6 +218,13 @@ class ApplicationSettings {
   static const QString MAX_LOGICAL_THUMBNAIL_SIZE_KEY;
   static const QString SINGLE_COLUMN_THUMBNAIL_DISPLAY_KEY;
   static const QString LANGUAGE_KEY;
+  static const QString PAGE_NUMBER_OCR_MODEL_KEY;
+  static const QString PAGE_NUMBER_OCR_TIMEOUT_SECONDS_KEY;
+  static const QString PAGE_NUMBER_OCR_LOCAL_ONLY_KEY;
+  static const QString OLLAMA_HOST_KEY;
+  static const QString OLLAMA_PORT_KEY;
+  static const QString OLLAMA_MODELS_KEY;
+  static const QString OLLAMA_LOCAL_MODELS_KEY;
   static const QString UNITS_KEY;
   static const QString CURRENT_PROFILE_KEY;
   static const QString SHOW_CANCELING_SELECTION_QUESTION_KEY;

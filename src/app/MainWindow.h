@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <QHash>
 #include <QMainWindow>
 #include <QObjectCleanupHandler>
 #include <QPointer>
@@ -12,6 +13,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <atomic>
+#include <cstddef>
 #include <deque>
 #include <filesystem>
 #include <functional>
@@ -27,8 +29,10 @@
 #include "NonCopyable.h"
 #include "OutputFileNameGenerator.h"
 #include "PageId.h"
+#include "PageInfo.h"
 #include "PageRange.h"
 #include "PageView.h"
+#include "ProjectSettingsSnapshot.h"
 #include "SelectedPage.h"
 #include "StatusBarPanel.h"
 #include "ThumbnailSequence.h"
@@ -36,6 +40,7 @@
 
 class AbstractFilter;
 class AbstractRelinker;
+class QImage;
 class ThumbnailPixmapCache;
 class ProjectPages;
 class PageSequence;
@@ -46,12 +51,18 @@ class FilterOptionsWidget;
 class ProcessingIndicationWidget;
 class ImageInfo;
 class ImageViewBase;
-class PageInfo;
 class QStackedLayout;
 class QThread;
 class WorkerThreadPool;
 class ProjectReader;
 class DebugImages;
+class QDialog;
+class QDirIterator;
+class QActionGroup;
+class QMenu;
+class QLabel;
+class QProgressBar;
+class QPushButton;
 class ContentBoxPropagator;
 class PageOrientationPropagator;
 class ProjectCreationContext;
@@ -61,6 +72,9 @@ class TabbedDebugImages;
 class ProcessingTaskQueue;
 class FixDpiDialog;
 class OutOfMemoryDialog;
+namespace document_ocr {
+enum class OutputModel;
+}
 class QLineF;
 class QProcess;
 class QProgressDialog;
@@ -102,9 +116,13 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   static bool isPathWithinDirectory(const QString& path, const QString& directory);
 
+  QString projectDirectoryPath() const;
+
   void warnAboutExternalImages();
 
   void navigatePages(int pageSteps, int pageStepSize);
+  void applyTheme(const QString& theme);
+  void updateThemeMenu();
 
  private slots:
 
@@ -153,9 +171,51 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void switchFilter6();
 
+  void switchFilter7();
+
   void pageOrderingChanged(int idx);
 
   void reloadRequested();
+
+  void projectSettingsChanged();
+
+  void restoreSavedSelectContentSettings(const std::set<PageId>& pages);
+
+  void restoreSavedPageLayoutSettings(const std::set<PageId>& pages);
+
+  void savePageNumberRegions(const std::set<PageId>& pages, bool clearOutputDirectory);
+
+  void requestPageNumberRecognition(const PageId& pageId);
+
+  void showDocumentOcrRecognitionDialog();
+  void showDocumentOcrDoctrRecognitionDialog();
+  void showDocumentOcrRecognitionDialogFor(bool doctr);
+
+  void showDocumentOcrApplyDialog();
+  void setDocumentOcrOutputModel(document_ocr::OutputModel model);
+
+  void showDocumentOcrRasterExportDialog();
+
+  QString documentOcrRasterExportDisplayPath(const QString& outputDirectory) const;
+
+  void requestDocumentOcrRecognition(const std::set<PageId>& pages,
+                                     bool doctr = false,
+                                     bool skipExistingResults = true);
+
+  void requestDocumentOcrRasterExport(const std::set<PageId>& pages, bool clearExistingPngs = false);
+
+  void cancelDocumentOcrRasterExport();
+  void closeDocumentOcrRasterExportDialog();
+  void updateDocumentOcrRasterExportProgress();
+  void scanDocumentOcrRasterExportDiskUsage();
+  void recordDocumentOcrRasterExportPng(const QString& path);
+  void updateDocumentOcrRasterExportDiskUsage();
+  void finishDocumentOcrRasterExport(bool cancelled);
+
+  void feedDocumentOcrRecognitionQueue();
+
+  void updateDocumentOcrRecognitionControls();
+  void updateDocumentOcrConfirmationStats();
 
   void startBatchProcessing();
 
@@ -233,6 +293,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   static void removeWidgetsFromLayout(QLayout* layout);
   void disconnectFilterOptionsWidget();
+  void showSettingsDialog(bool pageNumberOcrTab);
+  void openPageNumberOcrSettingsDialog();
 
   struct SavedMainAreaViewState {
     double zoom = 1.0;
@@ -308,6 +370,16 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void updateProjectModifiedState();
 
+  void updateProjectModifiedIndicator();
+
+  void scheduleProjectSettingsCheck();
+
+  bool updateSavedSettingsIndicators(const ProjectSettingsSnapshot& currentSettings);
+
+  void updateSelectContentRestoreState(const std::set<PageId>& changedPages);
+
+  void updatePageLayoutRestoreState(const std::set<PageId>& changedPages);
+
   bool isBelowSelectContent() const;
 
   bool isBelowSelectContent(int filterIdx) const;
@@ -322,9 +394,21 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void updateMainArea();
 
+  void scheduleFilterStatusRefresh();
+
+  void refreshFilterStatuses();
+
   bool checkReadyForOutput(const PageId* ignore = nullptr) const;
 
+  int countOutputPagesNeedingProcessing(const PageSequence& pages);
+
   void loadPageInteractive(const PageInfo& page);
+
+  void feedPageNumberRecognitionQueue();
+
+  void updatePageNumberRecognitionControls();
+
+  void cancelPageNumberRecognitionQueue();
 
   void updateWindowTitle();
 
@@ -344,9 +428,20 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void eraseOutputFiles(const std::set<PageId>& pages);
 
-  BackgroundTaskPtr createCompositeTask(const PageInfo& page, int lastFilterIdx, bool batch, bool debug);
+  BackgroundTaskPtr createCompositeTask(const PageInfo& page,
+                                        int lastFilterIdx,
+                                        bool batch,
+                                        bool debug,
+                                        QString pageNumberRegionOutputPath = {},
+                                        bool forcePageNumberRecognition = false,
+                                        bool forceDocumentOcrRecognition = false,
+                                        QString documentOcrRasterOutputPath = {},
+                                        bool forceDocumentOcrDoctrRecognition = false,
+                                        bool skipExistingDocumentOcrResults = false);
 
   std::shared_ptr<CompositeCacheDrivenTask> createCompositeCacheDrivenTask(int lastFilterIdx);
+
+  bool isOutputCacheCurrent(const PageInfo& page);
 
   void createBatchProcessingWidget();
 
@@ -373,15 +468,52 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   QSizeF m_maxLogicalThumbSize;
   std::shared_ptr<ProjectPages> m_pages;
   std::shared_ptr<StageSequence> m_stages;
+  std::optional<ProjectSettingsSnapshot> m_savedProjectSettings;
+  SelectedPage m_savedSelectedPage;
+  std::set<PageId> m_projectSettingsChangedPages;
+  std::vector<bool> m_changedFilterSettings;
   std::filesystem::path m_projectFile;
   OutputFileNameGenerator m_outFileNameGen;
   std::shared_ptr<ThumbnailPixmapCache> m_thumbnailCache;
   std::unique_ptr<ThumbnailSequence> m_thumbSequence;
   std::unique_ptr<WorkerThreadPool> m_workerThreadPool;
   std::unique_ptr<ProcessingTaskQueue> m_batchQueue;
+  std::unique_ptr<ProcessingTaskQueue> m_pageNumberRecognitionQueue;
+  std::unique_ptr<WorkerThreadPool> m_pageNumberRecognitionWorkerPool;
+  std::unique_ptr<ProcessingTaskQueue> m_documentOcrRecognitionQueue;
+  std::unique_ptr<WorkerThreadPool> m_documentOcrRecognitionWorkerPool;
+  bool m_pageNumberRegionExportInProgress = false;
+  std::size_t m_pageNumberRegionExportCount = 0;
+  QString m_pageNumberRegionOutputDirectory;
   QStringList m_batchFailures;
   QStringList m_batchSkippedPages;
   std::unique_ptr<ProcessingTaskQueue> m_interactiveQueue;
+  BackgroundTaskPtr m_activePageNumberRecognitionTask;
+  std::set<PageId> m_pageNumberRecognitionPages;
+  BackgroundTaskPtr m_activeDocumentOcrRecognitionTask;
+  std::deque<PageInfo> m_documentOcrPendingPages;
+  std::set<PageId> m_documentOcrRecognitionPages;
+  int m_documentOcrRecognitionTotal = 0;
+  int m_documentOcrRecognitionCompleted = 0;
+  bool m_documentOcrDoctrRecognition = false;
+  bool m_documentOcrSkipExistingResults = true;
+  int m_documentOcrRecognitionSkipped = 0;
+  int m_documentOcrRecognitionFailed = 0;
+  QString m_documentOcrRasterExportDirectory;
+  QStringList m_documentOcrRasterExportFailures;
+  bool m_documentOcrRasterExportInProgress = false;
+  bool m_documentOcrRasterExportCancelled = false;
+  QPointer<QDialog> m_documentOcrRasterExportDialog;
+  QPointer<QLabel> m_documentOcrRasterExportProgressLabel;
+  QPointer<QProgressBar> m_documentOcrRasterExportProgressBar;
+  QPointer<QPushButton> m_documentOcrRasterExportCancelButton;
+  QPointer<QLabel> m_documentOcrRasterExportOutputPathLabel;
+  QPointer<QLabel> m_documentOcrRasterExportDiskUsageLabel;
+  std::unique_ptr<QDirIterator> m_documentOcrRasterExportSizeIterator;
+  QHash<QString, qint64> m_documentOcrRasterExportPngSizes;
+  qint64 m_documentOcrRasterExportDiskBytes = 0;
+  bool m_documentOcrRasterExportDiskScanComplete = false;
+  bool m_documentOcrRasterExportDiskSizeReadError = false;
   std::weak_ptr<BackgroundTask> m_interactiveTask;
   QStackedLayout* m_imageFrameLayout;
   QStackedLayout* m_optionsFrameLayout;
@@ -401,10 +533,14 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   QObjectCleanupHandler m_optionsWidgetCleanup;
   QObjectCleanupHandler m_imageWidgetCleanup;
   std::unique_ptr<OutOfMemoryDialog> m_outOfMemoryDialog;
+  QMenu* m_viewMenu = nullptr;
+  QActionGroup* m_themeMenuActionGroup = nullptr;
   std::filesystem::path m_initialDirectory;
   int m_curFilter;
   int m_pendingFilter = -1;
   bool m_waitingForCancelledTasks = false;
+  bool m_filterStatusRefreshQueued = false;
+  bool m_filterStatusRefreshAfterInteractiveTask = false;
   bool m_finishingCancelledTasks = false;
   bool m_reconcileContent = false;
   std::set<ImageId> m_dirtyContentImages;
@@ -417,6 +553,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   QTimer m_autoSaveTimer;
   QTimer m_projectModifiedTimer;
   bool m_projectModified = false;
+  bool m_projectPagesModified = false;
+  bool m_projectSettingsModified = false;
   StatusBarPanel* m_statusBarPanel;
   QActionGroup* m_unitsMenuActionGroup;
   int m_thumbnailNavigationWheelDelta = 0;

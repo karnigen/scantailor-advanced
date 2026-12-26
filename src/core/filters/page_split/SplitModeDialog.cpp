@@ -38,6 +38,8 @@ SplitModeDialog::SplitModeDialog(QWidget* const parent,
     selectedPagesHint->setEnabled(false);
     everyOtherSelectedRB->setEnabled(false);
     everyOtherSelectedHint->setEnabled(false);
+  } else {
+    selectedPagesRB->setChecked(true);
   }
 
   layoutTypeLabel->setPixmap(iconFor(m_layoutType).pixmap(32, 32));

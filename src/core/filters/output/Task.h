@@ -24,6 +24,10 @@ class QSize;
 class QImage;
 class Dpi;
 
+namespace document_ocr {
+class Task;
+}
+
 namespace imageproc {
 class BinaryImage;
 }
@@ -43,7 +47,8 @@ class Task {
        const OutputFileNameGenerator& outFileNameGen,
        ImageViewTab lastTab,
        bool batch,
-       bool debug);
+       bool debug,
+       std::shared_ptr<document_ocr::Task> next = {});
 
   virtual ~Task();
 
@@ -63,5 +68,6 @@ class Task {
   ImageViewTab m_lastTab;
   bool m_batchProcessing;
   bool m_debug;
+  std::shared_ptr<document_ocr::Task> m_next;
 };
 }  // namespace output

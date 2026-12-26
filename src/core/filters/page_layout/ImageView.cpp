@@ -600,7 +600,7 @@ void ImageView::recalcBoxesAndFit(const Margins& marginsMm) {
   const std::unique_ptr<Params> params(m_settings->getPageParams(m_pageId));
   Margins hardMarginsMm(constrainHardMarginsMM(marginsMm, *params, contentPolyMm));
   if (!marginsEqual(hardMarginsMm, marginsMm)) {
-    m_settings->setHardMarginsMM(m_pageId, hardMarginsMm);
+    m_settings->setHardMarginsMM(m_pageId, hardMarginsMm, false);
     m_aggregateHardSizeMM = m_settings->getAggregateHardSizeMM();
     emit marginsSetLocally(hardMarginsMm);
   }
@@ -729,6 +729,7 @@ void ImageView::recalcOuterRect() {
 
 ImageView::AggregateSizeChanged ImageView::commitHardMargins(const Margins& marginsMm) {
   m_settings->setHardMarginsMM(m_pageId, marginsMm);
+  emit placementWarningAcknowledged();
   m_aggregateHardSizeMM = m_settings->getAggregateHardSizeMM();
 
   AggregateSizeChanged changed = AGGREGATE_SIZE_UNCHANGED;

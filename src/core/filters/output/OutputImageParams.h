@@ -63,6 +63,10 @@ class OutputImageParams {
 
   void setBlackOnWhite(bool blackOnWhite);
 
+  const QByteArray& pageWarpKey() const { return m_pageWarpKey; }
+
+  void setPageWarpKey(const QByteArray& key) { m_pageWarpKey = key; }
+
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
   /**
@@ -145,6 +149,7 @@ class OutputImageParams {
 
   /** Whether the page has dark content on light background */
   bool m_blackOnWhite;
+  QByteArray m_pageWarpKey;
 };
 
 

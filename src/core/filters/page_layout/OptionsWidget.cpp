@@ -8,18 +8,23 @@
 #include <UnitsProvider.h>
 #include <core/IconProvider.h>
 
+#include <QAction>
 #include <QFont>
 #include <QGridLayout>
 #include <QIntValidator>
 #include <QLineEdit>
+#include <QMenu>
 #include <QTextDocument>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
 #include <utility>
 
 #include "../../Utils.h"
 #include "ApplyDialog.h"
 #include "ApplyMarginsDialog.h"
+#include "Params.h"
 #include "ProjectPages.h"
 #include "Settings.h"
 #include "SettingsStore.h"
@@ -34,6 +39,9 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
       m_pages(std::move(pages)),
       m_pageSelectionAccessor(pageSelectionAccessor),
       m_sourceDpiFocusWidget(nullptr),
+      m_restoreCurrentPageAction(nullptr),
+      m_restoreSelectedPagesAction(nullptr),
+      m_restoreChangedPagesAction(nullptr),
       m_leftRightLinked(true),
       m_topBottomLinked(true),
       m_alignmentButtonGroup(nullptr),
@@ -46,6 +54,17 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   }
 
   setupUi(this);
+  auto* restoreMenu = new QMenu(restoreSavedBtn);
+  m_restoreCurrentPageAction = restoreMenu->addAction(tr("Current Page"));
+  m_restoreSelectedPagesAction = restoreMenu->addAction(tr("Selected Pages"));
+  m_restoreChangedPagesAction = restoreMenu->addAction(tr("All Changed Pages"));
+  restoreSavedBtn->setMenu(restoreMenu);
+  restoreSavedBtn->setPopupMode(QToolButton::InstantPopup);
+  connect(m_restoreCurrentPageAction, &QAction::triggered, this, &OptionsWidget::restoreCurrentPage);
+  connect(m_restoreSelectedPagesAction, &QAction::triggered, this, &OptionsWidget::restoreSelectedPages);
+  connect(m_restoreChangedPagesAction, &QAction::triggered, this, &OptionsWidget::restoreChangedPages);
+  connect(restoreMenu, &QMenu::aboutToShow, this, &OptionsWidget::updateRestoreSavedActions);
+
   m_zeroMarginsBtn = new QToolButton(this);
   m_zeroMarginsBtn->setText(QStringLiteral("0"));
   m_zeroMarginsBtn->setToolTip(tr("Set all four margins to zero."));
@@ -93,9 +112,17 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   }
 
   setupUiConnections();
+  updateRestoreSavedActions();
 }
 
 OptionsWidget::~OptionsWidget() = default;
+
+void OptionsWidget::setRestoreSavedPageIds(const std::set<PageId>& savedPageIds,
+                                           const std::set<PageId>& changedPageIds) {
+  m_savedPageIds = savedPageIds;
+  m_changedPageIds = changedPageIds;
+  updateRestoreSavedActions();
+}
 
 void OptionsWidget::preUpdateUI(const PageInfo& pageInfo, const Margins& marginsMm, const Alignment& alignment) {
   commitSourceDpiIfValid();
@@ -104,6 +131,7 @@ void OptionsWidget::preUpdateUI(const PageInfo& pageInfo, const Margins& margins
   auto block = m_connectionManager.getScopedBlock();
 
   m_pageId = pageInfo.id();
+  updateRestoreSavedActions();
   m_dpi = pageInfo.metadata().dpi();
   m_sourceImagePixelSize = pageInfo.metadata().size();
   m_marginsMM = marginsMm;
@@ -169,6 +197,8 @@ void OptionsWidget::postUpdateUI() {
   alignmentGroup->setEnabled(true);
 
   m_marginsMM = m_settings->getHardMarginsMM(m_pageId);
+  const std::unique_ptr<Params> params(m_settings->getPageParams(m_pageId));
+  placementWarning->setVisible(params && params->hasPlacementWarning());
   updateMarginsDisplay();
   updateSourceDpiDisplay();
 
@@ -188,6 +218,10 @@ void OptionsWidget::marginsSetExternally(const Margins& marginsMm) {
   }
 
   updateMarginsDisplay();
+}
+
+void OptionsWidget::acknowledgePlacementWarning() {
+  placementWarning->hide();
 }
 
 void OptionsWidget::onUnitsChanged(Units units) {
@@ -480,6 +514,61 @@ void OptionsWidget::applyAlignment(const std::set<PageId>& pages, const bool cop
   emit invalidateAllThumbnails();
 }
 
+void OptionsWidget::restoreCurrentPage() {
+  if (m_savedPageIds.find(m_pageId) != m_savedPageIds.end()) {
+    emit restoreSavedRequested({m_pageId});
+  }
+}
+
+void OptionsWidget::restoreSelectedPages() {
+  std::set<PageId> pages;
+  for (const PageId& pageId : m_pageSelectionAccessor.selectedPages()) {
+    if (m_savedPageIds.find(pageId) != m_savedPageIds.end()) {
+      pages.insert(pageId);
+    }
+  }
+  if (!pages.empty()) {
+    emit restoreSavedRequested(pages);
+  }
+}
+
+void OptionsWidget::restoreChangedPages() {
+  std::set<PageId> pages;
+  for (const PageId& pageId : m_changedPageIds) {
+    if (m_savedPageIds.find(pageId) != m_savedPageIds.end()) {
+      pages.insert(pageId);
+    }
+  }
+  if (!pages.empty()) {
+    emit restoreSavedRequested(pages);
+  }
+}
+
+void OptionsWidget::updateRestoreSavedActions() {
+  if (!m_restoreCurrentPageAction) {
+    return;
+  }
+
+  const bool currentPageCanBeRestored = m_savedPageIds.find(m_pageId) != m_savedPageIds.end();
+  m_restoreCurrentPageAction->setEnabled(currentPageCanBeRestored);
+
+  bool selectedPagesCanBeRestored = false;
+  if (!m_savedPageIds.empty()) {
+    const std::set<PageId> selectedPages = m_pageSelectionAccessor.selectedPages();
+    selectedPagesCanBeRestored = std::any_of(selectedPages.begin(), selectedPages.end(), [this](const PageId& pageId) {
+      return m_savedPageIds.find(pageId) != m_savedPageIds.end();
+    });
+  }
+  m_restoreSelectedPagesAction->setEnabled(selectedPagesCanBeRestored);
+
+  const bool changedPagesCanBeRestored
+      = std::any_of(m_changedPageIds.begin(), m_changedPageIds.end(),
+                    [this](const PageId& pageId) { return m_savedPageIds.find(pageId) != m_savedPageIds.end(); });
+  m_restoreChangedPagesAction->setEnabled(changedPagesCanBeRestored);
+
+  restoreSavedBtn->setEnabled(currentPageCanBeRestored || selectedPagesCanBeRestored || changedPagesCanBeRestored);
+}
+
 void OptionsWidget::freezeAggregateHardSizeToggled(const bool checked) {
   m_settings->setAggregateHardSizeFrozen(checked);
   emit aggregateHardSizeChanged();
@@ -734,12 +823,12 @@ void OptionsWidget::decorateSourceDpiField(QLineEdit* field, const ImageMetadata
       break;
     case ImageMetadata::DPI_TOO_SMALL:
       field->setToolTip(
-          tr("DPI is too small. Even if it's correct, you are not going to get acceptable results with it."));
+          tr("DPI is too small.\nEven if it's correct, you are not going to get acceptable results with it."));
       break;
     case ImageMetadata::DPI_TOO_SMALL_FOR_THIS_PIXEL_SIZE:
       field->setToolTip(
-          tr("An extremely low DPI value. That might correspond to a very large paper size for the pixel size in "
-             "question."));
+          tr("An extremely low DPI value.\n"
+             "That might correspond to a very large paper size for the pixel size in question."));
       break;
     default:
       field->setToolTip(QString());

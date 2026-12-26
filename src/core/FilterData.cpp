@@ -7,6 +7,7 @@
 #include <Grayscale.h>
 
 #include "Dpm.h"
+#include "filters/dewarp/PageWarp.h"
 
 using namespace imageproc;
 
@@ -17,7 +18,15 @@ FilterData::FilterData(const FilterData& other, const ImageTransformation& xform
     : m_origImage(other.m_origImage),
       m_grayImage(other.m_grayImage),
       m_xform(xform),
-      m_imageParams(other.m_imageParams) {}
+      m_imageParams(other.m_imageParams),
+      m_warp(other.m_warp) {}
+
+FilterData::FilterData(const FilterData& other, const QImage& image, std::shared_ptr<const dewarp::PageWarp> warp)
+    : m_origImage(image),
+      m_grayImage(toGrayscale(image)),
+      m_xform(warp->xform()),
+      m_imageParams(other.m_imageParams),
+      m_warp(std::move(warp)) {}
 
 FilterData::FilterData(const FilterData& other) = default;
 

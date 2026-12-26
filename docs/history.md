@@ -346,6 +346,9 @@ has't been moved due to dirty realization. Their functionality is fully covered 
 * #### Guides
   This feature gives you a more flexible and precise way of positioning content in the page layout.
   These are horizontal or vertical lines you can display on a page at the margins stage \(when aligning enabled\).  
+  After a content box change, manual alignment axes retain the image position relative to the guides when possible.
+  Auto Margins and automatic or original alignment axes retain their existing behavior. If the new content cannot fit
+  at the previous position, the closest available position is used and Margins shows a warning.
   *Note: Guides are adaptive to the page soft margins, i.e. when the latter changed the guides on the page
   are automatically adjusted to match the new content position without requiring any manual re-adjusting.*
   

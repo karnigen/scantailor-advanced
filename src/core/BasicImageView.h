@@ -19,6 +19,11 @@ class BasicImageView : public ImageViewBase {
                           const ImagePixmapUnion& downscaledImage = ImagePixmapUnion(),
                           const Margins& margins = Margins());
 
+  BasicImageView(const QImage& image,
+                 const ImagePixmapUnion& downscaledImage,
+                 const ImagePresentation& presentation,
+                 const Margins& margins = Margins());
+
   ~BasicImageView() override;
 
  private:

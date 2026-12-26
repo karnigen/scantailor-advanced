@@ -8,6 +8,7 @@
 #include <GrayImage.h>
 #include <Transform.h>
 
+#include <QMessageBox>
 #include <QPainter>
 #include <QPointer>
 #include <functional>
@@ -23,6 +24,7 @@
 #include "Settings.h"
 #include "Zone.h"
 #include "ZoneSet.h"
+#include "filters/dewarp/PageWarp.h"
 
 namespace output {
 static const QRgb maskColor = 0xff587ff4;
@@ -80,14 +82,16 @@ PictureZoneEditor::PictureZoneEditor(const QImage& image,
                                      const QTransform& imageToVirt,
                                      const QPolygonF& virtDisplayArea,
                                      const PageId& pageId,
-                                     std::shared_ptr<Settings> settings)
+                                     std::shared_ptr<Settings> settings,
+                                     std::shared_ptr<const dewarp::PageWarp> warp)
     : ZoneEditorBase(image, downscaledImage, ImagePresentation(imageToVirt, virtDisplayArea), OutputMargins()),
       m_dragHandler(*this),
       m_zoomHandler(*this),
       m_origPictureMask(pictureMask),
       m_pictureMaskAnimationPhase(270),
       m_pageId(pageId),
-      m_settings(std::move(settings)) {
+      m_settings(std::move(settings)),
+      m_warp(std::move(warp)) {
   zones().setDefaultProperties(m_settings->defaultPictureZoneProperties());
 
   setMouseTracking(true);
@@ -115,7 +119,10 @@ PictureZoneEditor::PictureZoneEditor(const QImage& image,
   m_pictureMaskRebuildTimer.setInterval(150);
 
   for (const Zone& zone : m_settings->pictureZonesForPage(pageId)) {
-    auto spline = std::make_shared<EditableSpline>(zone.spline());
+    auto spline = std::make_shared<EditableSpline>(
+        m_warp
+            ? dewarp::PageWarp::mapZone(zone.spline(), [this](const QPointF& point) { return m_warp->toPage(point); })
+            : zone.spline());
     zones().addZone(spline, zone.properties());
   }
 }
@@ -301,8 +308,20 @@ void PictureZoneEditor::showPropertiesDialog(const EditableZoneSet::Zone& zone) 
 void PictureZoneEditor::commitZones() {
   ZoneSet zones;
 
-  for (const EditableZoneSet::Zone& zone : this->zones()) {
-    zones.add(Zone(*zone.spline(), *zone.properties()));
+  try {
+    for (const EditableZoneSet::Zone& zone : this->zones()) {
+      if (m_warp) {
+        zones.add(Zone(dewarp::PageWarp::mapZone(SerializableSpline(*zone.spline()),
+                                                 [this](const QPointF& point) { return m_warp->toSource(point); }),
+                       *zone.properties()));
+      } else {
+        zones.add(Zone(*zone.spline(), *zone.properties()));
+      }
+    }
+  } catch (const std::invalid_argument&) {
+    QMessageBox::warning(this, tr("Picture Zones"),
+                         tr("The zone extends beyond the valid dewarp area. Move it inside the page."));
+    return;
   }
 
   m_settings->setPictureZones(m_pageId, zones);

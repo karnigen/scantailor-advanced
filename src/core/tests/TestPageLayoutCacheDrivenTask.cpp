@@ -6,6 +6,7 @@
 #include "../filters/page_layout/Settings.h"
 
 #include <Dpi.h>
+#include <FilterStatusCollector.h>
 #include <ImageId.h>
 #include <ImageTransformation.h>
 #include <PageId.h>
@@ -36,4 +37,25 @@ TEST_CASE("PageLayoutCacheDrivenTaskTestSuite / preview geometry does not overwr
   CHECK(currentParams->pageRect() == workerPageRect);
   CHECK(currentParams->contentRect() == workerContentRect);
   CHECK(currentParams->contentSizeMM() == workerContentSize);
+}
+
+TEST_CASE("PageLayoutCacheDrivenTaskTestSuite / placement warning appears in stage status") {
+  const auto settings = std::make_shared<page_layout::Settings>();
+  const PageId pageId(ImageId("/warning.tif", 0), PageId::SINGLE_PAGE);
+  const QRectF pageRect(0, 0, 200, 200);
+  const QRectF contentRect(30, 30, 100, 100);
+  settings->setPageParams(pageId, page_layout::Params(Margins(0, 0, 0, 0), pageRect, contentRect, QSizeF(10, 10),
+                                                      page_layout::Alignment(), false, true, QSizeF(20, 20), true));
+  PageInfo pageInfo;
+  pageInfo.setId(pageId);
+  const ImageTransformation xform(QRectF(0, 0, 200, 200), Dpi(254, 254));
+  FilterStatusCollector collector;
+  page_layout::CacheDrivenTask task(nullptr, settings);
+  task.process(pageInfo, &collector, xform, pageRect, contentRect, true);
+  const auto summaries = collector.summaries();
+  const auto& status = summaries[static_cast<std::size_t>(FilterStatusCollector::Stage::Margins)];
+  CHECK(status.level == FilterStatusCollector::Level::Attention);
+  CHECK(
+      status.reasons.count(filterStatusText("The previous content position could not be preserved. Check the margins."))
+      == 1);
 }

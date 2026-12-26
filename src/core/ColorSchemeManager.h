@@ -8,6 +8,8 @@
 
 #include <QBrush>
 #include <QColor>
+#include <QPalette>
+#include <QString>
 #include <memory>
 
 #include "ColorScheme.h"
@@ -15,12 +17,13 @@
 class ColorSchemeManager {
   DECLARE_NON_COPYABLE(ColorSchemeManager)
  private:
-  ColorSchemeManager() = default;
+  ColorSchemeManager();
 
  public:
   static ColorSchemeManager& instance();
 
   void setColorScheme(const ColorScheme& colorScheme);
+  void setColorScheme(const QString& name);
 
   QBrush getColorParam(const QString& colorParam, const QBrush& defaultBrush) const;
 
@@ -28,4 +31,7 @@ class ColorSchemeManager {
 
  private:
   std::unique_ptr<ColorScheme::ColorParams> m_colorParams;
+  QString m_nativeStyleName;
+  QPalette m_nativePalette;
+  QString m_nativeStyleSheet;
 };

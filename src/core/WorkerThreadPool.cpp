@@ -29,7 +29,8 @@ class WorkerThreadPool::TaskResultEvent : public QEvent {
 };
 
 
-WorkerThreadPool::WorkerThreadPool(QObject* parent) : QObject(parent), m_pool(new QThreadPool(this)) {
+WorkerThreadPool::WorkerThreadPool(QObject* parent, const int maxThreadCountLimit)
+    : QObject(parent), m_pool(new QThreadPool(this)), m_maxThreadCountLimit(maxThreadCountLimit) {
   updateNumberOfThreads();
 }
 
@@ -122,7 +123,11 @@ void WorkerThreadPool::submitTask(const BackgroundTaskPtr& task) {
 
   updateNumberOfThreads();
   auto* runnable = new Runnable(*this, task);
+  const bool wasIdle = m_pendingTasks == 0;
   ++m_pendingTasks;
+  if (wasIdle) {
+    emit busyChanged(true);
+  }
   m_pool->start(runnable);
 }  // WorkerThreadPool::submitTask
 
@@ -131,6 +136,7 @@ void WorkerThreadPool::customEvent(QEvent* event) {
     --m_pendingTasks;
     emit taskResult(evt->task(), evt->result(), evt->errorMessage());
     if (m_pendingTasks == 0) {
+      emit busyChanged(false);
       emit idle();
     }
   }
@@ -142,6 +148,9 @@ void WorkerThreadPool::updateNumberOfThreads() {
   // address space constraints.
   if (sizeof(void*) <= 4) {
     maxThreads = std::min(maxThreads, 2);
+  }
+  if (m_maxThreadCountLimit > 0) {
+    maxThreads = std::min(maxThreads, m_maxThreadCountLimit);
   }
 
   int numThreads = m_settings.intValue("settings/batch_processing_threads", maxThreads);

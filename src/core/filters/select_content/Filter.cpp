@@ -160,4 +160,24 @@ OptionsWidget* Filter::optionsWidget() {
   return m_optionsWidget.get();
 }
 
+std::optional<Params> Filter::pageParams(const PageId& pageId) const {
+  const std::unique_ptr<Params> params(m_settings->getPageParams(pageId));
+  if (!params) {
+    return std::nullopt;
+  }
+  return *params;
+}
+
+void Filter::restorePageParams(const PageId& pageId, const std::optional<Params>& params) {
+  if (params) {
+    m_settings->setPageParams(pageId, *params);
+  } else {
+    m_settings->clearPageParams(pageId);
+  }
+}
+
+void Filter::setRestoreSavedPageIds(const std::set<PageId>& savedPageIds, const std::set<PageId>& changedPageIds) {
+  m_optionsWidget->setRestoreSavedPageIds(savedPageIds, changedPageIds);
+}
+
 }  // namespace select_content

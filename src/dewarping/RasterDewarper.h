@@ -4,10 +4,13 @@
 
 #pragma once
 
+#include <QTransform>
+
 class QImage;
 class QSize;
 class QRectF;
 class QColor;
+class TaskStatus;
 
 namespace dewarping {
 class CylindricalSurfaceDewarper;
@@ -18,6 +21,8 @@ class RasterDewarper {
                        const QSize& dstSize,
                        const CylindricalSurfaceDewarper& distortionModel,
                        const QRectF& modelDomain,
-                       const QColor& backgroundColor);
+                       const QColor& backgroundColor,
+                       const TaskStatus* status = nullptr,
+                       const QTransform& sourceTransform = {});
 };
 }  // namespace dewarping

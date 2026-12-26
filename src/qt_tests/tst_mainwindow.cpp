@@ -7,22 +7,31 @@
 #include "core/PathUtils.h"
 
 #include <ApplicationSettings.h>
+#include <BasicImageView.h>
+#include <CollapsibleGroupBox.h>
 #include <FilterOptionsWidget.h>
 #include <ImageInfo.h>
 #include <ImageTransformation.h>
 #include <Margins.h>
+#include <PageSelectionAccessor.h>
 #include <PageSequence.h>
 #include <ProcessingIndicationWidget.h>
 #include <ProcessingTaskQueue.h>
 #include <ProjectPages.h>
 #include <StageSequence.h>
+#include <TiffWriter.h>
 #include <Units.h>
 #include <UnitsProvider.h>
 #include <WorkerThreadPool.h>
 #include <core/SettingsStore.h>
+#include <filters/document_ocr/Editor.h>
+#include <filters/document_ocr/Engine.h>
+#include <filters/output/DewarpingView.h>
 #include <filters/page_layout/Alignment.h>
 #include <filters/page_layout/ImageView.h>
 #include <filters/page_layout/Params.h>
+#include <filters/page_number/OptionsWidget.h>
+#include <filters/page_number/Settings.h>
 #include <filters/select_content/CacheDrivenTask.h>
 #include <filters/select_content/Dependencies.h>
 #include <filters/select_content/Settings.h>
@@ -60,6 +69,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPalette>
 #include <QPushButton>
 #include <QRadioButton>
@@ -67,6 +77,7 @@
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QStackedLayout>
+#include <QTabWidget>
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QTextBrowser>
@@ -76,6 +87,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
+#include <QTreeWidget>
 #include <QWheelEvent>
 #include <QWidget>
 #include <QtTest/QtTest>
@@ -1075,14 +1087,861 @@ void TestMainWindowAsync::keyboardShortcutsShowConciseStageNames() {
   QVERIFY(shortcutHelp.contains("Alt+D"));
 }
 
+void TestMainWindowAsync::themeMenuSwitchesSchemesLive() {
+  const QPalette nativePalette = QApplication::palette();
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const QString originalTheme = settings.getColorScheme();
+  MainWindow window;
+  auto* dark = window.findChild<QAction*>(QStringLiteral("actionThemeDark"));
+  auto* light = window.findChild<QAction*>(QStringLiteral("actionThemeLight"));
+  auto* native = window.findChild<QAction*>(QStringLiteral("actionThemeNative"));
+  QVERIFY(window.m_viewMenu);
+  QVERIFY(dark && light && native);
+  QVERIFY(dark->isCheckable() && light->isCheckable() && native->isCheckable());
+
+  QAction* originalAction = originalTheme == QStringLiteral("dark")    ? dark
+                            : originalTheme == QStringLiteral("light") ? light
+                                                                       : native;
+  struct RestoreTheme {
+    QAction* action;
+    ~RestoreTheme() { action->trigger(); }
+  } restore{originalAction};
+
+  light->trigger();
+  QCOMPARE(settings.getColorScheme(), QStringLiteral("light"));
+  QVERIFY(light->isChecked());
+  QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(QStringLiteral("#F0F0F0")));
+
+  dark->trigger();
+  QCOMPARE(settings.getColorScheme(), QStringLiteral("dark"));
+  QVERIFY(dark->isChecked());
+  QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(QStringLiteral("#535353")));
+
+  native->trigger();
+  QCOMPARE(settings.getColorScheme(), QStringLiteral("native"));
+  QVERIFY(native->isChecked());
+  QCOMPARE(QApplication::palette(), nativePalette);
+}
+
 void TestMainWindowAsync::filterShortcutsUseCtrlNumberRow() {
   MainWindow window;
-  for (int i = 1; i <= 6; ++i) {
+  for (int i = 1; i <= 9; ++i) {
     const QString actionName = QStringLiteral("actionSwitchFilter%1").arg(i);
     QAction* action = window.findChild<QAction*>(actionName);
     QVERIFY(action);
     QCOMPARE(action->shortcut(), QKeySequence(QStringLiteral("Ctrl+%1").arg(i)));
   }
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter6"))->toolTip().contains("dewarp"));
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter7"))->toolTip().contains("page number"));
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter8"))->toolTip().contains("document OCR"));
+  QVERIFY(window.findChild<QAction*>(QStringLiteral("actionSwitchFilter9"))->toolTip().contains("output"));
+}
+
+void TestMainWindowAsync::dewarpPersistsAndInvalidatesOutput() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage image(480, 560, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const auto rise = [](int x) {
+    const double t = (440.0 - x) / 400.0;
+    return 32.0 * t * t * t;
+  };
+  {
+    QPainter painter(&image);
+    for (int y = 60; y <= 490; y += 28) {
+      for (int x = 40; x <= 440; x += 8) {
+        painter.fillRect(QRectF(x, y + rise(x), 5, 9 + x % 4), Qt::black);
+      }
+    }
+  }
+  const QString imagePath = directory.filePath("curled.png");
+  QVERIFY(image.save(imagePath));
+  const QString secondImagePath = directory.filePath("second.png");
+  QVERIFY(image.save(secondImagePath));
+  const QString projectPath = directory.filePath("dewarp.ScanTailor");
+  const ImageMetadata metadata(image.size(), Dpi(300, 300));
+  const std::vector<ImageInfo> images{
+      ImageInfo(ImageId(core::toFileSystemPath(imagePath)), metadata, 1, false, false),
+      ImageInfo(ImageId(core::toFileSystemPath(secondImagePath)), metadata, 1, false, false)};
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  const int dewarp = window.m_stages->dewarpFilterIdx();
+  const int pageNumber = window.m_stages->pageNumberFilterIdx();
+  const int output = window.m_stages->outputFilterIdx();
+  const int documentOcr = window.m_stages->documentOcrFilterIdx();
+  QVERIFY(dewarp < pageNumber);
+  QVERIFY(output < documentOcr);
+  const auto mode = [&] { return window.findChild<QComboBox*>("dewarpMode"); };
+  const auto preview = [&] { return window.findChild<QTabWidget*>("dewarpViews"); };
+  window.filterList->selectRow(dewarp);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && preview(), 10000);
+  QCOMPARE(mode()->currentIndex(), 0);
+  const auto pageId = window.m_thumbSequence->selectionLeader().id();
+  const auto numberSettings = window.m_stages->pageNumberFilter()->settings();
+  numberSettings->setAutomaticRecognitionEnabled(false);
+  QVERIFY(numberSettings->setRegionForPage(pageId, QRectF(0.18, 0.25, 0.65, 0.08)));
+  const auto secondPageId = window.m_pages->toPageSequence(PAGE_VIEW).pageAt(1).id();
+  window.goToPage(secondPageId);
+  QCOMPARE(window.m_thumbSequence->selectionLeader().id(), secondPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(window.checkReadyForOutput(nullptr), 10000);
+  window.goToPage(pageId);
+  QCOMPARE(window.m_thumbSequence->selectionLeader().id(), pageId);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && window.m_workerThreadPool->isIdle(), 10000);
+  for (const PageId& id : {pageId, secondPageId}) {
+    numberSettings->setOcrResult(id, "12", 90.0, {}, {}, numberSettings->configurationRevision(),
+                                 numberSettings->regionRevision(id));
+  }
+  QVERIFY(numberSettings->setNumberConfirmed(secondPageId, true));
+  const QString regionPath = directory.filePath("num_reg/curled_pg.png");
+  window.savePageNumberRegions({pageId}, false);
+  QTRY_VERIFY_WITH_TIMEOUT(!window.isBatchProcessingInProgress() && QFileInfo::exists(regionPath), 10000);
+  const QImage originalCrop(regionPath);
+  QVERIFY(!originalCrop.isNull());
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && preview(), 10000);
+
+  const auto readProject = [&] {
+    QDomDocument doc;
+    QFile file(projectPath);
+    if (file.open(QIODevice::ReadOnly)) {
+      const auto parsed = doc.setContent(&file);
+      if (!parsed) {
+        qWarning() << "Could not read test project:" << parsed.errorMessage;
+      }
+    }
+    return doc;
+  };
+  const auto applyAll = [&] {
+    auto* button = window.findChild<QPushButton*>("dewarpApplyTo");
+    QVERIFY(button && button->isEnabled());
+    button->click();
+    auto* dialog = button->parentWidget()->findChild<QDialog*>();
+    QVERIFY(dialog);
+    auto* allPages = dialog->findChild<QRadioButton*>("allPagesRB");
+    QVERIFY(allPages);
+    allPages->setChecked(true);
+    auto* buttons = dialog->findChild<QDialogButtonBox*>();
+    QVERIFY(buttons);
+    buttons->button(QDialogButtonBox::Ok)->click();
+    QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  };
+  const auto countMode = [&readProject](const QString& name) {
+    const QDomDocument doc = readProject();
+    const auto pages = doc.elementsByTagName("dewarp").at(0).toElement().elementsByTagName("page");
+    int count = 0;
+    for (int i = 0; i < pages.size(); ++i) {
+      count += pages.at(i).toElement().attribute("mode") == name;
+    }
+    return count;
+  };
+  mode()->activated(1);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && mode()->currentIndex() == 1, 10000);
+  applyAll();
+  QCOMPARE(countMode("auto"), 2);
+  QVERIFY(!numberSettings->pageResult(pageId).processed);
+  QVERIFY(numberSettings->pageResult(secondPageId).confirmedNumber);
+  QVERIFY(numberSettings->pageResult(secondPageId).processed);
+
+  mode()->activated(2);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && mode()->currentIndex() == 2 && preview()
+                               && preview()->findChild<output::DewarpingView*>(),
+                           10000);
+  std::vector<QPointF> top;
+  std::vector<QPointF> bottom;
+  for (int x = 40; x <= 440; x += 10) {
+    top.emplace_back(x, 65.0 + rise(x));
+    bottom.emplace_back(x, 485.0 + rise(x));
+  }
+  dewarping::DistortionModel model;
+  model.setTopCurve(dewarping::Curve(top));
+  model.setBottomCurve(dewarping::Curve(bottom));
+  preview()->findChild<output::DewarpingView*>()->distortionModelChanged(model);
+  auto* depth = window.findChild<QDoubleSpinBox*>("dewarpDepth");
+  QTRY_VERIFY_WITH_TIMEOUT(depth && depth->isEnabled(), 10000);
+  QVERIFY(preview() && qobject_cast<BasicImageView*>(preview()->widget(1)));
+  depth->setValue(2.4);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && mode()->currentIndex() == 2, 10000);
+  QVERIFY(!window.findChild<QPushButton*>("dewarpApplyTo")->isEnabled());
+  QVERIFY(QFile::remove(regionPath));
+  window.savePageNumberRegions({pageId}, false);
+  QTRY_VERIFY_WITH_TIMEOUT(!window.isBatchProcessingInProgress() && QFileInfo::exists(regionPath), 10000);
+  const QImage warpedCrop(regionPath);
+  QVERIFY(!warpedCrop.isNull());
+  QVERIFY(warpedCrop != originalCrop);
+
+  const QModelIndex outputStatusIndex = window.filterList->model()->index(output, 0);
+  window.refreshFilterStatuses();
+  QVERIFY(window.filterList->model()
+              ->data(outputStatusIndex, Qt::ToolTipRole)
+              .toString()
+              .startsWith(QStringLiteral("2 of 2 pages need attention.")));
+  window.filterList->selectRow(output);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, output, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.filterList->model()
+                               ->data(outputStatusIndex, Qt::ToolTipRole)
+                               .toString()
+                               .startsWith(QStringLiteral("1 of 2 pages need attention.")),
+                           10000);
+  QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  const auto warpKey = [&] {
+    const QDomElement params = readProject().elementsByTagName("output-params").at(0).toElement();
+    return params.firstChildElement("image").attribute("page-warp-key");
+  };
+  const QDomElement stored = readProject().elementsByTagName("dewarp").at(0).toElement().firstChildElement("page");
+  QCOMPARE(stored.attribute("mode"), QString("manual"));
+  QCOMPARE(stored.attribute("depth").toDouble(), 2.4);
+  QVERIFY(!stored.firstChildElement("curves").isNull());
+  QVERIFY(!warpKey().isEmpty());
+
+  window.openProject(projectPath);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  window.filterList->selectRow(dewarp);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && preview(), 10000);
+  QCOMPARE(mode()->currentIndex(), 2);
+  mode()->activated(0);
+  QTRY_VERIFY_WITH_TIMEOUT(mode() && mode()->isEnabled() && mode()->currentIndex() == 0, 10000);
+  applyAll();
+  QCOMPARE(countMode("auto"), 0);
+  QTRY_VERIFY_WITH_TIMEOUT(!window.m_waitingForCancelledTasks && window.m_workerThreadPool->isIdle(), 10000);
+  const PageInfo reopenedPage = window.m_thumbSequence->selectionLeader();
+  QVERIFY(!reopenedPage.isNull());
+  QVERIFY(QFile::remove(regionPath));
+  window.savePageNumberRegions({reopenedPage.id()}, false);
+  QTRY_VERIFY_WITH_TIMEOUT(!window.isBatchProcessingInProgress() && QFileInfo::exists(regionPath), 10000);
+  QCOMPARE(QImage(regionPath), originalCrop);
+  window.filterList->selectRow(output);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, output, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  QVERIFY(!readProject().elementsByTagName("output-params").isEmpty());
+  QVERIFY(warpKey().isEmpty());
+}
+
+void TestMainWindowAsync::documentOcrRetainsOtherParagraphs() {
+  using document_ocr::Editor;
+  QString error;
+  const QStringList languages = document_ocr::installedLanguages(error);
+  if (!languages.contains("ces") || !languages.contains("deu")) {
+    QSKIP("Local ces and deu Tesseract models are needed for this integration test.");
+  }
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage scan(1400, 1000, QImage::Format_RGB32);
+  scan.fill(Qt::white);
+  QPainter painter(&scan);
+  QFont font("DejaVu Sans");
+  font.setPixelSize(40);
+  painter.setFont(font);
+  const QString czech = QStringLiteral("Česká kniha má několik stran.");
+  const QString german = QStringLiteral("Die Bücher stehen im Regal.");
+  painter.drawText(100, 150, czech);
+  painter.drawText(100, 215, czech);
+  painter.drawText(100, 650, german);
+  painter.drawText(100, 715, german);
+  painter.end();
+  const auto imagePath = core::toFileSystemPath(directory.filePath("book.png"));
+  QVERIFY(scan.save(core::toQString(imagePath)));
+  const QString projectPath = directory.filePath("book.ScanTailor");
+  const std::vector<ImageInfo> images{
+      ImageInfo(ImageId(imagePath), ImageMetadata(scan.size(), Dpi(300, 300)), 1, false, false)};
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  const auto editor = [&] { return window.findChild<Editor*>(); };
+  QTRY_VERIFY_WITH_TIMEOUT(editor(), 15000);
+  const auto stored = [&] {
+    QDomDocument doc;
+    if (window.saveProjectWithFeedback(core::toFileSystemPath(projectPath))) {
+      QFile file(projectPath);
+      if (file.open(QIODevice::ReadOnly)) {
+        const auto parsed = doc.setContent(&file);
+        if (!parsed) {
+          qWarning() << parsed.errorMessage;
+        }
+      }
+    }
+    return doc.elementsByTagName("document-ocr").at(0).toElement();
+  };
+  const auto initial = stored();
+  QVERIFY(!initial.isNull());
+  QVERIFY(initial.firstChildElement("page").isNull());
+  editor()->projectLanguagesChanged("ces+deu");
+  const PageId pageId = window.allPages().pageAt(0).id();
+  QPointer<Editor> old(editor());
+  editor()->recognizePage("ces+deu");
+  const auto hasRecognizedText = [&] {
+    const auto currentPage = window.m_stages->documentOcrFilter()->pageData(pageId);
+    return currentPage && !currentPage->paragraphs.isEmpty();
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(hasRecognizedText(), 20000);
+  QVERIFY(old && editor() == old.data());
+  auto page = document_ocr::fromXml(stored().firstChildElement("page"));
+  QVERIFY(page);
+  QVERIFY(!page->paragraphs.isEmpty());
+  // Some Tesseract versions put both text groups in one paragraph.
+  if (page->paragraphs.size() == 1) {
+    auto other = page->paragraphs.first();
+    const int split = other.lines.size() / 2;
+    QVERIFY(split > 0);
+    auto& first = page->paragraphs.first();
+    other.lines = other.lines.mid(split);
+    first.lines = first.lines.mid(0, split);
+    first.box = first.lines.first().box.united(first.lines.last().box);
+    other.box = other.lines.first().box.united(other.lines.last().box);
+    page->paragraphs.append(other);
+  }
+  auto& correction = page->paragraphs.first().lines.first().words.first().text;
+  correction = QStringLiteral("Opravené");
+  page->paragraphs.last().languageOverride = "deu";
+  editor()->edited(*page);
+  old = editor();
+  editor()->recognizeParagraph(page->paragraphs.size() - 1, "deu");
+  const auto paragraphWasRecognized = [&] {
+    const auto currentPage = window.m_stages->documentOcrFilter()->pageData(pageId);
+    return currentPage && currentPage->paragraphs.size() == page->paragraphs.size()
+           && currentPage->paragraphs.last().recognizedWith == QStringLiteral("deu");
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(paragraphWasRecognized(), 20000);
+  QVERIFY(old && editor() == old.data());
+  const auto result = stored();
+  QCOMPARE(result.attribute("languages"), QString("ces+deu"));
+  const auto after = document_ocr::fromXml(result.firstChildElement("page"));
+  QVERIFY(after);
+  QCOMPARE(after->geometryKey, page->geometryKey);
+  QCOMPARE(after->paragraphs.size(), page->paragraphs.size());
+  QCOMPARE(after->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(after->paragraphs.last().recognizedWith, QString("deu"));
+  QCOMPARE(after->paragraphs.last().languageOverride, QString("deu"));
+
+  old = editor();
+  window.openProject(projectPath);
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && window.m_workerThreadPool->isIdle(), 10000);
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  QTRY_VERIFY_WITH_TIMEOUT(editor(), 10000);
+  const auto reopened = stored();
+  QCOMPARE(reopened.attribute("languages"), QString("ces+deu"));
+  const auto restored = document_ocr::fromXml(reopened.firstChildElement("page"));
+  QVERIFY(restored);
+  QCOMPARE(restored->geometryKey, after->geometryKey);
+  QCOMPARE(restored->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(restored->paragraphs.last().languageOverride, QString("deu"));
+}
+
+void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
+#if defined(Q_OS_WIN)
+  QSKIP("The fixture uses POSIX executable scripts.");
+#else
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const auto writeExecutable = [](const QString& path, const QByteArray& contents) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(contents) != contents.size()) {
+      return false;
+    }
+    file.close();
+    return file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+  };
+  const auto invocationCount = [](const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.size() : qint64(0);
+  };
+  const QString tesseractPath = directory.filePath(QStringLiteral("fake-tesseract"));
+  const QString tesseractInvocationLog = directory.filePath(QStringLiteral("tesseract-invocations"));
+  const QByteArray tesseractScript
+      = "#!/bin/sh\n"
+        "if [ \"$1\" = --list-langs ]; then printf 'List of available languages (1):\\nces\\n'; exit 0; fi\n"
+        "printf x >> '" + tesseractInvocationLog.toUtf8() + "'\n"
+        "cat >/dev/null\n"
+        "printf '%s' '<html><body><div class=\"ocr_page\"><div class=\"ocr_carea\">"
+        "<p class=\"ocr_par\" title=\"bbox 10 10 80 40\"><span class=\"ocr_line\" title=\"bbox 10 10 80 40\">"
+        "<span class=\"ocrx_word\" title=\"bbox 10 10 80 40\">tesseract</span>"
+        "</span></p></div></div></body></html>'\n";
+  QVERIFY(writeExecutable(tesseractPath, tesseractScript));
+  const ExternalToolSettings originalTools = ApplicationSettings::getInstance().getExternalToolSettings();
+  struct RestoreTools {
+    ExternalToolSettings original;
+    ~RestoreTools() { ApplicationSettings::getInstance().setExternalToolSettings(original); }
+  } restoreTools{originalTools};
+  ExternalToolSettings tools = originalTools;
+  tools.tesseract = tesseractPath;
+  tools.doctr = directory.filePath(QStringLiteral("fake-doctr"));
+  QVERIFY(ApplicationSettings::getInstance().setExternalToolSettings(tools));
+
+  QImage scan(800, 600, QImage::Format_RGB32);
+  scan.fill(Qt::white);
+  const QString imagePath = directory.filePath(QStringLiteral("page.png"));
+  const QString secondImagePath = directory.filePath(QStringLiteral("page-2.png"));
+  QVERIFY(scan.save(imagePath));
+  QVERIFY(scan.save(secondImagePath));
+  const QString projectPath = directory.filePath(QStringLiteral("project.ScanTailor"));
+  const std::vector<ImageInfo> images{
+      ImageInfo(ImageId(core::toFileSystemPath(imagePath)), ImageMetadata(scan.size(), Dpi(300, 300)), 1, false, false),
+      ImageInfo(ImageId(core::toFileSystemPath(secondImagePath)), ImageMetadata(scan.size(), Dpi(300, 300)), 1, false,
+                false)};
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  const auto editor = [&] { return window.findChild<document_ocr::Editor*>(); };
+  QTRY_VERIFY_WITH_TIMEOUT(editor(), 15000);
+  int pageContextUpdateCount = 0;
+  connect(editor(), &document_ocr::Editor::pageControlsChanged, &window,
+          [&pageContextUpdateCount] { ++pageContextUpdateCount; });
+  const auto stored = [&] {
+    QDomDocument doc;
+    if (window.saveProjectWithFeedback(core::toFileSystemPath(projectPath))) {
+      QFile file(projectPath);
+      if (file.open(QIODevice::ReadOnly)) {
+        doc.setContent(&file);
+      }
+    }
+    return document_ocr::fromXml(doc.elementsByTagName("document-ocr").at(0).toElement().firstChildElement("page"));
+  };
+  const PageId ocrPageId = window.allPages().pageAt(0).id();
+
+  editor()->projectLanguagesChanged(QStringLiteral("ces"));
+  QPointer<document_ocr::Editor> old(editor());
+  editor()->recognizePage(QStringLiteral("ces"));
+  const auto hasTesseractText = [&] {
+    const auto currentPage = window.m_stages->documentOcrFilter()->pageData(ocrPageId);
+    return currentPage && !currentPage->paragraphs.isEmpty();
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(hasTesseractText(), 20000);
+  QVERIFY(old && editor() == old.data());
+  auto page = stored();
+  QVERIFY(page);
+  QVERIFY(!page->paragraphs.isEmpty());
+  const auto tesseract = page->modelResults.find(QStringLiteral("tesseract"));
+  QVERIFY(tesseract != page->modelResults.end());
+  QCOMPARE(tesseract->second.paragraphs.first().lines.first().words.first().text, QString("tesseract"));
+  QVERIFY(!page->outputModel);
+  const qint64 tesseractInvocationsBeforeSkip = invocationCount(tesseractInvocationLog);
+  QVERIFY(tesseractInvocationsBeforeSkip > 0);
+  window.requestDocumentOcrRecognition({ocrPageId}, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(invocationCount(tesseractInvocationLog), tesseractInvocationsBeforeSkip);
+
+  QFile sourceImage(imagePath);
+  QVERIFY(sourceImage.open(QIODevice::ReadOnly));
+  const QByteArray sourceImageContents = sourceImage.readAll();
+  sourceImage.close();
+  QVERIFY(!sourceImageContents.isEmpty());
+  QFile replacementSource(imagePath);
+  QVERIFY(replacementSource.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  QCOMPARE(replacementSource.write(QByteArray(sourceImageContents.size(), 'x')), qint64(sourceImageContents.size()));
+  replacementSource.close();
+  window.requestDocumentOcrRecognition({ocrPageId}, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(invocationCount(tesseractInvocationLog), tesseractInvocationsBeforeSkip);
+  QVERIFY(replacementSource.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  QCOMPARE(replacementSource.write(sourceImageContents), qint64(sourceImageContents.size()));
+  replacementSource.close();
+
+  const auto checkWordNavigation = [&window](document_ocr::Editor* currentEditor) {
+    auto* words = currentEditor->findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+    QVERIFY(words);
+    auto* line = words->topLevelItem(0);
+    QVERIFY(line && line->childCount() > 0);
+    line->setExpanded(true);
+    words->setCurrentItem(line);
+    words->setFocus();
+    QApplication::processEvents();
+    window.m_projectModifiedTimer.stop();
+    QTest::keyClick(words, Qt::Key_Down);
+    QCOMPARE(words->currentItem(), line->child(0));
+    QVERIFY(!window.m_projectModifiedTimer.isActive());
+    QTest::mouseClick(words->viewport(), Qt::LeftButton, Qt::NoModifier, words->visualItemRect(line).center());
+    QCOMPARE(words->currentItem(), line);
+    QVERIFY(!window.m_projectModifiedTimer.isActive());
+    QTest::mouseClick(words->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      words->visualItemRect(line->child(0)).center());
+    QCOMPARE(words->currentItem(), line->child(0));
+    QVERIFY(!window.m_projectModifiedTimer.isActive());
+
+    window.m_projectModifiedTimer.start(60000);
+    QTest::keyClick(words, Qt::Key_Up);
+    QVERIFY(window.m_projectModifiedTimer.isActive());
+    QVERIFY(window.m_projectModifiedTimer.remainingTime() > 10000);
+    window.m_projectModifiedTimer.stop();
+    QTest::keyClick(words, Qt::Key_A);
+    QVERIFY(!window.m_projectModifiedTimer.isActive());
+    window.m_projectModifiedTimer.stop();
+  };
+  checkWordNavigation(editor());
+  page->paragraphs.first().lines.first().words.first().text = QStringLiteral("Opravené");
+  editor()->edited(*page);
+  QVERIFY(window.m_projectModifiedTimer.isActive());
+
+  const QString json
+      = QStringLiteral(R"({"doctr_info":{"version":"test","detection_model":"det","recognition_model":"cs"},)"
+                       R"("pages":[{"dimensions":[%1,%2],"blocks":[)"
+                       R"({"geometry":[[0.1,0.1],[0.5,0.5]],"lines":[{"geometry":[[0.1,0.1],[0.5,0.5]],)"
+                       R"("words":[{"value":"alternativa","confidence":0.9,"geometry":[[0.1,0.1],[0.5,0.5]]}]}]},)"
+                       R"({"geometry":[[0.6,0.6],[0.8,0.8]],"lines":[{"geometry":[[0.6,0.6],[0.8,0.8]],)"
+                       R"("words":[{"value":"other-block","confidence":0.9,"geometry":[[0.6,0.6],[0.8,0.8]]}]}]}]}]})")
+            .arg(page->rasterSize.height())
+            .arg(page->rasterSize.width());
+  const QString doctrInvocationLog = directory.filePath(QStringLiteral("doctr-invocations"));
+  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nprintf x >> '" + doctrInvocationLog.toUtf8() + "'\nprintf '%s' '"
+                                           + json.toUtf8() + "' > \"$3\"\n"));
+  auto* doctrButton = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
+  QVERIFY(doctrButton && doctrButton->isEnabled());
+  old = editor();
+  doctrButton->click();
+  const auto hasDoctrText = [&] {
+    const auto currentPage = window.m_stages->documentOcrFilter()->pageData(ocrPageId);
+    if (!currentPage) {
+      return false;
+    }
+    const auto result = currentPage->modelResults.find(QStringLiteral("doctr"));
+    return result != currentPage->modelResults.end() && !result->second.paragraphs.isEmpty();
+  };
+  QTRY_VERIFY_WITH_TIMEOUT(hasDoctrText(), 20000);
+  QVERIFY(old && editor() == old.data());
+  const auto withDoctr = stored();
+  QVERIFY(withDoctr);
+  QCOMPARE(withDoctr->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  const auto original = withDoctr->modelResults.find(QStringLiteral("tesseract"));
+  QVERIFY(original != withDoctr->modelResults.end());
+  QCOMPARE(original->second.paragraphs.first().lines.first().words.first().text, QString("tesseract"));
+  const auto alternative = withDoctr->modelResults.find(QStringLiteral("doctr"));
+  QVERIFY(alternative != withDoctr->modelResults.end());
+  QCOMPARE(alternative->second.geometryKey, withDoctr->geometryKey);
+  QCOMPARE(alternative->second.paragraphs.first().lines.first().words.first().text, QString("alternativa"));
+  editor()->setActiveModel(QStringLiteral("doctr"));
+  const auto displayDoctr = stored();
+  QVERIFY(displayDoctr);
+  QVERIFY(!displayDoctr->outputModel);
+  QCOMPARE(document_ocr::outputModelForPage(*displayDoctr), document_ocr::OutputModel::Tesseract);
+  QCOMPARE(document_ocr::outputParagraphs(*displayDoctr).first().lines.first().words.first().text,
+           QStringLiteral("Opravené"));
+  checkWordNavigation(editor());
+
+  const qint64 doctrInvocationsBeforeSkip = invocationCount(doctrInvocationLog);
+  QVERIFY(doctrInvocationsBeforeSkip > 0);
+  window.requestDocumentOcrRecognition({ocrPageId}, true, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(invocationCount(doctrInvocationLog), doctrInvocationsBeforeSkip);
+
+  window.requestDocumentOcrRecognition({ocrPageId}, true, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(invocationCount(doctrInvocationLog), doctrInvocationsBeforeSkip + 1);
+  const auto afterDoctrBatch = stored();
+  QVERIFY(afterDoctrBatch);
+  QCOMPARE(afterDoctrBatch->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(
+      afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
+      QString("alternativa"));
+  QCOMPARE(afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.size(), 2);
+
+  const PageId secondOcrPageId = window.allPages().pageAt(1).id();
+  window.m_projectModifiedTimer.stop();
+  int updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  window.goToPage(secondOcrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  QVERIFY(!window.m_projectModifiedTimer.isActive());
+  QVERIFY(!window.m_stages->documentOcrFilter()->pageData(secondOcrPageId));
+
+  const QByteArray noTextTesseractScript
+      = "#!/bin/sh\n"
+        "if [ \"$1\" = --list-langs ]; then printf 'List of available languages (1):\\nces\\n'; exit 0; fi\n"
+        "cat >/dev/null\n"
+        "printf '%s' '<html><body><div class=\"ocr_page\"></div></body></html>'\n";
+  QVERIFY(writeExecutable(tesseractPath, noTextTesseractScript));
+  window.requestDocumentOcrRecognition({secondOcrPageId}, false, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  const auto noTesseractPage = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
+  QVERIFY(noTesseractPage);
+  QVERIFY(noTesseractPage->paragraphs.isEmpty());
+  QCOMPARE(noTesseractPage->lastOcrAttempt, document_ocr::OcrAttemptStatus::NoText);
+
+  updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  window.goToPage(ocrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  window.goToPage(secondOcrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  auto* pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  QVERIFY(pageModelSelector);
+  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
+  auto* noTextStatus = window.findChild<QLabel*>(QStringLiteral("documentOcrReviewStatus"));
+  auto* recognizeDoctr = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
+  QVERIFY(noTextStatus && recognizeDoctr);
+  QVERIFY(noTextStatus->text().contains(QStringLiteral("Tesseract found no text")));
+  QVERIFY(recognizeDoctr->isEnabled());
+  window.requestDocumentOcrRecognition({secondOcrPageId}, true, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  const auto doctrOnlyPage = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
+  QVERIFY(doctrOnlyPage);
+  QCOMPARE(doctrOnlyPage->lastOcrAttempt, document_ocr::OcrAttemptStatus::NoText);
+  QVERIFY(doctrOnlyPage->paragraphs.isEmpty());
+  QVERIFY(doctrOnlyPage->modelResults.find(QStringLiteral("doctr")) != doctrOnlyPage->modelResults.end());
+  QVERIFY(!doctrOnlyPage->outputModel);
+  QCOMPARE(document_ocr::outputModelForPage(*doctrOnlyPage), document_ocr::OutputModel::DocTR);
+  QVERIFY(document_ocr::hasCurrentOutputText(*doctrOnlyPage));
+  const auto defaultDoctrStatus = document_ocr::Filter::thumbnailStatus(*doctrOnlyPage);
+  QVERIFY(defaultDoctrStatus.doctrSelectedForOutput);
+  QVERIFY(!defaultDoctrStatus.tesseractSelectedForOutput);
+
+  const std::set<PageId> pagesForOutput{ocrPageId, secondOcrPageId};
+  const auto useTesseract
+      = window.m_stages->documentOcrFilter()->setOutputModelPages(pagesForOutput, document_ocr::OutputModel::Tesseract);
+  QVERIFY(useTesseract.changed);
+  QCOMPARE(useTesseract.pagesWithoutSelectedResult, std::size_t(1));
+  const auto tesseractStatus
+      = document_ocr::Filter::thumbnailStatus(*window.m_stages->documentOcrFilter()->pageData(ocrPageId));
+  QVERIFY(tesseractStatus.tesseractSelectedForOutput);
+  QVERIFY(!tesseractStatus.doctrSelectedForOutput);
+  const auto useDoctr
+      = window.m_stages->documentOcrFilter()->setOutputModelPages(pagesForOutput, document_ocr::OutputModel::DocTR);
+  QVERIFY(useDoctr.changed);
+  QCOMPARE(useDoctr.pagesWithoutSelectedResult, std::size_t(0));
+  auto* tesseractOutput = window.findChild<QRadioButton*>(QStringLiteral("documentOcrOutputTesseract"));
+  auto* doctrOutput = window.findChild<QRadioButton*>(QStringLiteral("documentOcrOutputDoctr"));
+  QVERIFY(tesseractOutput && doctrOutput);
+  QVERIFY(doctrOutput->isChecked());
+  updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  tesseractOutput->click();
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  auto selectedTesseract = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
+  QVERIFY(selectedTesseract && selectedTesseract->outputModel);
+  QVERIFY(*selectedTesseract->outputModel == document_ocr::OutputModel::Tesseract);
+  updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  doctrOutput = window.findChild<QRadioButton*>(QStringLiteral("documentOcrOutputDoctr"));
+  QVERIFY(doctrOutput && doctrOutput->isEnabled());
+  doctrOutput->click();
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  auto selectedDoctr = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
+  QVERIFY(selectedDoctr && selectedDoctr->outputModel);
+  QVERIFY(*selectedDoctr->outputModel == document_ocr::OutputModel::DocTR);
+
+  auto* outputStatistics = window.findChild<QLabel*>(QStringLiteral("documentOcrConfirmationStats"));
+  QVERIFY(outputStatistics);
+  const QString outputStatisticsHtml = outputStatistics->text();
+  QVERIFY(outputStatisticsHtml.contains(QStringLiteral("Output: Tesseract")));
+  QVERIFY(outputStatisticsHtml.contains(QStringLiteral("<a href=\"output-doctr\"")));
+  QVERIFY(outputStatisticsHtml.contains(QStringLiteral(">2</a>")));
+  const auto appliedDoctr = stored();
+  QVERIFY(appliedDoctr && appliedDoctr->outputModel);
+  QCOMPARE(*appliedDoctr->outputModel, document_ocr::OutputModel::DocTR);
+  QCOMPARE(document_ocr::outputParagraphs(*appliedDoctr).first().lines.first().words.first().text,
+           QStringLiteral("alternativa"));
+  const auto doctrStatus = document_ocr::Filter::thumbnailStatus(*appliedDoctr);
+  QVERIFY(doctrStatus.tesseract && doctrStatus.doctr);
+  QVERIFY(doctrStatus.doctrSelectedForOutput);
+  QVERIFY(!doctrStatus.tesseractSelectedForOutput);
+
+  updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  window.goToPage(ocrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  window.goToPage(secondOcrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  QVERIFY(pageModelSelector);
+  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
+  updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  window.goToPage(ocrPageId);
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  pageModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  QVERIFY(pageModelSelector);
+  QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
+
+  const QByteArray partialScript
+      = "#!/bin/sh\n"
+        "image=\"$1\"\n"
+        "output=\"$3\"\n"
+        "set -- $(od -An -tu4 --endian=big -N8 -j16 \"$image\")\n"
+        "width=\"$1\"\n"
+        "height=\"$2\"\n"
+        "printf '%s' '{\"doctr_info\":{\"version\":\"test\",\"detection_model\":\"det\","
+        "\"recognition_model\":\"cs\"},\"pages\":[{\"dimensions\":['\"$height\"','\"$width\"'],"
+        "\"blocks\":[{\"geometry\":[[0,0],[0.5,0.5]],\"lines\":[{\"geometry\":[[0,0],[0.5,0.5]],"
+        "\"words\":[{\"value\":\"paragraph-update\",\"confidence\":0.9,"
+        "\"geometry\":[[0,0],[0.5,0.5]]}]}]}]}]}' > \"$output\"\n";
+  QVERIFY(writeExecutable(tools.doctr, partialScript));
+  auto* modelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  auto* paragraphSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrParagraphs"));
+  auto* recognizeParagraph = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph"));
+  QVERIFY(modelSelector && paragraphSelector && recognizeParagraph);
+  modelSelector->setCurrentIndex(1);
+  paragraphSelector->setCurrentIndex(0);
+  QVERIFY(recognizeParagraph->isEnabled());
+  QTimer::singleShot(0, &window, [] {
+    if (auto* messageBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+      messageBox->button(QMessageBox::Yes)->click();
+    }
+  });
+  updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  recognizeParagraph->click();
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  auto* partialStatus = window.findChild<QLabel*>(QStringLiteral("documentOcrStatus"));
+  QVERIFY(partialStatus && partialStatus->text().contains(QStringLiteral("updated"), Qt::CaseInsensitive));
+  const auto afterPartial = stored();
+  QVERIFY(afterPartial);
+  QCOMPARE(afterPartial->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  const auto& partialDoctr = afterPartial->modelResults.at(QStringLiteral("doctr"));
+  QCOMPARE(partialDoctr.paragraphs.size(), 2);
+  QCOMPARE(partialDoctr.paragraphs.first().lines.first().words.first().text, QStringLiteral("paragraph-update"));
+  const QRect previousParagraphBox = afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.first().box;
+  QCOMPARE(partialDoctr.paragraphs.first().box,
+           QRect(previousParagraphBox.topLeft(),
+                 QSize((previousParagraphBox.width() + 1) / 2, (previousParagraphBox.height() + 1) / 2)));
+  QCOMPARE(partialDoctr.paragraphs.last().lines.first().words.first().text, QStringLiteral("other-block"));
+
+  const QString emptyJson = QStringLiteral(R"({"pages":[{"dimensions":[%1,%2],"blocks":[]}]})")
+                                .arg(page->rasterSize.height())
+                                .arg(page->rasterSize.width());
+  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nprintf '%s' '" + emptyJson.toUtf8() + "' > \"$3\"\n"));
+  updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  doctrButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  auto* status = window.findChild<QLabel*>(QStringLiteral("documentOcrStatus"));
+  QVERIFY(status && status->text().contains(QStringLiteral("found no text")));
+  const auto afterEmpty = stored();
+  QVERIFY(afterEmpty);
+  QCOMPARE(afterEmpty->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(afterEmpty->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
+           QString("paragraph-update"));
+
+  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\necho 'test docTR failure' >&2\nexit 17\n"));
+  doctrButton = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
+  QVERIFY(doctrButton && doctrButton->isEnabled());
+  updatesBeforeNavigation = pageContextUpdateCount;
+  old = editor();
+  doctrButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(pageContextUpdateCount > updatesBeforeNavigation, 20000);
+  QVERIFY(old && editor() == old.data());
+  status = window.findChild<QLabel*>(QStringLiteral("documentOcrStatus"));
+  QVERIFY(status && status->text().contains(QStringLiteral("test docTR failure")));
+  const auto afterFailure = stored();
+  QVERIFY(afterFailure);
+  QCOMPARE(afterFailure->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(afterFailure->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
+           QString("paragraph-update"));
+
+  old = editor();
+  window.openProject(projectPath);
+  QTRY_VERIFY_WITH_TIMEOUT(old.isNull() && window.m_workerThreadPool->isIdle(), 10000);
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  QTRY_VERIFY_WITH_TIMEOUT(editor(), 10000);
+  const auto reopened = stored();
+  QVERIFY(reopened);
+  QCOMPARE(reopened->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  const auto restoredDoctr = reopened->modelResults.find(QStringLiteral("doctr"));
+  QVERIFY(restoredDoctr != reopened->modelResults.end());
+  QCOMPARE(restoredDoctr->second.recognitionModel, QString("cs"));
+  QCOMPARE(restoredDoctr->second.paragraphs.first().lines.first().words.first().text, QString("paragraph-update"));
+#endif
+}
+
+void TestMainWindowAsync::documentOcrRasterExportUsesCancelableModalDialog() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage scan(320, 240, QImage::Format_RGB32);
+  scan.fill(Qt::white);
+  const QString imagePath = directory.filePath(QStringLiteral("page.png"));
+  QVERIFY(scan.save(imagePath));
+  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(imagePath)),
+                                                ImageMetadata(scan.size(), Dpi(300, 300)), 1, false, false)};
+
+  MainWindow window;
+  window.show();
+  const QString projectOutputDirectory = directory.filePath(QStringLiteral("out"));
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(projectOutputDirectory));
+  QVERIFY(window.isProjectLoaded());
+  QVERIFY(!window.isBatchProcessingInProgress());
+  QVERIFY(window.m_documentOcrRecognitionPages.empty());
+  const PageSequence pages(window.newPageSelectionAccessor().allPages());
+  QVERIFY(pages.numPages() > 0);
+  const PageInfo page = *pages.begin();
+
+  const QString ocrDirectory
+      = QDir(core::toQString(window.m_outFileNameGen.outDir())).filePath(QStringLiteral("ocr_input"));
+  QVERIFY(QDir().mkpath(ocrDirectory));
+  const QString oldPngPath = QDir(ocrDirectory).filePath(QStringLiteral("old.png"));
+  QFile oldPng(oldPngPath);
+  QVERIFY(oldPng.open(QIODevice::WriteOnly));
+  QCOMPARE(oldPng.write("png"), qint64(3));
+  oldPng.close();
+  const QString keptFilePath = QDir(ocrDirectory).filePath(QStringLiteral("keep.txt"));
+  QFile keptFile(keptFilePath);
+  QVERIFY(keptFile.open(QIODevice::WriteOnly));
+  QCOMPARE(keptFile.write("keep"), qint64(4));
+  keptFile.close();
+  const QString nestedDirectory = QDir(ocrDirectory).filePath(QStringLiteral("nested"));
+  QVERIFY(QDir().mkpath(nestedDirectory));
+  const QString nestedPngPath = QDir(nestedDirectory).filePath(QStringLiteral("keep.png"));
+  QFile nestedPng(nestedPngPath);
+  QVERIFY(nestedPng.open(QIODevice::WriteOnly));
+  QCOMPARE(nestedPng.write("nested"), qint64(6));
+  nestedPng.close();
+
+  window.requestDocumentOcrRasterExport({page.id()});
+  QVERIFY(window.m_documentOcrRasterExportInProgress);
+  QPointer<QDialog> dialog = window.m_documentOcrRasterExportDialog;
+  QVERIFY(dialog);
+  QCOMPARE(dialog->objectName(), QStringLiteral("documentOcrRasterExportProgressDialog"));
+  QVERIFY(dialog->isVisible());
+  QCOMPARE(dialog->windowModality(), Qt::WindowModal);
+  QCOMPARE(window.m_documentOcrRasterExportOutputPathLabel->text(), QStringLiteral("Output folder: out/ocr_input"));
+  QVERIFY(window.m_documentOcrRasterExportDiskUsageLabel->text().contains(QStringLiteral("Reading PNG files")));
+  QVERIFY(window.m_documentOcrRasterExportDiskUsageLabel->toolTip().size() > 0);
+  QPushButton* cancelButton = window.m_documentOcrRasterExportCancelButton;
+  QVERIFY(cancelButton);
+  cancelButton->click();
+  QVERIFY(!window.m_documentOcrRasterExportInProgress);
+  QVERIFY(dialog.isNull() || !dialog->isVisible());
+  QVERIFY(QFileInfo::exists(oldPngPath));
+
+  window.requestDocumentOcrRasterExport({page.id()}, true);
+  QVERIFY(window.m_documentOcrRasterExportInProgress);
+  QVERIFY(!QFileInfo::exists(oldPngPath));
+  QVERIFY(QFileInfo::exists(keptFilePath));
+  QVERIFY(QFileInfo::exists(nestedPngPath));
+  QVERIFY(window.m_documentOcrRasterExportDiskUsageLabel->text().contains(QStringLiteral("0 file(s)")));
+  window.m_documentOcrRasterExportCancelButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(!window.m_documentOcrRasterExportInProgress, 10000);
 }
 
 void TestMainWindowAsync::saveProjectPromptUsesActionButtons() {
@@ -1277,10 +2136,42 @@ void TestMainWindowAsync::windowTitleShowsUnsavedProjectChanges() {
   const PageInfo page = pages->toPageSequence(PAGE_VIEW).pageAt(0);
   const ImageTransformation xform(QRectF(0, 0, 100, 120), Dpi(300, 300));
   window.m_stages->pageLayoutFilter()->setContentBox(page.id(), xform, QRectF(0, 0, 100, 120), QRectF(10, 10, 80, 100));
-  QMouseEvent mouseRelease(QEvent::MouseButtonRelease, QPointF(), QPointF(), Qt::LeftButton, Qt::NoButton,
-                           Qt::NoModifier);
-  QApplication::sendEvent(&window, &mouseRelease);
+  emit window.m_optionsWidget->invalidateAllThumbnails();
   QTRY_VERIFY_WITH_TIMEOUT(window.isWindowModified(), 5000);
+}
+
+void TestMainWindowAsync::pageSelectionUpdatesUnsavedStateWithoutProjectCheck() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  std::vector<ImageInfo> images;
+  for (int i = 0; i < 2; ++i) {
+    QImage image(100, 120, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    const QString imagePath = directory.filePath(QStringLiteral("page%1.png").arg(i));
+    QVERIFY(image.save(imagePath));
+    images.emplace_back(ImageId(core::toFileSystemPath(imagePath), 0), ImageMetadata(image.size(), Dpi(300, 300)), 1,
+                        false, false);
+  }
+  const auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  const QString projectPath = directory.filePath(QStringLiteral("project.ScanTailor"));
+  MainWindow window;
+  window.switchToNewProject(pages, core::toFileSystemPath(directory.path()), core::toFileSystemPath(projectPath));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  QVERIFY(!window.isWindowModified());
+  window.m_projectModifiedTimer.stop();
+
+  const PageSequence sequence = window.m_thumbSequence->toPageSequence();
+  QVERIFY(sequence.numPages() >= 2);
+  const PageId first = sequence.pageAt(0).id();
+  const PageId second = sequence.pageAt(1).id();
+  QVERIFY(window.m_thumbSequence->setSelection(second));
+  QTRY_VERIFY_WITH_TIMEOUT(window.isWindowModified(), 5000);
+  QVERIFY(!window.m_projectModifiedTimer.isActive());
+
+  QVERIFY(window.m_thumbSequence->setSelection(first));
+  QTRY_VERIFY_WITH_TIMEOUT(!window.isWindowModified(), 5000);
+  QVERIFY(!window.m_projectModifiedTimer.isActive());
 }
 
 void TestMainWindowAsync::pdfToImagesMenuRequiresNoLoadedProject() {
@@ -1303,6 +2194,46 @@ void TestMainWindowAsync::pdfToImagesMenuRequiresNoLoadedProject() {
 
   QVERIFY(window.isProjectLoaded());
   QVERIFY(!window.menuPdfToImages->isEnabled());
+}
+
+void TestMainWindowAsync::imageAndPdfExportsRequireCurrentOutputPages() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+
+  const QString imagePath = directory.filePath(QStringLiteral("page.png"));
+  QImage image(100, 120, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  QVERIFY(image.save(imagePath));
+  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(imagePath)),
+                                                ImageMetadata(image.size(), Dpi(300, 300)), 1, false, false)};
+
+  MainWindow window;
+  window.show();
+  const QString outputDirectory = directory.filePath(QStringLiteral("out"));
+  QVERIFY(QDir().mkpath(outputDirectory));
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(outputDirectory));
+  const PageInfo page = *window.newPageSelectionAccessor().allPages().begin();
+  const QString staleOutputPath = core::toQString(window.m_outFileNameGen.filePathFor(page.id()));
+  QVERIFY(TiffWriter::writeImage(staleOutputPath, image));
+
+  const auto warningForExport = [&window](const std::function<void()>& exportAction) {
+    QString warningText;
+    QTimer::singleShot(0, &window, [&warningText] {
+      if (auto* messageBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+        warningText = messageBox->text();
+        messageBox->accept();
+      } else if (QWidget* modalWidget = QApplication::activeModalWidget()) {
+        modalWidget->close();
+      }
+    });
+    exportAction();
+    return warningText;
+  };
+  const QString pdfWarning = warningForExport([&window] { window.exportPagesToPdf(); });
+  QVERIFY(pdfWarning.contains(QStringLiteral("1 output page(s) need processing")));
+  const QString imageWarning = warningForExport([&window] { window.exportProcessedImages(); });
+  QVERIFY(imageWarning.contains(QStringLiteral("1 output page(s) need processing")));
 }
 
 void TestMainWindowAsync::splitModeDialogOptionsFollowSelectedLayout() {
@@ -1582,6 +2513,132 @@ void TestMainWindowAsync::applyAlignmentCopiesSelectedSettingsIndependently() {
   QVERIFY(topRightTarget);
   QVERIFY(useForCommonSize->isChecked());
   QVERIFY(topRightTarget->isChecked());
+}
+
+void TestMainWindowAsync::applyDialogsDefaultToSelectedPages() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage image(100, 120, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  std::vector<ImageInfo> images;
+  for (int i = 0; i < 2; ++i) {
+    const QString path = directory.filePath(QStringLiteral("%1.png").arg(i));
+    QVERIFY(image.save(path));
+    images.emplace_back(ImageId(core::toFileSystemPath(path)), ImageMetadata(image.size(), Dpi(300, 300)), 1, false,
+                        false);
+  }
+  const auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  MainWindow window;
+  window.switchToNewProject(pages, core::toFileSystemPath(directory.path()));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  struct DialogCase {
+    int stage;
+    const char* slot;
+    const char* currentPage;
+  };
+  const std::vector<DialogCase> cases{
+      {window.m_stages->fixOrientationFilterIdx(), "showApplyToDialog", "thisPageOnlyRB"},
+      {window.m_stages->pageSplitFilterIdx(), "showChangeDialog", "thisPageRB"},
+      {window.m_stages->deskewFilterIdx(), "showDeskewDialog", "thisPageRB"},
+      {window.m_stages->selectContentFilterIdx(), "showApplyToDialog", "thisPageOnlyRB"},
+      {window.m_stages->pageLayoutFilterIdx(), "showApplySettingsDialog", "thisPageRB"},
+      {window.m_stages->pageLayoutFilterIdx(), "showApplyAlignmentDialog", "thisPageRB"},
+  };
+  for (const DialogCase& test : cases) {
+    window.filterList->selectRow(test.stage);
+    QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, test.stage, 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+    const PageSequence sequence = window.m_thumbSequence->toPageSequence();
+    QVERIFY(sequence.numPages() >= 2);
+    const PageId first = sequence.pageAt(0).id();
+    const PageId second = sequence.pageAt(1).id();
+    QVERIFY(window.m_thumbSequence->setSelection(first));
+    QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+    QTRY_VERIFY2_WITH_TIMEOUT(!window.m_optionsWidget.isNull(), test.slot, 10000);
+    auto* options = window.m_optionsWidget.data();
+    QVERIFY(options);
+    QVERIFY2(QMetaObject::invokeMethod(options, test.slot, Qt::DirectConnection), test.slot);
+    auto* dialog = options->findChild<QDialog*>();
+    QVERIFY2(dialog, test.slot);
+    auto* current = dialog->findChild<QRadioButton*>(QString::fromLatin1(test.currentPage));
+    auto* selected = dialog->findChild<QRadioButton*>(QStringLiteral("selectedPagesRB"));
+    QVERIFY2(current && selected, test.slot);
+    QVERIFY2(current->isChecked() && !selected->isEnabled(), test.slot);
+    dialog->reject();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+    QVERIFY(window.m_thumbSequence->setSelection(second, ThumbnailSequence::KEEP_SELECTION));
+    QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+    QCOMPARE(window.m_thumbSequence->selectedItems().size(), std::size_t(2));
+    QTRY_VERIFY2_WITH_TIMEOUT(!window.m_optionsWidget.isNull(), test.slot, 10000);
+    options = window.m_optionsWidget.data();
+    QVERIFY(options);
+    QVERIFY2(QMetaObject::invokeMethod(options, test.slot, Qt::DirectConnection), test.slot);
+    dialog = options->findChild<QDialog*>();
+    QVERIFY2(dialog, test.slot);
+    selected = dialog->findChild<QRadioButton*>(QStringLiteral("selectedPagesRB"));
+    QVERIFY2(selected && selected->isChecked(), test.slot);
+    dialog->reject();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  }
+}
+
+void TestMainWindowAsync::restoreSavedMarginsMenuTargets() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage image(100, 120, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  std::vector<ImageInfo> images;
+  for (int i = 0; i < 2; ++i) {
+    const QString path = directory.filePath(QStringLiteral("%1.png").arg(i));
+    QVERIFY(image.save(path));
+    images.emplace_back(ImageId(core::toFileSystemPath(path)), ImageMetadata(image.size(), Dpi(300, 300)), 1, false,
+                        false);
+  }
+  const auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  MainWindow window;
+  window.switchToNewProject(pages, core::toFileSystemPath(directory.path()));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  const int pageLayoutFilterIdx = window.m_stages->pageLayoutFilterIdx();
+  window.filterList->selectRow(pageLayoutFilterIdx);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, pageLayoutFilterIdx, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  const PageSequence sequence = window.m_thumbSequence->toPageSequence();
+  const PageId first = sequence.pageAt(0).id();
+  const PageId second = sequence.pageAt(1).id();
+  QVERIFY(window.m_thumbSequence->setSelection(first));
+  QVERIFY(window.m_thumbSequence->setSelection(second, ThumbnailSequence::KEEP_SELECTION));
+  QVERIFY(window.m_thumbSequence->setSelection(first, ThumbnailSequence::KEEP_SELECTION));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  auto* options = window.m_optionsWidget.data();
+  QVERIFY(options);
+  disconnect(options, &FilterOptionsWidget::restoreSavedRequested, &window,
+             &MainWindow::restoreSavedPageLayoutSettings);
+  window.m_stages->pageLayoutFilter()->setRestoreSavedPageIds({first, second}, {second});
+
+  std::set<PageId> restoredPages;
+  int restoreRequestCount = 0;
+  connect(options, &FilterOptionsWidget::restoreSavedRequested, options,
+          [&restoredPages, &restoreRequestCount](const std::set<PageId>& requestedPages) {
+            restoredPages = requestedPages;
+            ++restoreRequestCount;
+          });
+  auto* restoreButton = options->findChild<QToolButton*>(QStringLiteral("restoreSavedBtn"));
+  QVERIFY(restoreButton);
+  QVERIFY(restoreButton->isEnabled());
+  QMenu* restoreMenu = restoreButton->menu();
+  QVERIFY(restoreMenu);
+  QCOMPARE(restoreMenu->actions().size(), 3);
+
+  restoreMenu->actions().at(0)->trigger();
+  QCOMPARE(restoredPages, std::set<PageId>{first});
+  restoreMenu->actions().at(1)->trigger();
+  QCOMPARE(restoredPages, std::set<PageId>({first, second}));
+  restoreMenu->actions().at(2)->trigger();
+  QCOMPARE(restoredPages, std::set<PageId>{second});
+  QCOMPARE(restoreRequestCount, 3);
 }
 
 void TestMainWindowAsync::applySourceDpiCopiesSelectedAxesIndependently() {
@@ -2089,6 +3146,187 @@ void TestMainWindowAsync::batchProcessingBenchmark() {
                            .arg(stage)
                            .arg(static_cast<qulonglong>(window.allPages().numPages()))
                            .arg(elapsedMs);
+}
+
+void TestMainWindowAsync::saveRegionSignalDoesNotDuplicateAfterOptionsWidgetReinstall() {
+  MainWindow window;
+  auto settings = std::make_shared<page_number::Settings>();
+  auto pages = std::make_shared<ProjectPages>();
+  const PageSelectionAccessor pageSelectionAccessor(nullptr);
+  const PageId pageId(ImageId(std::filesystem::path("save-region-connection.tif")));
+  auto* optionsWidget = new page_number::OptionsWidget(settings, pages, pageSelectionAccessor);
+  optionsWidget->preUpdateUI(pageId);
+
+  window.setOptionsWidget(optionsWidget, MainWindow::KEEP_OWNERSHIP);
+  window.removeFilterOptionsWidget();
+  window.setOptionsWidget(optionsWidget, MainWindow::KEEP_OWNERSHIP);
+
+  int warningCount = 0;
+  QTimer warningTimer;
+  QObject::connect(&warningTimer, &QTimer::timeout, &window, [&warningCount] {
+    auto* const messageBox = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (messageBox) {
+      ++warningCount;
+      messageBox->accept();
+    }
+  });
+  warningTimer.start(1);
+  optionsWidget->saveCurrentPageRegion();
+  warningTimer.stop();
+
+  QCOMPARE(warningCount, 1);
+}
+
+void TestMainWindowAsync::pageNumberOcrIndicatorIgnoresPageProcessing() {
+  MainWindow window;
+  auto settings = std::make_shared<page_number::Settings>();
+  auto pages = std::make_shared<ProjectPages>();
+  auto* optionsWidget = new page_number::OptionsWidget(settings, pages, PageSelectionAccessor(nullptr));
+  window.setOptionsWidget(optionsWidget, MainWindow::KEEP_OWNERSHIP);
+  auto* indicator = optionsWidget->findChild<QLabel*>(QStringLiteral("pageNumberProcessingIndicator"));
+  QVERIFY(indicator);
+  const QString idle = indicator->toolTip();
+
+  QSemaphore started;
+  QSemaphore release;
+  const auto task = std::make_shared<BlockingTask>(started, release, [] {});
+  window.m_workerThreadPool->submitTask(task);
+  const bool inactiveWhileBusy = indicator->toolTip() == idle;
+  window.removeFilterOptionsWidget();
+  window.setOptionsWidget(optionsWidget, MainWindow::KEEP_OWNERSHIP);
+  const bool inactiveAfterReinstall = indicator->toolTip() == idle;
+  task->cancel();
+  release.release();
+  QTRY_VERIFY(window.m_workerThreadPool->isIdle());
+  QVERIFY(inactiveWhileBusy);
+  QVERIFY(inactiveAfterReinstall);
+}
+
+void TestMainWindowAsync::pageNumberStatisticsNavigateMainWindow() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage image(100, 120, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  std::vector<ImageInfo> images;
+  for (int index = 0; index < 2; ++index) {
+    const QString path = directory.filePath(QStringLiteral("page%1.png").arg(index));
+    QVERIFY(image.save(path));
+    images.emplace_back(ImageId(core::toFileSystemPath(path)), ImageMetadata(image.size(), Dpi(300, 300)), 1, false,
+                        false);
+  }
+  auto pages = std::make_shared<ProjectPages>(images, Qt::LeftToRight);
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(pages, core::toFileSystemPath(directory.path()));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  const int filterIndex = window.m_stages->pageNumberFilterIdx();
+  window.filterList->selectRow(filterIndex);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, filterIndex, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  const PageSequence pageSequence = pages->toPageSequence(PAGE_VIEW);
+  const PageId target = pageSequence.pageAt(1).id();
+  QVERIFY(window.m_thumbSequence->selectionLeader().id() != target);
+
+  const auto& filter = window.m_stages->pageNumberFilter();
+  const auto settings = filter->settings();
+  settings->setOcrResult(target, QString(), -1.0, QRectF(), QStringLiteral("OCR failed"),
+                         settings->configurationRevision(), settings->regionRevision(target));
+  auto* options = filter->optionsWidget();
+  options->postUpdateUI();
+  auto* statisticsGroup = options->findChild<CollapsibleGroupBox*>(QStringLiteral("pageNumberStatisticsGroup"));
+  auto* statistics = options->findChild<QLabel*>(QStringLiteral("pageNumberStatistics"));
+  QVERIFY(statisticsGroup);
+  QVERIFY(statistics);
+  statisticsGroup->setCollapsed(false);
+  QMetaObject::invokeMethod(statistics, "linkActivated", Qt::DirectConnection,
+                            Q_ARG(QString, QStringLiteral("errors")));
+  auto* menu = options->findChild<QMenu*>(QStringLiteral("pageNumberStatisticsPages"));
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 1);
+  QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, menu->actionGeometry(menu->actions().front()).center());
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_thumbSequence->selectionLeader().id() == target, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  const PageId firstPage = pageSequence.pageAt(0).id();
+  for (const PageId& pageId : {firstPage, target}) {
+    settings->setOcrResult(pageId, pageId == firstPage ? QStringLiteral("1") : QStringLiteral("2"), 90.0,
+                           QRectF(0.1, 0.1, 0.1, 0.1), QString(), settings->configurationRevision(),
+                           settings->regionRevision(pageId));
+    QVERIFY(settings->setNumberConfirmed(pageId, true));
+  }
+  options->postUpdateUI();
+  const QModelIndex pageNumberStatusIndex = window.filterList->model()->index(filterIndex, 0);
+  window.refreshFilterStatuses();
+  const auto pageNumberStatus
+      = [&] { return window.filterList->model()->data(pageNumberStatusIndex, Qt::ToolTipRole).toString(); };
+  QVERIFY(pageNumberStatus().startsWith(QStringLiteral("Ready for all 2 pages.")));
+  auto* validNumber = options->findChild<QCheckBox*>(QStringLiteral("validPageNumber"));
+  QVERIFY(validNumber && validNumber->isChecked());
+  validNumber->setChecked(false);
+  QTRY_VERIFY_WITH_TIMEOUT(pageNumberStatus().startsWith(QStringLiteral("1 of 2 pages need attention.")), 10000);
+}
+
+void TestMainWindowAsync::deskewModeSwitchRefreshesStageStatus() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage image(480, 560, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  {
+    QPainter painter(&image);
+    for (int y = 60; y <= 490; y += 28) {
+      for (int x = 40; x <= 440; x += 8) {
+        painter.fillRect(QRect(x, y, 5, 9 + x % 4), Qt::black);
+      }
+    }
+  }
+  const QString imagePath = directory.filePath(QStringLiteral("deskew.png"));
+  QVERIFY(image.save(imagePath));
+  const ImageMetadata metadata(image.size(), Dpi(300, 300));
+  const ImageInfo page(ImageId(core::toFileSystemPath(imagePath)), metadata, 1, false, false);
+
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(std::vector<ImageInfo>{page}, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+
+  const int deskewFilterIdx = window.m_stages->deskewFilterIdx();
+  window.filterList->selectRow(deskewFilterIdx);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_curFilter, deskewFilterIdx, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(!window.m_optionsWidget.isNull(), 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  auto* autoButton = window.m_optionsWidget->findChild<QPushButton*>(QStringLiteral("autoBtn"));
+  auto* manualButton = window.m_optionsWidget->findChild<QPushButton*>(QStringLiteral("manualBtn"));
+  QVERIFY(autoButton);
+  QVERIFY(manualButton);
+  QVERIFY(autoButton->isChecked());
+
+  const QModelIndex deskewStatusIndex = window.filterList->model()->index(deskewFilterIdx, 0);
+  const QModelIndex selectContentStatusIndex
+      = window.filterList->model()->index(window.m_stages->selectContentFilterIdx(), 0);
+  const auto deskewStatus
+      = [&] { return window.filterList->model()->data(deskewStatusIndex, Qt::ToolTipRole).toString(); };
+  const auto selectContentStatus
+      = [&] { return window.filterList->model()->data(selectContentStatusIndex, Qt::ToolTipRole).toString(); };
+  window.refreshFilterStatuses();
+  QVERIFY(deskewStatus().startsWith(QStringLiteral("Ready for all 1 pages.")));
+
+  int resultCount = 0;
+  connect(window.m_workerThreadPool.get(), &WorkerThreadPool::taskResult, &window,
+          [&resultCount](const BackgroundTaskPtr&, const FilterResultPtr&, const QString&) { ++resultCount; });
+  int previousResultCount = resultCount;
+  manualButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(resultCount > previousResultCount, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(deskewStatus().startsWith(QStringLiteral("Ready for all 1 pages.")), 10000);
+
+  previousResultCount = resultCount;
+  autoButton->click();
+  QTRY_VERIFY_WITH_TIMEOUT(resultCount > previousResultCount, 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  QTRY_VERIFY_WITH_TIMEOUT(deskewStatus().startsWith(QStringLiteral("Ready for all 1 pages.")), 10000);
+  QVERIFY(selectContentStatus().startsWith(QStringLiteral("1 of 1 pages need attention.")));
 }
 
 void TestMainWindowAsync::stageSwitchBenchmark() {

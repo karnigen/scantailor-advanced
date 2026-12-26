@@ -27,6 +27,11 @@ QToolButton {
   text-align: center;
 }
 
+QToolButton#restoreSavedBtn {
+  padding: 1px 24px 1px 8px;
+  text-align: left;
+}
+
 QPushButton:disabled, QLineEdit:disabled, QListView:disabled, QToolButton:disabled {
   border: 1px solid #5e5e5e;
   background-color: #4d4d4d;
@@ -304,7 +309,7 @@ QMenu::separator {
 }
 
 QMenu::item {
-  padding: 1px 14px 1px 20px;
+  padding: 1px 24px 1px 20px;
   height: 24px;
   margin: 1px 0px 1px 0px;
 }

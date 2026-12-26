@@ -70,6 +70,7 @@
 #include "TaskStatus.h"
 #include "Utils.h"
 #include "ZoneCategoryProperty.h"
+#include "filters/dewarp/PageWarp.h"
 
 using namespace imageproc;
 using namespace dewarping;
@@ -215,6 +216,7 @@ class OutputGenerator::Processor {
 
   const PageId m_pageId;
   const std::shared_ptr<Settings> m_settings;
+  const std::shared_ptr<const dewarp::PageWarp> m_pageWarp;
 
   Dpi m_dpi;
   ColorParams m_colorParams;
@@ -277,6 +279,7 @@ OutputGenerator::Processor::Processor(const OutputGenerator& generator,
       m_contentRect(generator.m_contentRect),
       m_pageId(pageId),
       m_settings(settings),
+      m_pageWarp(input.pageWarp()),
       m_despeckleLevel(0),
       m_blank(false),
       m_blackOnWhite(true),
@@ -568,7 +571,8 @@ QPolygonF clipContentPolyToRect(const QPolygonF& contentPoly, const QRect& image
   const QRectF r(imageRect);
   QPolygonF rectPoly;
   rectPoly << r.topLeft() << r.topRight() << r.bottomRight() << r.bottomLeft();
-  return contentPoly.intersected(rectPoly);
+  // Avoid degenerate clipping when reverse-transformed edges are fractions of a pixel off the image border.
+  return PolygonUtils::round(contentPoly).intersected(rectPoly);
 }
 }  // namespace
 
@@ -1229,12 +1233,18 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::buildEmptyImage() const
 void OutputGenerator::Processor::updateBlackOnWhite(const FilterData& input) {
   ApplicationSettings& appSettings = ApplicationSettings::getInstance();
   Params params = m_settings->getParams(m_pageId);
-  if ((appSettings.isBlackOnWhiteDetectionEnabled() && appSettings.isBlackOnWhiteDetectionOutputEnabled())
-      && !m_settings->getOutputProcessingParams(m_pageId).isBlackOnWhiteSetManually()) {
-    if (params.isBlackOnWhite() != input.isBlackOnWhite()) {
-      params.setBlackOnWhite(input.isBlackOnWhite());
-      m_settings->setParams(m_pageId, params);
-    }
+  const OutputProcessingParams::PolarityMode polarityMode = m_outputProcessingParams.getPolarityMode();
+
+  if (polarityMode == OutputProcessingParams::POLARITY_BLACK_ON_WHITE) {
+    params.setBlackOnWhite(true);
+  } else if (polarityMode == OutputProcessingParams::POLARITY_WHITE_ON_BLACK) {
+    params.setBlackOnWhite(false);
+  } else if (appSettings.isBlackOnWhiteDetectionEnabled() && appSettings.isBlackOnWhiteDetectionOutputEnabled()) {
+    params.setBlackOnWhite(input.isBlackOnWhite());
+  }
+
+  if (m_settings->getParams(m_pageId).isBlackOnWhite() != params.isBlackOnWhite()) {
+    m_settings->setParams(m_pageId, params);
   }
   m_blackOnWhite = params.isBlackOnWhite();
 }
@@ -1268,7 +1278,16 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processImpl(ZoneSet& pi
     return processWithDewarping(pictureZones, fillZones, distortionModel, depthPerception, autoPictureMask,
                                 specklesImage);
   } else {
-    return processWithoutDewarping(pictureZones, fillZones, autoPictureMask, specklesImage);
+    if (!m_pageWarp) {
+      return processWithoutDewarping(pictureZones, fillZones, autoPictureMask, specklesImage);
+    }
+    ZoneSet mappedFillZones;
+    for (const Zone& zone : fillZones) {
+      mappedFillZones.add(Zone(
+          dewarp::PageWarp::mapZone(zone.spline(), [this](const QPointF& point) { return m_pageWarp->toPage(point); }),
+          zone.properties()));
+    }
+    return processWithoutDewarping(pictureZones, mappedFillZones, autoPictureMask, specklesImage);
   }
 }
 
@@ -1979,14 +1998,19 @@ void OutputGenerator::Processor::modifyBinarizationMask(BinaryImage& bwMask,
   QTransform xform = m_xform.transform();
   xform *= QTransform().translate(-maskRect.x(), -maskRect.y());
   BinaryImage bwContentBG(bwContent);
+  const auto transform = [&](const Zone& zone) {
+    const QPolygonF poly = zone.spline().toPolygon();
+    return m_pageWarp ? dewarp::PageWarp::mapOutline(
+                            poly, [&](const QPointF& point) { return xform.map(m_pageWarp->toPage(point)); })
+                      : xform.map(poly);
+  };
 
   using PLP = PictureLayerProperty;
 
   // Pass 1: ZONEERASER1
   for (const Zone& zone : zones) {
     if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::ZONEERASER1) {
-      const QPolygonF poly(zone.spline().toPolygon());
-      PolygonRasterizer::fill(bwMask, BLACK, xform.map(poly), Qt::WindingFill);
+      PolygonRasterizer::fill(bwMask, BLACK, transform(zone), Qt::WindingFill);
     }
   }
 
@@ -1994,9 +2018,9 @@ void OutputGenerator::Processor::modifyBinarizationMask(BinaryImage& bwMask,
   BinaryImageXOR(bwMask, bwContent, WHITE);
   for (const Zone& zone : zones) {
     if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::ZONEFG) {
-      const QPolygonF poly(zone.spline().toPolygon());
-      PolygonRasterizer::fill(bwMask, WHITE, xform.map(poly), Qt::WindingFill);
-      PolygonRasterizer::fill(bwContentBG, WHITE, xform.map(poly), Qt::WindingFill);
+      const QPolygonF poly = transform(zone);
+      PolygonRasterizer::fill(bwMask, WHITE, poly, Qt::WindingFill);
+      PolygonRasterizer::fill(bwContentBG, WHITE, poly, Qt::WindingFill);
     }
   }
   BinaryImageXOR(bwMask, bwContent, WHITE);
@@ -2005,8 +2029,7 @@ void OutputGenerator::Processor::modifyBinarizationMask(BinaryImage& bwMask,
   BinaryImageXOR(bwMask, bwContentBG, BLACK);
   for (const Zone& zone : zones) {
     if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::ZONEBG) {
-      const QPolygonF poly(zone.spline().toPolygon());
-      PolygonRasterizer::fill(bwMask, WHITE, xform.map(poly), Qt::WindingFill);
+      PolygonRasterizer::fill(bwMask, WHITE, transform(zone), Qt::WindingFill);
     }
   }
   BinaryImageXOR(bwMask, bwContentBG, BLACK);
@@ -2014,16 +2037,14 @@ void OutputGenerator::Processor::modifyBinarizationMask(BinaryImage& bwMask,
   // Pass 4: ZONEPAINTER2
   for (const Zone& zone : zones) {
     if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::ZONEPAINTER2) {
-      const QPolygonF poly(zone.spline().toPolygon());
-      PolygonRasterizer::fill(bwMask, WHITE, xform.map(poly), Qt::WindingFill);
+      PolygonRasterizer::fill(bwMask, WHITE, transform(zone), Qt::WindingFill);
     }
   }
 
   // Pass 5: ZONEERASER3
   for (const Zone& zone : zones) {
     if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::ZONEERASER3) {
-      const QPolygonF poly(zone.spline().toPolygon());
-      PolygonRasterizer::fill(bwMask, BLACK, xform.map(poly), Qt::WindingFill);
+      PolygonRasterizer::fill(bwMask, BLACK, transform(zone), Qt::WindingFill);
     }
   }
 
@@ -2558,7 +2579,11 @@ void OutputGenerator::Processor::processPictureZones(BinaryImage& mask, ZoneSet&
     }();
 
     for (const QRect& area : areas) {
-      pictureZones.add(createPictureZoneFromPoly(fromWorkingCs.map(QRectF(area))));
+      QPolygonF poly = fromWorkingCs.map(QRectF(area));
+      if (m_pageWarp) {
+        poly = dewarp::PageWarp::mapOutline(poly, [this](const QPointF& point) { return m_pageWarp->toSource(point); });
+      }
+      pictureZones.add(createPictureZoneFromPoly(poly));
     }
     m_settings->setPictureZones(m_pageId, pictureZones);
     m_outputProcessingParams.setAutoZonesFound(true);

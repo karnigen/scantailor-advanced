@@ -13,14 +13,198 @@
 #include <ImageTransformation.h>
 #include <PageId.h>
 
+#include <QDomDocument>
 #include <QPointF>
 #include <QPolygonF>
 #include <QRectF>
 #include <QSizeF>
 #include <algorithm>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <memory>
 #include <vector>
+
+namespace {
+QRectF outputRect(const ImageTransformation& xform, const page_layout::Params& params, const QSizeF& aggregate) {
+  const QPolygonF content(xform.transformBack().map(params.contentRect()));
+  return xform.transform().map(page_layout::Utils::calcPageRectPhys(xform, content, params, aggregate)).boundingRect();
+}
+}  // namespace
+
+TEST_CASE("PageLayoutSettingsTestSuite / manual alignment preserves placement after content changes") {
+  const ImageTransformation xform(QRectF(0, 0, 300, 300), Dpi(254, 254));
+  const QRectF pageRect(0, 0, 200, 200);
+  const QRectF oldContent(60, 70, 50, 40);
+  const QRectF newContent(45, 60, 70, 60);
+  const PageId pageId(ImageId("/placement.tif", 0), PageId::SINGLE_PAGE);
+
+  for (const auto horizontal :
+       {page_layout::Alignment::LEFT, page_layout::Alignment::HCENTER, page_layout::Alignment::RIGHT}) {
+    for (const auto vertical :
+         {page_layout::Alignment::TOP, page_layout::Alignment::VCENTER, page_layout::Alignment::BOTTOM}) {
+      page_layout::Settings settings;
+      const page_layout::Params oldParams(Margins(6, 5, 7, 4), pageRect, oldContent, QSizeF(5, 4),
+                                          page_layout::Alignment(vertical, horizontal), false, true, QSizeF(20, 20));
+      settings.setPageParams(pageId, oldParams);
+      const QRectF oldOutput(outputRect(xform, oldParams, settings.getAggregateHardSizeMM()));
+      const auto newParams = settings.updateContentSizeAndGetParams(pageId, pageRect, newContent, QSizeF(7, 6), true,
+                                                                    QSizeF(20, 20), nullptr, nullptr, &xform);
+      const QRectF newOutput(outputRect(xform, newParams, settings.getAggregateHardSizeMM()));
+      INFO("horizontal=" << horizontal << ", vertical=" << vertical);
+      CHECK(newOutput.center().x() == Catch::Approx(oldOutput.center().x()).margin(0.0001));
+      CHECK(newOutput.center().y() == Catch::Approx(oldOutput.center().y()).margin(0.0001));
+      CHECK_FALSE(newParams.hasPlacementWarning());
+      const auto repeated = settings.updateContentSizeAndGetParams(pageId, pageRect, newContent, QSizeF(7, 6), true,
+                                                                   QSizeF(20, 20), nullptr, nullptr, &xform);
+      CHECK(repeated.hardMarginsMM().left() == newParams.hardMarginsMM().left());
+      CHECK(repeated.hardMarginsMM().top() == newParams.hardMarginsMM().top());
+    }
+  }
+}
+
+TEST_CASE("PageLayoutSettingsTestSuite / automatic axes and automatic margins retain their behavior") {
+  const ImageTransformation xform(QRectF(0, 0, 300, 300), Dpi(254, 254));
+  const QRectF pageRect(0, 0, 200, 200);
+  const QRectF oldContent(60, 70, 50, 40);
+  const QRectF newContent(45, 60, 70, 60);
+  const PageId pageId(ImageId("/mixed.tif", 0), PageId::SINGLE_PAGE);
+  const page_layout::Alignment alignment(page_layout::Alignment::VAUTO, page_layout::Alignment::LEFT);
+  const Margins originalMargins(6, 5, 7, 4);
+  for (const bool autoMargins : {false, true}) {
+    page_layout::Settings settings;
+    const page_layout::Params original(originalMargins, pageRect, oldContent, QSizeF(5, 4), alignment, autoMargins,
+                                       true, QSizeF(20, 20));
+    settings.setPageParams(pageId, original);
+    const QRectF oldOutput(outputRect(xform, original, settings.getAggregateHardSizeMM()));
+    const auto updated = settings.updateContentSizeAndGetParams(pageId, pageRect, newContent, QSizeF(7, 6), true,
+                                                                QSizeF(20, 20), nullptr, nullptr, &xform);
+    CHECK(updated.hardMarginsMM().top() == originalMargins.top());
+    CHECK(updated.hardMarginsMM().bottom() == originalMargins.bottom());
+    if (autoMargins) {
+      CHECK(updated.hardMarginsMM().left() == originalMargins.left());
+      CHECK(updated.hardMarginsMM().right() == originalMargins.right());
+    } else {
+      CHECK(outputRect(xform, updated, settings.getAggregateHardSizeMM()).center().x()
+            == Catch::Approx(oldOutput.center().x()).margin(0.0001));
+    }
+  }
+}
+
+TEST_CASE("PageLayoutSettingsTestSuite / vertical manual axis is preserved when horizontal alignment is automatic") {
+  const ImageTransformation xform(QRectF(0, 0, 300, 300), Dpi(254, 254));
+  const QRectF pageRect(0, 0, 200, 200);
+  const QRectF oldContent(60, 70, 50, 40);
+  const QRectF newContent(45, 60, 70, 60);
+  const PageId pageId(ImageId("/mixed-vertical.tif", 0), PageId::SINGLE_PAGE);
+  const Margins originalMargins(6, 5, 7, 4);
+  page_layout::Settings settings;
+  const page_layout::Params original(
+      originalMargins, pageRect, oldContent, QSizeF(5, 4),
+      page_layout::Alignment(page_layout::Alignment::TOP, page_layout::Alignment::HORIGINAL), false, true,
+      QSizeF(20, 20));
+  settings.setPageParams(pageId, original);
+  const QRectF oldOutput(outputRect(xform, original, settings.getAggregateHardSizeMM()));
+  const auto updated = settings.updateContentSizeAndGetParams(pageId, pageRect, newContent, QSizeF(7, 6), true,
+                                                              QSizeF(20, 20), nullptr, nullptr, &xform);
+  CHECK(updated.hardMarginsMM().left() == originalMargins.left());
+  CHECK(updated.hardMarginsMM().right() == originalMargins.right());
+  CHECK(outputRect(xform, updated, settings.getAggregateHardSizeMM()).center().y()
+        == Catch::Approx(oldOutput.center().y()).margin(0.0001));
+}
+
+TEST_CASE("PageLayoutSettingsTestSuite / placement follows guides when common size changes") {
+  const ImageTransformation xform(QRectF(0, 0, 300, 300), Dpi(254, 254));
+  const QRectF pageRect(0, 0, 200, 200);
+  const QRectF oldContent(25, 50, 150, 100);
+  const QRectF newContent(60, 60, 80, 80);
+  const PageId pageId(ImageId("/changing-size.tif", 0), PageId::SINGLE_PAGE);
+  const PageId otherId(ImageId("/other.tif", 0), PageId::SINGLE_PAGE);
+  page_layout::Settings settings;
+  const page_layout::Params original(Margins(0, 0, 0, 0), pageRect, oldContent, QSizeF(15, 10),
+                                     page_layout::Alignment(), false);
+  settings.setPageParams(pageId, original);
+  settings.setContentSizeMM(otherId, QSizeF(12, 12));
+  const QRectF oldOutput(outputRect(xform, original, settings.getAggregateHardSizeMM()));
+  const auto updated = settings.updateContentSizeAndGetParams(pageId, pageRect, newContent, QSizeF(8, 8), false,
+                                                              QSizeF(), nullptr, nullptr, &xform);
+  const QRectF newOutput(outputRect(xform, updated, settings.getAggregateHardSizeMM()));
+  REQUIRE(newOutput.width() != Catch::Approx(oldOutput.width()));
+  CHECK(newOutput.center().x() == Catch::Approx(oldOutput.center().x()).margin(0.0001));
+  CHECK(newOutput.center().y() == Catch::Approx(oldOutput.center().y()).margin(0.0001));
+  CHECK_FALSE(updated.hasPlacementWarning());
+}
+
+TEST_CASE("PageLayoutSettingsTestSuite / placement is preserved with rotated and oblique geometry") {
+  ImageTransformation xform(QRectF(0, 0, 300, 300), Dpi(254, 254));
+  xform.setPostRotation(4);
+  xform.setPostOblique(3);
+  const QRectF pageRect(0, 0, 200, 200);
+  const QRectF oldContent(60, 70, 50, 40);
+  const QRectF newContent(45, 60, 70, 60);
+  const QSizeF boundarySize(page_layout::Utils::calcRectSizeMM(xform, pageRect));
+  const PageId pageId(ImageId("/transformed.tif", 0), PageId::SINGLE_PAGE);
+  page_layout::Settings settings;
+  const page_layout::Params original(Margins(6, 5, 7, 4), pageRect, oldContent,
+                                     page_layout::Utils::calcRectSizeMM(xform, oldContent), page_layout::Alignment(),
+                                     false, true, boundarySize);
+  settings.setPageParams(pageId, original);
+  const QRectF oldOutput(outputRect(xform, original, settings.getAggregateHardSizeMM()));
+  const auto updated = settings.updateContentSizeAndGetParams(pageId, pageRect, newContent,
+                                                              page_layout::Utils::calcRectSizeMM(xform, newContent),
+                                                              true, boundarySize, nullptr, nullptr, &xform);
+  const QRectF newOutput(outputRect(xform, updated, settings.getAggregateHardSizeMM()));
+  CHECK(newOutput.center().x() == Catch::Approx(oldOutput.center().x()).margin(0.0001));
+  CHECK(newOutput.center().y() == Catch::Approx(oldOutput.center().y()).margin(0.0001));
+  CHECK_FALSE(updated.hasPlacementWarning());
+}
+
+TEST_CASE("PageLayoutSettingsTestSuite / stale physical geometry is not used for placement") {
+  const ImageTransformation xform(QRectF(0, 0, 300, 300), Dpi(127, 127));
+  const QRectF pageRect(0, 0, 200, 200);
+  const QRectF oldContent(60, 70, 50, 40);
+  const QRectF newContent(45, 60, 70, 60);
+  const PageId pageId(ImageId("/dpi-changed.tif", 0), PageId::SINGLE_PAGE);
+  const Margins originalMargins(1, 2, 3, 4);
+  page_layout::Settings settings;
+  settings.setPageParams(pageId, page_layout::Params(originalMargins, pageRect, oldContent, QSizeF(5, 4),
+                                                     page_layout::Alignment(), false));
+  const auto updated = settings.updateContentSizeAndGetParams(pageId, pageRect, newContent,
+                                                              page_layout::Utils::calcRectSizeMM(xform, newContent),
+                                                              false, QSizeF(), nullptr, nullptr, &xform);
+  CHECK(updated.hardMarginsMM().left() == originalMargins.left());
+  CHECK(updated.hardMarginsMM().top() == originalMargins.top());
+  CHECK(updated.hardMarginsMM().right() == originalMargins.right());
+  CHECK(updated.hardMarginsMM().bottom() == originalMargins.bottom());
+}
+
+TEST_CASE("PageLayoutSettingsTestSuite / impossible placement is clamped and reported") {
+  const ImageTransformation xform(QRectF(0, 0, 300, 300), Dpi(254, 254));
+  const QRectF pageRect(0, 0, 200, 200);
+  const QRectF oldContent(60, 70, 50, 40);
+  const QRectF newContent(0, 70, 100, 40);
+  const PageId pageId(ImageId("/overflow.tif", 0), PageId::SINGLE_PAGE);
+  page_layout::Settings settings;
+  const page_layout::Params original(Margins(2, 2, 2, 2), pageRect, oldContent, QSizeF(5, 4),
+                                     page_layout::Alignment(page_layout::Alignment::TOP, page_layout::Alignment::LEFT),
+                                     false, true, QSizeF(20, 20));
+  settings.setPageParams(pageId, original);
+  const auto updated = settings.updateContentSizeAndGetParams(pageId, pageRect, newContent, QSizeF(10, 4), true,
+                                                              QSizeF(20, 20), nullptr, nullptr, &xform);
+  const QRectF output(outputRect(xform, updated, settings.getAggregateHardSizeMM()));
+  CHECK(updated.hasPlacementWarning());
+  CHECK(output.left() == Catch::Approx(newContent.left()).margin(0.0001));
+  CHECK(output.contains(newContent));
+  QDomDocument document;
+  CHECK(page_layout::Params(updated.toXml(document, "params")).hasPlacementWarning());
+  const QRectF smallerContent(10, 70, 80, 40);
+  const auto next = settings.updateContentSizeAndGetParams(pageId, pageRect, smallerContent, QSizeF(8, 4), true,
+                                                           QSizeF(20, 20), nullptr, nullptr, &xform);
+  CHECK(next.hasPlacementWarning());
+  settings.setHardMarginsMM(pageId, updated.hardMarginsMM(), false);
+  CHECK(settings.getPageParams(pageId)->hasPlacementWarning());
+  settings.setHardMarginsMM(pageId, updated.hardMarginsMM());
+  CHECK_FALSE(settings.getPageParams(pageId)->hasPlacementWarning());
+}
 
 
 TEST_CASE("PageLayoutSettingsTestSuite / test_aggregate_dimensions_track_independent_maxima") {

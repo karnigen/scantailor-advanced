@@ -70,6 +70,10 @@ void seedFillSingleLine(SpreadOp spreadOp,
   }
 }
 
+inline uint32_t inQueueBit(const int x) {
+  return (uint32_t(1) << 31) >> (x & 31);
+}
+
 template <typename T, typename SpreadOp, typename MaskOp>
 inline void processNeighbor(SpreadOp spreadOp,
                             MaskOp maskOp,
@@ -87,7 +91,7 @@ inline void processNeighbor(SpreadOp spreadOp,
     const int x = basePos.x + xDelta;
     const int y = basePos.y + yDelta;
     uint32_t& inQueueWord = inQueueLine[x >> 5];
-    const uint32_t inQueueMask = (uint32_t(1) << 31) >> (x & 31);
+    const uint32_t inQueueMask = inQueueBit(x);
     if (!(inQueueWord & inQueueMask)) {  // If not already in the queue.
       queue.push(Position<T>(neighbor, neighborMask, x, y));
       inQueueWord |= inQueueMask;  // Mark as already in the queue.
@@ -108,11 +112,12 @@ void spread4(SpreadOp spreadOp,
   while (!queue.empty()) {
     const Position<T> pos(queue.front());
     queue.pop();
+    uint32_t* const inQueueLine = inQueueData + inQueueStride * pos.y;
+    inQueueLine[pos.x >> 5] &= ~inQueueBit(pos.x);
 
     const T thisVal(*pos.seed);
     const HTransition ht(hTransitions[pos.x]);
     const VTransition vt(vTransitions[pos.y]);
-    uint32_t* const inQueueLine = inQueueData + inQueueStride * pos.y;
     T* seed;
     const T* mask;
 
@@ -153,11 +158,12 @@ void spread8(SpreadOp spreadOp,
   while (!queue.empty()) {
     const Position<T> pos(queue.front());
     queue.pop();
+    uint32_t* const inQueueLine = inQueueData + inQueueStride * pos.y;
+    inQueueLine[pos.x >> 5] &= ~inQueueBit(pos.x);
 
     const T thisVal(*pos.seed);
     const HTransition ht(hTransitions[pos.x]);
     const VTransition vt(vTransitions[pos.y]);
-    uint32_t* const inQueueLine = inQueueData + inQueueStride * pos.y;
     T* seed;
     const T* mask;
 
@@ -203,7 +209,7 @@ void spread8(SpreadOp spreadOp,
 
     // South-Western neighbor.
     seed = pos.seed + (seedStride & vt.southMask) + ht.westDelta;
-    mask = pos.mask + (seedStride & vt.southMask) + ht.westDelta;
+    mask = pos.mask + (maskStride & vt.southMask) + ht.westDelta;
     processNeighbor(spreadOp, maskOp, queue, inQueueLine + (inQueueStride & vt.southMask), thisVal, seed, mask, pos,
                     ht.westDelta, 1 & vt.southMask);
   }

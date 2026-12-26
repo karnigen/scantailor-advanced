@@ -42,6 +42,7 @@ void TextLineTracer::trace(const GrayImage& input,
                            DistortionModelBuilder& output,
                            const TaskStatus& status,
                            DebugImages* dbg) {
+  status.throwIfCancelled();
   GrayImage downscaled(downscale(input, dpi));
   if (dbg) {
     dbg->add(downscaled, "downscaled");
@@ -64,6 +65,7 @@ void TextLineTracer::trace(const GrayImage& input,
   }
   // detectVertContentBounds() is sensitive to clutter and speckles, so let's try to remove it.
   sanitizeBinaryImage(binarized, downscaledContentRect);
+  status.throwIfCancelled();
   if (dbg) {
     dbg->add(binarized, "sanitized");
   }
@@ -75,6 +77,7 @@ void TextLineTracer::trace(const GrayImage& input,
 
   std::list<std::vector<QPointF>> polylines;
   extractTextLines(polylines, stretchGrayRange(downscaled), vertBounds, dbg);
+  status.throwIfCancelled();
   if (dbg) {
     dbg->add(visualizePolylines(downscaled, polylines), "traced");
   }
@@ -92,6 +95,7 @@ void TextLineTracer::trace(const GrayImage& input,
   }
   TextLineRefiner refiner(downscaled, Dpi(200, 200), unitDownVector);
   refiner.refine(polylines, /*iterations=*/100, dbg);
+  status.throwIfCancelled();
 
   filterEdgyCurves(polylines);
   if (dbg) {

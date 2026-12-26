@@ -12,6 +12,7 @@
 #include "Settings.h"
 #include "ThumbnailBase.h"
 #include "core/AbstractFilterDataCollector.h"
+#include "core/FilterStatusCollector.h"
 #include "core/PageOrientationCollector.h"
 #include "core/ThumbnailCollector.h"
 #include "filters/page_split/CacheDrivenTask.h"
@@ -24,6 +25,8 @@ CacheDrivenTask::CacheDrivenTask(std::shared_ptr<Settings> settings,
 CacheDrivenTask::~CacheDrivenTask() = default;
 
 void CacheDrivenTask::process(const PageInfo& pageInfo, AbstractFilterDataCollector* collector) {
+  recordFilterStatus(collector, FilterStatusCollector::Stage::FixOrientation, pageInfo.id(),
+                     FilterStatusCollector::Level::Ready);
   const QRectF initialRect(QPointF(0.0, 0.0), pageInfo.metadata().size());
   ImageTransformation xform(initialRect, pageInfo.metadata().dpi());
   xform.setPreRotation(m_settings->getRotationFor(pageInfo.imageId()));

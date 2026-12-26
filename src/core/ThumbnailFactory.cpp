@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "CompositeCacheDrivenTask.h"
+#include "PageInfo.h"
 #include "ThumbnailCollector.h"
 
 class ThumbnailFactory::Collector : public ThumbnailCollector {
@@ -31,15 +32,32 @@ class ThumbnailFactory::Collector : public ThumbnailCollector {
 
 ThumbnailFactory::ThumbnailFactory(std::shared_ptr<ThumbnailPixmapCache> pixmapCache,
                                    const QSizeF& maxSize,
-                                   std::shared_ptr<CompositeCacheDrivenTask> task)
-    : m_pixmapCache(std::move(pixmapCache)), m_maxSize(maxSize), m_task(std::move(task)) {}
+                                   std::shared_ptr<CompositeCacheDrivenTask> task,
+                                   std::function<ThumbnailStatus(const PageId&)> statusProvider,
+                                   std::function<bool(const PageId&)> settingsChangedProvider)
+    : m_pixmapCache(std::move(pixmapCache)),
+      m_maxSize(maxSize),
+      m_task(std::move(task)),
+      m_statusProvider(std::move(statusProvider)),
+      m_settingsChangedProvider(std::move(settingsChangedProvider)) {}
 
 ThumbnailFactory::~ThumbnailFactory() = default;
 
 std::unique_ptr<QGraphicsItem> ThumbnailFactory::get(const PageInfo& pageInfo) {
   Collector collector(m_pixmapCache, m_maxSize);
   m_task->process(pageInfo, &collector);
-  return collector.retrieveThumbnail();
+  auto thumbnail = collector.retrieveThumbnail();
+  if (thumbnail && m_statusProvider) {
+    if (auto* base = dynamic_cast<ThumbnailBase*>(thumbnail.get())) {
+      base->setThumbnailStatus(m_statusProvider(pageInfo.id()));
+    }
+  }
+  if (thumbnail && m_settingsChangedProvider) {
+    if (auto* base = dynamic_cast<ThumbnailBase*>(thumbnail.get())) {
+      base->setUnsavedSettings(m_settingsChangedProvider(pageInfo.id()));
+    }
+  }
+  return thumbnail;
 }
 
 /*======================= ThumbnailFactory::Collector ======================*/

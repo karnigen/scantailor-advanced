@@ -50,11 +50,21 @@ struct DistortionModelBuilder::RansacModel {
   RansacModel() : topCurve(nullptr), bottomCurve(nullptr), totalError(NumericTraits<double>::max()) {}
 
   bool isValid() const { return topCurve && bottomCurve; }
+
+  DistortionModel distortionModel() const {
+    DistortionModel model;
+    if (isValid()) {
+      model.setTopCurve(Curve(topCurve->extendedPolyline));
+      model.setBottomCurve(Curve(bottomCurve->extendedPolyline));
+    }
+    return model;
+  }
 };
 
 class DistortionModelBuilder::RansacAlgo {
  public:
-  explicit RansacAlgo(const std::vector<TracedCurve>& allCurves) : m_allCurves(allCurves) {}
+  RansacAlgo(const std::vector<TracedCurve>& allCurves, const std::function<bool(const DistortionModel&)>& accept)
+      : m_allCurves(allCurves), m_accept(accept) {}
 
   void buildAndAssessModel(const TracedCurve* topCurve, const TracedCurve* bottomCurve);
 
@@ -67,6 +77,7 @@ class DistortionModelBuilder::RansacAlgo {
 
   RansacModel m_bestModel;
   const std::vector<TracedCurve>& m_allCurves;
+  const std::function<bool(const DistortionModel&)>& m_accept;
 };
 
 
@@ -120,7 +131,9 @@ void DistortionModelBuilder::transform(const QTransform& xform) {
   }
 }
 
-DistortionModel DistortionModelBuilder::tryBuildModel(DebugImages* dbg, const QImage* dbgBackground) const {
+DistortionModel DistortionModelBuilder::tryBuildModel(DebugImages* dbg,
+                                                      const QImage* dbgBackground,
+                                                      const std::function<bool(const DistortionModel&)>& accept) const {
   auto numCurves = static_cast<int>(m_ltrPolylines.size());
 
   if ((numCurves < 2) || (m_bound1.p1() == m_bound1.p2()) || (m_bound2.p1() == m_bound2.p2())) {
@@ -147,7 +160,7 @@ DistortionModel DistortionModelBuilder::tryBuildModel(DebugImages* dbg, const QI
   std::sort(orderedCurves.begin(), orderedCurves.end());
 
   // Select the best pair using RANSAC.
-  RansacAlgo ransac(orderedCurves);
+  RansacAlgo ransac(orderedCurves, accept);
 
   // First let's try to combine each of the 3 top-most lines
   // with each of the 3 bottom-most ones.
@@ -177,12 +190,7 @@ DistortionModel DistortionModelBuilder::tryBuildModel(DebugImages* dbg, const QI
     dbg->add(visualizeModel(*dbgBackground, orderedCurves, ransac.bestModel()), "distortion_model");
   }
 
-  DistortionModel model;
-  if (ransac.bestModel().isValid()) {
-    model.setTopCurve(Curve(ransac.bestModel().topCurve->extendedPolyline));
-    model.setBottomCurve(Curve(ransac.bestModel().bottomCurve->extendedPolyline));
-  }
-  return model;
+  return ransac.bestModel().distortionModel();
 }  // DistortionModelBuilder::tryBuildModel
 
 DistortionModelBuilder::TracedCurve DistortionModelBuilder::polylineToCurve(
@@ -471,9 +479,13 @@ void DistortionModelBuilder::RansacAlgo::buildAndAssessModel(const TracedCurve* 
   }
 
   if (error < m_bestModel.totalError) {
-    m_bestModel.topCurve = topCurve;
-    m_bestModel.bottomCurve = bottomCurve;
-    m_bestModel.totalError = error;
+    RansacModel candidate;
+    candidate.topCurve = topCurve;
+    candidate.bottomCurve = bottomCurve;
+    candidate.totalError = error;
+    if (!m_accept || m_accept(candidate.distortionModel())) {
+      m_bestModel = candidate;
+    }
   }
 }  // DistortionModelBuilder::RansacAlgo::buildAndAssessModel
 catch (const std::runtime_error&) {

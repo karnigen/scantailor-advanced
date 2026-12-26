@@ -1,0 +1,362 @@
+// SPDX-FileCopyrightText: 2026 project contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+#include "filters/document_ocr/Model.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+TEST_CASE("Document OCR chooses a stable output default per page", "[document-ocr]") {
+  using namespace document_ocr;
+  Page defaultPage;
+  CHECK(outputModelForPage(defaultPage) == OutputModel::Tesseract);
+  defaultPage.lastOcrAttempt = OcrAttemptStatus::NoText;
+  CHECK(outputModelForPage(defaultPage) == OutputModel::DocTR);
+  defaultPage.outputModel = OutputModel::Tesseract;
+  CHECK(outputModelForPage(defaultPage) == OutputModel::Tesseract);
+}
+
+TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific results", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = "page-at-source-resolution";
+  page.model = "tesseract";
+  page.confirmed = true;
+  Paragraph paragraph;
+  paragraph.box = QRect(50, 80, 320, 130);
+  paragraph.recognizedWith = "ces+deu";
+  paragraph.block = 2;
+  const QRect box(55, 85, 180, 34);
+  paragraph.lines.append(Line{box, 0.02, -4.1, {{QStringLiteral("číslo"), box}}});
+  page.paragraphs.append(paragraph);
+
+  OcrModelResult markdown;
+  markdown.model = "python-markdown-model";
+  markdown.markdown = "# Recognized page\n\nText without OCR coordinates.";
+  page.modelResults.emplace(markdown.model, markdown);
+  OcrModelResult boxed;
+  boxed.model = "python-layout-model";
+  boxed.geometryKey = "processed-raster-key";
+  boxed.words.append({QStringLiteral("word"), QRect(5, 10, 40, 20)});
+  page.modelResults.emplace(boxed.model, boxed);
+
+  QDomDocument doc;
+  doc.appendChild(toXml(page, doc));
+  doc.elementsByTagName("paragraph").at(0).toElement().setAttribute("text-language", "cs");
+  QDomDocument parsed;
+  REQUIRE(parsed.setContent(doc.toByteArray()));
+  const auto restored = fromXml(parsed.documentElement());
+  REQUIRE(restored);
+  REQUIRE(restored->paragraphs.size() == 1);
+  CHECK(restored->confirmed);
+  CHECK(restored->geometryKey == page.geometryKey);
+  CHECK(restored->model == "tesseract");
+  CHECK(restored->lastOcrAttempt == OcrAttemptStatus::NotAttempted);
+  CHECK(restored->paragraphs.first().recognizedWith == "ces+deu");
+  CHECK(restored->paragraphs.first().lines.first().words.first().text == QStringLiteral("číslo"));
+  QDomDocument saved;
+  saved.appendChild(toXml(*restored, saved));
+  CHECK_FALSE(saved.elementsByTagName("paragraph").at(0).toElement().hasAttribute("text-language"));
+
+  REQUIRE(restored->modelResults.size() == 2);
+  const auto markdownResult = restored->modelResults.find(QStringLiteral("python-markdown-model"));
+  REQUIRE(markdownResult != restored->modelResults.end());
+  CHECK(markdownResult->second.geometryKey.isEmpty());
+  CHECK(markdownResult->second.markdown == markdown.markdown);
+  const auto boxedResult = restored->modelResults.find(QStringLiteral("python-layout-model"));
+  REQUIRE(boxedResult != restored->modelResults.end());
+  CHECK(boxedResult->second.geometryKey == "processed-raster-key");
+  REQUIRE(boxedResult->second.words.size() == 1);
+  CHECK(boxedResult->second.words.first().box == QRect(5, 10, 40, 20));
+
+  doc.elementsByTagName("word").at(1).toElement().setAttribute("w", "-1");
+  CHECK_FALSE(fromXml(doc.documentElement()));
+}
+
+TEST_CASE("Document OCR persists independent raw results and editable corrections", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = "same-image";
+  page.rasterSize = QSize(100, 200);
+  Paragraph paragraph;
+  paragraph.box = QRect(5, 10, 80, 20);
+  paragraph.lines.append(Line{paragraph.box, 0, 0, {{QStringLiteral("číslo"), paragraph.box}}});
+  page.paragraphs.append(paragraph);
+  page.outputModel = OutputModel::DocTR;
+  OcrModelResult tesseract;
+  tesseract.model = "tesseract";
+  tesseract.geometryKey = page.geometryKey;
+  tesseract.rasterSize = page.rasterSize;
+  tesseract.paragraphs = page.paragraphs;
+  page.modelResults.emplace(tesseract.model, tesseract);
+  page.paragraphs.first().lines.first().words.first().text = QStringLiteral("opraveno");
+  OcrModelResult doctr;
+  doctr.model = "doctr";
+  doctr.geometryKey = page.geometryKey;
+  doctr.rasterSize = page.rasterSize;
+  doctr.engineVersion = "0.11.0";
+  doctr.recognitionModel = "multilingual";
+  doctr.paragraphs = tesseract.paragraphs;
+  doctr.paragraphs.first().lines.first().words.first().confidence = 0.91;
+  page.modelResults.emplace(doctr.model, doctr);
+
+  QDomDocument doc;
+  doc.appendChild(toXml(page, doc));
+  const auto restored = fromXml(doc.documentElement());
+  REQUIRE(restored);
+  CHECK(restored->paragraphs.first().lines.first().words.first().text == QStringLiteral("opraveno"));
+  REQUIRE(restored->outputModel);
+  CHECK(*restored->outputModel == OutputModel::DocTR);
+  CHECK(outputParagraphs(*restored).first().lines.first().words.first().text == QStringLiteral("číslo"));
+  CHECK(hasCurrentOutputText(*restored));
+  const auto& original = restored->modelResults.at(QStringLiteral("tesseract"));
+  CHECK(original.paragraphs.first().lines.first().words.first().text == QStringLiteral("číslo"));
+  const auto& alternative = restored->modelResults.at(QStringLiteral("doctr"));
+  CHECK(alternative.geometryKey == page.geometryKey);
+  CHECK(alternative.engineVersion == "0.11.0");
+  CHECK(alternative.recognitionModel == "multilingual");
+  REQUIRE(alternative.paragraphs.first().lines.first().words.first().confidence);
+  CHECK(*alternative.paragraphs.first().lines.first().words.first().confidence == 0.91);
+  Page tesseractOutput = *restored;
+  tesseractOutput.outputModel = OutputModel::Tesseract;
+  CHECK(outputParagraphs(tesseractOutput).first().lines.first().words.first().text == QStringLiteral("opraveno"));
+  Page doctrOnly;
+  doctrOnly.geometryKey = "same-image";
+  doctrOnly.model = QStringLiteral("doctr");
+  doctrOnly.outputModel = OutputModel::Tesseract;
+  OcrModelResult onlyDoctrResult;
+  onlyDoctrResult.model = QStringLiteral("doctr");
+  onlyDoctrResult.geometryKey = doctrOnly.geometryKey;
+  onlyDoctrResult.paragraphs = doctr.paragraphs;
+  doctrOnly.modelResults.emplace(onlyDoctrResult.model, onlyDoctrResult);
+  CHECK(outputParagraphs(doctrOnly).isEmpty());
+  CHECK_FALSE(hasCurrentOutputText(doctrOnly));
+  Page scaled = *restored;
+  scalePageForRaster(scaled, QSize(50, 100));
+  CHECK(scaled.modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().box
+        == QRect(3, 5, 40, 10));
+  CHECK(alternative.paragraphs.first().lines.first().words.first().box == paragraph.box);
+}
+
+TEST_CASE("Document OCR parses legacy empty confirmations for recovery", "[document-ocr]") {
+  using namespace document_ocr;
+  Page confirmedPage;
+  confirmedPage.confirmed = true;
+
+  QDomDocument doc;
+  doc.appendChild(toXml(confirmedPage, doc));
+  const auto restored = fromXml(doc.documentElement());
+  REQUIRE(restored);
+  CHECK(restored->confirmed);
+  CHECK(restored->geometryKey.isEmpty());
+  CHECK_FALSE(restored->outputModel);
+  CHECK_FALSE(hasOcrResult(*restored));
+
+  Page invalidPage;
+  Paragraph paragraph;
+  paragraph.box = QRect(5, 10, 80, 20);
+  invalidPage.paragraphs.append(paragraph);
+  QDomDocument invalidDoc;
+  invalidDoc.appendChild(toXml(invalidPage, invalidDoc));
+  CHECK_FALSE(fromXml(invalidDoc.documentElement()));
+}
+
+TEST_CASE("Document OCR persists empty and failed full-page attempts", "[document-ocr]") {
+  using namespace document_ocr;
+  Page noText;
+  noText.lastOcrAttempt = OcrAttemptStatus::NoText;
+  noText.hasRecognitionStatistics = true;
+  noText.recognitionStatistics.otsuAttempted = true;
+  noText.recognitionStatistics.otsuCompleted = true;
+
+  QDomDocument doc;
+  doc.appendChild(toXml(noText, doc));
+  const auto restoredNoText = fromXml(doc.documentElement());
+  REQUIRE(restoredNoText);
+  CHECK(restoredNoText->lastOcrAttempt == OcrAttemptStatus::NoText);
+  CHECK(restoredNoText->hasRecognitionStatistics);
+  CHECK(restoredNoText->recognitionStatistics.otsuBoxes == 0);
+
+  noText.geometryKey = "previous-ocr-geometry";
+  Paragraph previousText;
+  previousText.box = QRect(5, 10, 80, 20);
+  noText.paragraphs.append(previousText);
+  QDomDocument noTextWithSavedTextDoc;
+  noTextWithSavedTextDoc.appendChild(toXml(noText, noTextWithSavedTextDoc));
+  const auto restoredNoTextWithSavedText = fromXml(noTextWithSavedTextDoc.documentElement());
+  REQUIRE(restoredNoTextWithSavedText);
+  CHECK(restoredNoTextWithSavedText->lastOcrAttempt == OcrAttemptStatus::NoText);
+  REQUIRE(restoredNoTextWithSavedText->paragraphs.size() == 1);
+  CHECK(restoredNoTextWithSavedText->paragraphs.first().box == previousText.box);
+
+  Page failed;
+  failed.lastOcrAttempt = OcrAttemptStatus::Failed;
+  QDomDocument failedDoc;
+  failedDoc.appendChild(toXml(failed, failedDoc));
+  const auto restoredFailure = fromXml(failedDoc.documentElement());
+  REQUIRE(restoredFailure);
+  CHECK(restoredFailure->lastOcrAttempt == OcrAttemptStatus::Failed);
+
+  failed.geometryKey = "previous-ocr-geometry";
+  Paragraph failedPreviousText;
+  failedPreviousText.box = QRect(5, 10, 80, 20);
+  failed.paragraphs.append(failedPreviousText);
+  QDomDocument retainedDoc;
+  retainedDoc.appendChild(toXml(failed, retainedDoc));
+  const auto restoredRetainedText = fromXml(retainedDoc.documentElement());
+  REQUIRE(restoredRetainedText);
+  CHECK(restoredRetainedText->lastOcrAttempt == OcrAttemptStatus::Failed);
+  REQUIRE(restoredRetainedText->paragraphs.size() == 1);
+  CHECK(restoredRetainedText->paragraphs.first().box == failedPreviousText.box);
+
+  failedDoc.documentElement().setAttribute("last-ocr-attempt", QStringLiteral("unknown"));
+  CHECK_FALSE(fromXml(failedDoc.documentElement()));
+}
+
+TEST_CASE("Document OCR thumbnail status recognizes saved outputs", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  CHECK_FALSE(hasOcrResult(page));
+
+  OcrModelResult markdown;
+  markdown.model = "python-markdown-model";
+  markdown.markdown = "# Page";
+  page.modelResults.emplace(markdown.model, markdown);
+  CHECK(hasOcrResult(page));
+
+  page.modelResults.clear();
+  page.paragraphs.append(Paragraph{});
+  CHECK(hasOcrResult(page));
+}
+
+TEST_CASE("Document OCR keeps confirmed geometry locked", "[document-ocr]") {
+  using namespace document_ocr;
+
+  Page confirmed;
+  confirmed.geometryKey = "old-output-geometry";
+  confirmed.confirmed = true;
+  updateOcrStaleness(confirmed, "new-output-dpi");
+  CHECK(confirmed.confirmed);
+  CHECK_FALSE(confirmed.stale);
+
+  Page unconfirmed;
+  unconfirmed.geometryKey = "old-output-geometry";
+  updateOcrStaleness(unconfirmed, "new-output-dpi");
+  CHECK_FALSE(unconfirmed.confirmed);
+  CHECK(unconfirmed.stale);
+}
+
+TEST_CASE("Document OCR scales saved boxes to the current Output raster", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.rasterSize = QSize(300, 600);
+  page.rasterDpiX = 300;
+  page.rasterDpiY = 300;
+  page.geometryKey = "ocr-raster";
+  Paragraph paragraph;
+  paragraph.box = QRect(30, 60, 150, 300);
+  Line line;
+  line.box = QRect(30, 60, 150, 300);
+  line.slope = 0.25;
+  line.intercept = 12.0;
+  line.words.append(Word{QStringLiteral("text"), QRect(30, 60, 75, 150)});
+  paragraph.lines.append(line);
+  page.paragraphs.append(paragraph);
+
+  const QRect scaled = scaleRectForRaster(paragraph.box, QSize(300, 600), QSize(150, 300));
+  CHECK(scaled == QRect(15, 30, 75, 150));
+
+  scalePageForRaster(page, QSize(150, 300));
+  CHECK(page.rasterSize == QSize(150, 300));
+  CHECK(page.paragraphs.first().box == QRect(15, 30, 75, 150));
+  CHECK(page.paragraphs.first().lines.first().words.first().box == QRect(15, 30, 38, 75));
+  CHECK(page.paragraphs.first().lines.first().slope == 0.25);
+  CHECK(page.paragraphs.first().lines.first().intercept == 6.0);
+
+  QDomDocument doc;
+  auto saved = toXml(page, doc);
+  doc.appendChild(saved);
+  const auto restored = fromXml(saved);
+  REQUIRE(restored);
+  CHECK(restored->rasterSize == QSize(150, 300));
+  CHECK(restored->rasterDpiX == 300);
+  CHECK(restored->rasterDpiY == 300);
+}
+
+TEST_CASE("Document OCR loads legacy Ovis pages and GPT output as named models", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = "raster-key";
+  page.model = "tesseract+ovis3";
+  page.hasRecognitionStatistics = true;
+  page.recognitionStatistics.ovisAttempted = true;
+  Paragraph paragraph;
+  paragraph.box = QRect(5, 10, 80, 20);
+  paragraph.lines.append(Line{paragraph.box, 0, 0, {{QStringLiteral("text"), QRect(5, 10, 40, 20)}}});
+  page.paragraphs.append(paragraph);
+
+  QDomDocument doc;
+  doc.appendChild(toXml(page, doc));
+  doc.documentElement().removeAttribute("model");
+  auto statistics = doc.documentElement().firstChildElement("recognition-statistics");
+  statistics.setAttribute("adaptive-otsu-attempted", 0);
+  statistics.setAttribute("adaptive-otsu-completed", 0);
+  statistics.setAttribute("otsu-attempted", 1);
+  statistics.setAttribute("otsu-completed", 1);
+  statistics.setAttribute("otsu-boxes", 1);
+  statistics.setAttribute("adaptive-otsu-boxes", 0);
+  statistics.setAttribute("candidate-boxes", 1);
+  statistics.setAttribute("ovis-completed", 1);
+  statistics.setAttribute("confirmed-words", 1);
+  statistics.setAttribute("total-ms", 4100);
+  auto legacyGpt = doc.createElement("gpt-6-luna");
+  legacyGpt.setAttribute("geometry", "raster-key");
+  legacyGpt.setAttribute("model", "gpt-6-luna");
+  legacyGpt.setAttribute("usage-available", 1);
+  legacyGpt.setAttribute("elapsed-ms", 50000);
+  legacyGpt.setAttribute("api-ms", 49000);
+  legacyGpt.setAttribute("input-tokens", 100);
+  legacyGpt.setAttribute("output-tokens", 30);
+  legacyGpt.setAttribute("cache-read-tokens", 10);
+  legacyGpt.setAttribute("cache-write-tokens", 20);
+  legacyGpt.setAttribute("reasoning-tokens", 5);
+  legacyGpt.setAttribute("api-calls", 2);
+  legacyGpt.setAttribute("premium-request-cost", 1);
+  auto markdown = doc.createElement("markdown");
+  markdown.appendChild(doc.createTextNode("A page with text."));
+  legacyGpt.appendChild(markdown);
+  auto words = doc.createElement("words");
+  auto word = doc.createElement("word");
+  word.setAttribute("x", 5);
+  word.setAttribute("y", 10);
+  word.setAttribute("w", 40);
+  word.setAttribute("h", 20);
+  word.appendChild(doc.createTextNode("text"));
+  words.appendChild(word);
+  legacyGpt.appendChild(words);
+  doc.documentElement().appendChild(legacyGpt);
+
+  auto restored = fromXml(doc.documentElement());
+  REQUIRE(restored);
+  CHECK(restored->model == "tesseract+ovis3");
+  CHECK(restored->recognitionStatistics.ovisAttempted);
+  const auto legacyResult = restored->modelResults.find(QStringLiteral("gpt-6-luna"));
+  REQUIRE(legacyResult != restored->modelResults.end());
+  CHECK(legacyResult->second.markdown == "A page with text.");
+  CHECK(legacyResult->second.words.size() == 1);
+  CHECK(legacyResult->second.elapsedMilliseconds == 50000);
+  CHECK(legacyResult->second.apiMilliseconds == 49000);
+  CHECK(legacyResult->second.inputTokens == 100);
+  CHECK(legacyResult->second.outputTokens == 30);
+  CHECK(legacyResult->second.apiCalls == 2);
+
+  preserveCurrentModelResult(*restored);
+  const auto preserved = restored->modelResults.find(QStringLiteral("tesseract+ovis3"));
+  REQUIRE(preserved != restored->modelResults.end());
+  CHECK(preserved->second.geometryKey == "raster-key");
+  CHECK(preserved->second.markdown == "text");
+  REQUIRE(preserved->second.words.size() == 1);
+  CHECK(preserved->second.words.first().text == "text");
+  restored->paragraphs.first().lines.first().words.first().text = QStringLiteral("changed");
+  preserveCurrentModelResult(*restored);
+  CHECK(restored->modelResults.find(QStringLiteral("tesseract+ovis3"))->second.markdown == "text");
+}

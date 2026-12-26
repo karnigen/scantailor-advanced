@@ -43,6 +43,8 @@ class ImageView : public ImageViewBase, private InteractionHandler {
 
   void manualContentRectSet(const QRectF& contentRect);
 
+  void contentRectConstrained(const QRectF& contentRect);
+
   void manualPageRectSet(const QRectF& pageRect);
 
   void pageRectSizeChanged(const QSizeF& size);
@@ -92,7 +94,9 @@ class ImageView : public ImageViewBase, private InteractionHandler {
 
   void forceInsideImage(QRectF& widgetRect, int edgeMask) const;
 
-  void forcePageRectDescribeContent();
+  QRectF contentBounds() const;
+
+  void constrainContentRect();
 
   QRectF contentRectPosition() const;
 
@@ -148,7 +152,6 @@ class ImageView : public ImageViewBase, private InteractionHandler {
 
   bool m_pageRectEnabled;
   bool m_pageRectSizeLocked;
-  bool m_pageRectReloadRequested;
 
   QSizeF m_minBoxSize;
 

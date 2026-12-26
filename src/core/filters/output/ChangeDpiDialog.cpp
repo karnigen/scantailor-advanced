@@ -28,6 +28,8 @@ ChangeDpiDialog::ChangeDpiDialog(QWidget* parent,
   m_scopeGroup->addButton(selectedPagesRB);
   if (m_selectedPages.size() <= 1) {
     selectedPagesWidget->setEnabled(false);
+  } else {
+    selectedPagesRB->setChecked(true);
   }
 
   dpiSelector->setValidator(new QIntValidator(dpiSelector));

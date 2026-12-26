@@ -9,6 +9,7 @@ list_items_prepend(resource_files "${SCANTAILOR_RESOURCES_DIR}/")
 
 set(gui_only_sources
     CompletionSound.cpp CompletionSound.h
+    ExternalToolCheck.cpp ExternalToolCheck.h
     RelinkablePathVisualization.cpp RelinkablePathVisualization.h
     RelinkingModel.cpp RelinkingModel.h
     RelinkingSortingModel.cpp RelinkingSortingModel.h
@@ -23,6 +24,7 @@ set(gui_only_sources
     OutOfMemoryDialog.cpp OutOfMemoryDialog.h
     ThumbnailSequence.cpp ThumbnailSequence.h
     ProjectFilesDialog.cpp ProjectFilesDialog.h
+    ProjectSettingsSnapshot.cpp ProjectSettingsSnapshot.h
     NewOpenProjectPanel.cpp NewOpenProjectPanel.h
     SystemLoadWidget.cpp SystemLoadWidget.h
     MainWindow.cpp MainWindow.h

@@ -15,6 +15,7 @@
 #include "Settings.h"
 #include "Thumbnail.h"
 #include "core/AbstractFilterDataCollector.h"
+#include "core/FilterStatusCollector.h"
 #include "core/ThumbnailCollector.h"
 #include "filters/deskew/CacheDrivenTask.h"
 
@@ -66,8 +67,12 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
   const Dependencies deps(pageInfo.metadata().size(), preRotation, record.combinedLayoutType());
 
   const Params* params = record.params();
+  const bool ready = params && deps.compatibleWith(*params);
+  recordFilterStatus(collector, FilterStatusCollector::Stage::PageSplit, pageInfo.id(),
+                     ready ? FilterStatusCollector::Level::Ready : FilterStatusCollector::Level::Attention,
+                     ready ? QString() : filterStatusText("Split settings are missing or incompatible."), !ready);
 
-  if (!params || !deps.compatibleWith(*params)) {
+  if (!ready) {
     if (auto* thumbCol = dynamic_cast<ThumbnailCollector*>(collector)) {
       thumbCol->processThumbnail(std::unique_ptr<QGraphicsItem>(new IncompleteThumbnail(
           thumbCol->thumbnailCache(), thumbCol->maxLogicalThumbSize(), pageInfo.imageId(), xform)));
@@ -81,7 +86,7 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
   // usually this is set in Task, but if user changed layout with Apply To..
   // and just jumped to next stage - the Task::process isn't invoked for all pages
   // so we must additionally ensure here that we display right number of pages.
-  if (layoutRevision) {
+  if (layoutRevision && !dynamic_cast<FilterStatusCollector*>(collector)) {
     m_projectPages->setLayoutTypeForIfUnchanged(pageInfo.imageId(), toPageLayoutType(layout), *layoutRevision);
   }
 

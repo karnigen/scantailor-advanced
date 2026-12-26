@@ -25,7 +25,8 @@ class Params {
          const Alignment& alignment,
          bool autoMargins,
          bool pageBoundaryEnabled = false,
-         const QSizeF& pageBoundarySizeMm = QSizeF());
+         const QSizeF& pageBoundarySizeMm = QSizeF(),
+         bool placementWarning = false);
 
   explicit Params(const QDomElement& el);
 
@@ -45,6 +46,8 @@ class Params {
 
   const QSizeF& pageBoundarySizeMM() const;
 
+  bool hasPlacementWarning() const;
+
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
  private:
@@ -56,6 +59,7 @@ class Params {
   bool m_autoMargins;
   bool m_pageBoundaryEnabled;
   QSizeF m_pageBoundarySizeMM;
+  bool m_placementWarning;
 };
 
 
@@ -89,5 +93,9 @@ inline bool Params::isPageBoundaryEnabled() const {
 
 inline const QSizeF& Params::pageBoundarySizeMM() const {
   return m_pageBoundarySizeMM;
+}
+
+inline bool Params::hasPlacementWarning() const {
+  return m_placementWarning;
 }
 }  // namespace page_layout
