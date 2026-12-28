@@ -62,7 +62,7 @@ Linux packages and AppImages install the platform's shell scripts under
 `share/scantailor2/pdf-tools` in the installation prefix. The portable
 Windows package uses the same relative directory and includes the PowerShell
 scripts. On macOS, the shell scripts are inside
-`ScanTailor 2.app/Contents/Resources/pdf-tools`.
+`scantailor2.app/Contents/Resources/pdf-tools`.
 
 Poppler is bundled in the Flatpak package. On Linux packages, AppImages,
 Windows, and macOS, install Poppler's command-line tools separately and make

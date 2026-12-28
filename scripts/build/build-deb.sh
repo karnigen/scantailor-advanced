@@ -143,6 +143,8 @@ Section: graphics
 Priority: optional
 Architecture: ${ARCH}
 Depends: ${DEPS}
+Breaks: scantailor-advanced (<< ${VERSION})
+Replaces: scantailor-advanced
 Maintainer: ScanTailor 2 <https://github.com/karnigen/scantailor2>
 Description: Interactive post-processing tool for scanned pages
  ScanTailor 2 builds on the original project and incorporates substantial features and improvements,

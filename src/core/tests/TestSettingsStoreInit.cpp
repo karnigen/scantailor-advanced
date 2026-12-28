@@ -210,6 +210,190 @@ TEST_CASE("SettingsStoreTestSuite / test_existing_new_configuration_takes_preced
   CHECK(QFileInfo::exists(QDir(previousDirectory).filePath(QStringLiteral("config.toml"))));
 }
 
+TEST_CASE("SettingsStoreTestSuite / test_rebrand_migration_child_process", "[settings-store-rebrand-migration-child]") {
+  REQUIRE(qEnvironmentVariable("SCANTAILOR2_MIGRATION_CHILD") == QStringLiteral("1"));
+  const QString rootDirectory = qEnvironmentVariable("SCANTAILOR2_MIGRATION_ROOT");
+  const QString mode = qEnvironmentVariable("SCANTAILOR2_MIGRATION_MODE");
+  REQUIRE_FALSE(rootDirectory.isEmpty());
+  REQUIRE((mode == QStringLiteral("initial") || mode == QStringLiteral("after-delete")));
+
+  const QString configRoot = QDir(rootDirectory).filePath(QStringLiteral("platform-config"));
+  const QString newDirectory = QDir(configRoot).filePath(QString::fromUtf8(APPLICATION_NAME));
+  const QString profilePath = QDir(newDirectory).filePath(QStringLiteral("profiles/custom.stp"));
+  QString error;
+  REQUIRE(SettingsStore::initialize(QString(), false, &error, true));
+  REQUIRE(error.isEmpty());
+  if (mode == QStringLiteral("initial")) {
+    CHECK(QFileInfo::exists(profilePath));
+  } else {
+    CHECK_FALSE(QFileInfo::exists(profilePath));
+  }
+}
+
+TEST_CASE("SettingsStoreTestSuite / test_completed_rebrand_migration_does_not_restore_deleted_profiles",
+          "[settings-store-rebrand-migration]") {
+  QTemporaryDir tempDir;
+  REQUIRE(tempDir.isValid());
+
+  const QString rootDirectory = tempDir.path();
+  const QString configRoot = QDir(rootDirectory).filePath(QStringLiteral("platform-config"));
+  const QString previousDirectory = QDir(configRoot).filePath(QString::fromUtf8(LEGACY_APPLICATION_NAME));
+  const QString previousProfilesDirectory = QDir(previousDirectory).filePath(QStringLiteral("profiles"));
+  REQUIRE(QDir().mkpath(previousProfilesDirectory));
+
+  const QByteArray settingsContents("schema_version = 1\n\n[settings]\nenable_opengl = true\n");
+  QFile settingsFile(QDir(previousDirectory).filePath(QStringLiteral("config.toml")));
+  REQUIRE(settingsFile.open(QIODevice::WriteOnly));
+  REQUIRE(settingsFile.write(settingsContents) == settingsContents.size());
+  settingsFile.close();
+
+  QFile profileFile(QDir(previousProfilesDirectory).filePath(QStringLiteral("custom.stp")));
+  REQUIRE(profileFile.open(QIODevice::WriteOnly));
+  REQUIRE(profileFile.write("profile") == 7);
+  profileFile.close();
+
+  const auto runMigrationChild = [&](const QString& mode) {
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("HOME"), rootDirectory);
+    environment.insert(QStringLiteral("APPDATA"), configRoot);
+    environment.insert(QStringLiteral("LOCALAPPDATA"), configRoot);
+    environment.insert(QStringLiteral("XDG_CONFIG_HOME"), configRoot);
+    environment.insert(QStringLiteral("SCANTAILOR2_MIGRATION_CHILD"), QStringLiteral("1"));
+    environment.insert(QStringLiteral("SCANTAILOR2_MIGRATION_ROOT"), rootDirectory);
+    environment.insert(QStringLiteral("SCANTAILOR2_MIGRATION_MODE"), mode);
+
+    QProcess process;
+    process.setProcessEnvironment(environment);
+    process.setProgram(qEnvironmentVariable("SETTINGS_STORE_TEST_EXECUTABLE"));
+    process.setArguments({QStringLiteral("[settings-store-rebrand-migration-child]")});
+    process.start();
+    REQUIRE(process.waitForStarted(5000));
+    REQUIRE(process.waitForFinished(10000));
+    const QString standardError = QString::fromLocal8Bit(process.readAllStandardError());
+    INFO(standardError.toStdString());
+    CHECK(process.exitStatus() == QProcess::NormalExit);
+    CHECK(process.exitCode() == 0);
+  };
+
+  runMigrationChild(QStringLiteral("initial"));
+  const QString newDirectory = QDir(configRoot).filePath(QString::fromUtf8(APPLICATION_NAME));
+  const QString newProfilePath = QDir(newDirectory).filePath(QStringLiteral("profiles/custom.stp"));
+  REQUIRE(QFileInfo::exists(newProfilePath));
+  REQUIRE(QFile::remove(newProfilePath));
+
+  runMigrationChild(QStringLiteral("after-delete"));
+}
+
+TEST_CASE("SettingsStoreTestSuite / test_rebrand_copy_failure_preserves_existing_new_settings",
+          "[settings-store-rebrand-current-config]") {
+  QTemporaryDir tempDir;
+  REQUIRE(tempDir.isValid());
+
+  const QString configRoot = QDir(tempDir.path()).filePath(QStringLiteral("platform-config"));
+  qputenv("HOME", tempDir.path().toLocal8Bit());
+  qputenv("APPDATA", configRoot.toLocal8Bit());
+  qputenv("LOCALAPPDATA", configRoot.toLocal8Bit());
+  qputenv("XDG_CONFIG_HOME", configRoot.toLocal8Bit());
+
+  const QString previousDirectory = QDir(configRoot).filePath(QString::fromUtf8(LEGACY_APPLICATION_NAME));
+  const QString previousProfilesDirectory = QDir(previousDirectory).filePath(QStringLiteral("profiles"));
+  const QString newDirectory = core::toQString(SettingsStore::defaultConfigDirectory());
+  REQUIRE(QDir().mkpath(previousProfilesDirectory));
+  REQUIRE(QDir().mkpath(newDirectory));
+
+  const QByteArray previousSettings("schema_version = 1\n\n[settings]\nenable_opengl = false\n");
+  QFile previousSettingsFile(QDir(previousDirectory).filePath(QStringLiteral("config.toml")));
+  REQUIRE(previousSettingsFile.open(QIODevice::WriteOnly));
+  REQUIRE(previousSettingsFile.write(previousSettings) == previousSettings.size());
+  previousSettingsFile.close();
+
+  const QByteArray currentSettings("schema_version = 1\n\n[settings]\nenable_opengl = true\n");
+  QFile currentSettingsFile(QDir(newDirectory).filePath(QStringLiteral("config.toml")));
+  REQUIRE(currentSettingsFile.open(QIODevice::WriteOnly));
+  REQUIRE(currentSettingsFile.write(currentSettings) == currentSettings.size());
+  currentSettingsFile.close();
+
+  QFile profileDirectoryBlocker(QDir(newDirectory).filePath(QStringLiteral("profiles")));
+  REQUIRE(profileDirectoryBlocker.open(QIODevice::WriteOnly));
+  profileDirectoryBlocker.close();
+
+  QString warning;
+  REQUIRE(SettingsStore::initialize(QString(), false, &warning, true));
+  CHECK(SettingsStore::configDirectory() == core::toFileSystemPath(newDirectory));
+  CHECK_FALSE(warning.isEmpty());
+  CHECK(QFileInfo::exists(profileDirectoryBlocker.fileName()));
+  SettingsStore settings;
+  CHECK(settings.boolValue(QStringLiteral("settings/enable_opengl")));
+}
+
+TEST_CASE("SettingsStoreTestSuite / test_rebrand_copy_failure_rolls_back_partial_files",
+          "[settings-store-rebrand-copy-rollback]") {
+  QTemporaryDir tempDir;
+  REQUIRE(tempDir.isValid());
+
+  const QString configRoot = QDir(tempDir.path()).filePath(QStringLiteral("platform-config"));
+  qputenv("HOME", tempDir.path().toLocal8Bit());
+  qputenv("APPDATA", configRoot.toLocal8Bit());
+  qputenv("LOCALAPPDATA", configRoot.toLocal8Bit());
+  qputenv("XDG_CONFIG_HOME", configRoot.toLocal8Bit());
+
+  const QString previousDirectory = QDir(configRoot).filePath(QString::fromUtf8(LEGACY_APPLICATION_NAME));
+  const QString previousProfilesDirectory = QDir(previousDirectory).filePath(QStringLiteral("profiles"));
+  const QString newDirectory = core::toQString(SettingsStore::defaultConfigDirectory());
+  REQUIRE(QDir().mkpath(previousProfilesDirectory));
+  REQUIRE(QDir().mkpath(newDirectory));
+
+  const QByteArray previousSettings("schema_version = 1\n\n[settings]\nenable_opengl = false\n");
+  QFile previousSettingsFile(QDir(previousDirectory).filePath(QStringLiteral("config.toml")));
+  REQUIRE(previousSettingsFile.open(QIODevice::WriteOnly));
+  REQUIRE(previousSettingsFile.write(previousSettings) == previousSettings.size());
+  previousSettingsFile.close();
+
+  QFile profileDirectoryBlocker(QDir(newDirectory).filePath(QStringLiteral("profiles")));
+  REQUIRE(profileDirectoryBlocker.open(QIODevice::WriteOnly));
+  profileDirectoryBlocker.close();
+
+  QString warning;
+  REQUIRE(SettingsStore::initialize(QString(), false, &warning, true));
+  CHECK(SettingsStore::configDirectory() == core::toFileSystemPath(previousDirectory));
+  CHECK_FALSE(warning.isEmpty());
+  CHECK_FALSE(QFileInfo::exists(QDir(newDirectory).filePath(QStringLiteral("config.toml"))));
+  CHECK(QFileInfo::exists(profileDirectoryBlocker.fileName()));
+}
+
+TEST_CASE("SettingsStoreTestSuite / test_rebrand_unreadable_legacy_directory_reports_migration_failure",
+          "[settings-store-rebrand-unreadable]") {
+#if defined(Q_OS_UNIX)
+  QTemporaryDir tempDir;
+  REQUIRE(tempDir.isValid());
+
+  const QString configRoot = QDir(tempDir.path()).filePath(QStringLiteral("platform-config"));
+  qputenv("HOME", tempDir.path().toLocal8Bit());
+  qputenv("APPDATA", configRoot.toLocal8Bit());
+  qputenv("LOCALAPPDATA", configRoot.toLocal8Bit());
+  qputenv("XDG_CONFIG_HOME", configRoot.toLocal8Bit());
+
+  const QString previousDirectory = QDir(configRoot).filePath(QString::fromUtf8(LEGACY_APPLICATION_NAME));
+  REQUIRE(QDir().mkpath(previousDirectory));
+  REQUIRE(QFile::setPermissions(previousDirectory, QFileDevice::Permissions{}));
+  if (QDir(previousDirectory).isReadable()) {
+    REQUIRE(QFile::setPermissions(previousDirectory,
+                                  QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    SUCCEED("The test process can read directories without permission bits.");
+    return;
+  }
+
+  QString warning;
+  REQUIRE(SettingsStore::initialize(QString(), false, &warning, true));
+  CHECK(SettingsStore::configDirectory() == core::toFileSystemPath(previousDirectory));
+  CHECK(warning.contains(QStringLiteral("Unable to read the previous settings directory")));
+  REQUIRE(QFile::setPermissions(previousDirectory,
+                                QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+#else
+  SUCCEED("The unreadable-directory fixture uses POSIX permissions.");
+#endif
+}
+
 TEST_CASE("SettingsStoreTestSuite / test_migrate_ini_to_toml_and_rename_source_to_backup",
           "[settings-store-migration]") {
   QTemporaryDir tempDir;

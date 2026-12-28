@@ -1029,15 +1029,33 @@ bool validateTomlCandidate(TomlBackend& settings, QString* errorMessage) {
   return true;
 }
 
-bool copyDirectoryContents(const QString& sourcePath, const QString& destinationPath, QString* errorMessage) {
-  const QDir sourceDirectory(sourcePath);
-  if (!sourceDirectory.exists()) {
+bool copyDirectoryContentsRecursive(const QString& sourcePath,
+                                    const QString& destinationPath,
+                                    QString* errorMessage,
+                                    QStringList* createdPaths) {
+  const QFileInfo sourceInfo(sourcePath);
+  if (!sourceInfo.exists()) {
     return true;
   }
+  if (!sourceInfo.isDir() || sourceInfo.isSymLink()) {
+    *errorMessage = QObject::tr("The previous settings path is not a safe directory: %1.").arg(sourcePath);
+    return false;
+  }
+
+  const QDir sourceDirectory(sourcePath);
+  if (!sourceDirectory.isReadable()) {
+    *errorMessage = QObject::tr("Unable to read the previous settings directory %1.").arg(sourcePath);
+    return false;
+  }
+
+  const bool destinationExisted = QFileInfo::exists(destinationPath);
   if (!QDir().mkpath(destinationPath)) {
     *errorMessage = QObject::tr("Unable to create the new settings directory %1 while preserving %2.")
                         .arg(destinationPath, sourcePath);
     return false;
+  }
+  if (!destinationExisted) {
+    createdPaths->append(destinationPath);
   }
 
   const QFileInfoList entries
@@ -1050,7 +1068,7 @@ bool copyDirectoryContents(const QString& sourcePath, const QString& destination
       return false;
     }
     if (entry.isDir()) {
-      if (!copyDirectoryContents(entry.absoluteFilePath(), destinationEntryPath, errorMessage)) {
+      if (!copyDirectoryContentsRecursive(entry.absoluteFilePath(), destinationEntryPath, errorMessage, createdPaths)) {
         return false;
       }
       continue;
@@ -1060,11 +1078,45 @@ bool copyDirectoryContents(const QString& sourcePath, const QString& destination
                           .arg(entry.absoluteFilePath(), destinationEntryPath);
       return false;
     }
-    if (!QFileInfo::exists(destinationEntryPath) && !QFile::copy(entry.absoluteFilePath(), destinationEntryPath)) {
-      *errorMessage = QObject::tr("Unable to copy existing settings file %1 to %2.")
-                          .arg(entry.absoluteFilePath(), destinationEntryPath);
-      return false;
+    if (!QFileInfo::exists(destinationEntryPath)) {
+      if (!QFile::copy(entry.absoluteFilePath(), destinationEntryPath)) {
+        QFile::remove(destinationEntryPath);
+        *errorMessage = QObject::tr("Unable to copy existing settings file %1 to %2.")
+                            .arg(entry.absoluteFilePath(), destinationEntryPath);
+        return false;
+      }
+      createdPaths->append(destinationEntryPath);
     }
+  }
+  return true;
+}
+
+bool copyDirectoryContents(const QString& sourcePath, const QString& destinationPath, QString* errorMessage) {
+  QStringList createdPaths;
+  if (copyDirectoryContentsRecursive(sourcePath, destinationPath, errorMessage, &createdPaths)) {
+    return true;
+  }
+
+  for (auto it = createdPaths.crbegin(); it != createdPaths.crend(); ++it) {
+    if (QFileInfo(*it).isDir()) {
+      QDir().rmdir(*it);
+    } else {
+      QFile::remove(*it);
+    }
+  }
+  return false;
+}
+
+bool writeMigrationMarker(const QString& markerPath, QString* errorMessage) {
+  QSaveFile marker(markerPath);
+  if (!marker.open(QIODevice::WriteOnly)) {
+    *errorMessage = QObject::tr("Unable to record settings migration in %1: %2").arg(markerPath, marker.errorString());
+    return false;
+  }
+  const QByteArray markerContents("completed\n");
+  if (marker.write(markerContents) != markerContents.size() || !marker.commit()) {
+    *errorMessage = QObject::tr("Unable to record settings migration in %1: %2").arg(markerPath, marker.errorString());
+    return false;
   }
   return true;
 }
@@ -1188,17 +1240,43 @@ bool SettingsStore::initialize(const QString& configDirectory,
         normalizedDirectory(QDir(configRoot).filePath(legacyApplicationName)),
         normalizedDirectory(previousFlatpakDirectory),
     };
-    for (const QString& previousDirectory : previousDirectories) {
+    const QStringList migrationMarkerNames{
+        QStringLiteral(".scantailor2-migration-standard-v1"),
+        QStringLiteral(".scantailor2-migration-flatpak-v1"),
+    };
+    for (int i = 0; i < previousDirectories.size(); ++i) {
+      const QString& previousDirectory = previousDirectories.at(i);
       if (previousDirectory == directory) {
         continue;
       }
+      const QString markerPath = QDir(directory).filePath(migrationMarkerNames.at(i));
+      if (QFileInfo::exists(markerPath) || !QFileInfo::exists(previousDirectory)) {
+        continue;
+      }
+
+      const QString newTomlPath = QDir(directory).filePath(QStringLiteral("config.toml"));
+      const QString newIniPath = QDir(directory).filePath(QStringLiteral("config.ini"));
+      const bool hasExistingNewSettings = QFileInfo::exists(newTomlPath) || QFileInfo::exists(newIniPath);
       QString migrationError;
       if (!copyDirectoryContents(previousDirectory, directory, &migrationError)) {
-        directory = previousDirectory;
-        migrationWarning = QObject::tr(
-                               "Unable to migrate settings to the new directory. Using the previous "
-                               "directory instead. %1")
-                               .arg(migrationError);
+        if (hasExistingNewSettings) {
+          migrationWarning = QObject::tr("Unable to import settings from %1. Existing settings were kept. %2")
+                                 .arg(previousDirectory, migrationError);
+        } else {
+          directory = previousDirectory;
+          migrationWarning = QObject::tr(
+                                 "Unable to migrate settings to the new directory. Using the previous "
+                                 "directory instead. %1")
+                                 .arg(migrationError);
+        }
+        break;
+      }
+      if (!writeMigrationMarker(markerPath, &migrationError)) {
+        if (!hasExistingNewSettings) {
+          directory = previousDirectory;
+        }
+        migrationWarning
+            = QObject::tr("Unable to record settings migration from %1. %2").arg(previousDirectory, migrationError);
         break;
       }
     }

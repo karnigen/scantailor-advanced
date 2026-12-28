@@ -76,7 +76,7 @@
     <message>
         <location filename="../app/AboutDialog.ui" line="151"/>
         <source>Lead Developer</source>
-        <translation>Hauptentwickler der erweiterten Version</translation>
+        <translation>Hauptentwickler</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="158"/>

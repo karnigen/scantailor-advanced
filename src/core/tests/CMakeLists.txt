@@ -50,6 +50,9 @@ add_test(NAME settings_store_explicit_directory_tests COMMAND settings_store_ini
 add_test(NAME settings_store_legacy_copy_tests COMMAND settings_store_init_tests "[settings-store-legacy]")
 add_test(NAME settings_store_rebrand_migration_tests COMMAND settings_store_init_tests "[settings-store-rebrand-migration]")
 add_test(NAME settings_store_rebrand_precedence_tests COMMAND settings_store_init_tests "[settings-store-rebrand-precedence]")
+add_test(NAME settings_store_rebrand_current_config_tests COMMAND settings_store_init_tests "[settings-store-rebrand-current-config]")
+add_test(NAME settings_store_rebrand_copy_rollback_tests COMMAND settings_store_init_tests "[settings-store-rebrand-copy-rollback]")
+add_test(NAME settings_store_rebrand_unreadable_tests COMMAND settings_store_init_tests "[settings-store-rebrand-unreadable]")
 add_test(NAME settings_store_migration_tests COMMAND settings_store_init_tests "[settings-store-migration]")
 add_test(NAME settings_store_empty_ini_migration_tests COMMAND settings_store_init_tests "[settings-store-empty-ini-migration]")
 add_test(NAME settings_store_invalid_migration_candidate_tests COMMAND settings_store_init_tests "[settings-store-invalid-migration-candidate]")
@@ -76,5 +79,5 @@ add_test(NAME settings_store_geometry_fallback_tests COMMAND settings_store_init
 add_test(NAME settings_store_readonly_tests COMMAND settings_store_init_tests "[settings-store-readonly]")
 add_test(NAME settings_store_invalid_ini_tests COMMAND settings_store_init_tests "[settings-store-invalid-ini]")
 set_tests_properties(
-    settings_store_migration_race_tests settings_store_concurrent_write_tests
+    settings_store_migration_race_tests settings_store_concurrent_write_tests settings_store_rebrand_migration_tests
     PROPERTIES ENVIRONMENT "SETTINGS_STORE_TEST_EXECUTABLE=$<TARGET_FILE:settings_store_init_tests>")
