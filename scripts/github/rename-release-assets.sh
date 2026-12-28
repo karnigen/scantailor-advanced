@@ -32,11 +32,11 @@ change the release.
 Examples:
   # Rename stable asset names to RC names, then confirm interactively.
   scripts/github/rename-release-assets.sh \
-    v1.3.0-rc1 1.3.0 1.3.0-rc1 prefer-target
+    v2.0.0-rc1 2.0.0 2.0.0-rc1 prefer-target
 
   # Restore stable names when promoting the RC; run without a prompt.
   scripts/github/rename-release-assets.sh --yes \
-    v1.3.0-rc1 1.3.0-rc1 1.3.0 prefer-source
+    v2.0.0-rc1 2.0.0-rc1 2.0.0 prefer-source
 EOF
 }
 
@@ -111,8 +111,8 @@ PLAN_TARGET_ASSETS=()
 PLAN_REPLACE_TARGET=()
 
 for suffix in "${SUFFIXES[@]}"; do
-  SOURCE_ASSET="scantailor-advanced-${SOURCE_VERSION}-${suffix}"
-  TARGET_ASSET="scantailor-advanced-${TARGET_VERSION}-${suffix}"
+  SOURCE_ASSET="scantailor2-${SOURCE_VERSION}-${suffix}"
+  TARGET_ASSET="scantailor2-${TARGET_VERSION}-${suffix}"
   SOURCE_ID=""
   SOURCE_STATE=""
   SOURCE_SIZE=""
@@ -241,7 +241,7 @@ done
 ASSETS="$(gh api "repos/${REPOSITORY}/releases/tags/${RELEASE_TAG}" \
   --jq '.assets[] | [.id, .name, .state, .size] | @tsv')"
 for suffix in "${SUFFIXES[@]}"; do
-  SOURCE_ASSET="scantailor-advanced-${SOURCE_VERSION}-${suffix}"
+  SOURCE_ASSET="scantailor2-${SOURCE_VERSION}-${suffix}"
   SOURCE_REMAINS="false"
   while IFS=$'\t' read -r asset_id asset_name asset_state asset_size; do
     if [[ "$asset_name" == "$SOURCE_ASSET" ]]; then

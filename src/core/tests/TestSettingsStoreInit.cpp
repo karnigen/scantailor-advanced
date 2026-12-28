@@ -77,7 +77,7 @@ TEST_CASE("SettingsStoreTestSuite / test_copy_and_migrate_existing_standard_ini"
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
                      QDir(tempDir.path()).filePath(QStringLiteral("legacy-settings")));
 
-  const QString applicationName = QString::fromUtf8(APPLICATION_NAME);
+  const QString applicationName = QString::fromUtf8(LEGACY_APPLICATION_NAME);
   QCoreApplication::setOrganizationName(applicationName);
   QCoreApplication::setApplicationName(applicationName);
   QSettings legacySettings(QSettings::IniFormat, QSettings::UserScope, applicationName, applicationName);
@@ -104,6 +104,110 @@ TEST_CASE("SettingsStoreTestSuite / test_copy_and_migrate_existing_standard_ini"
   SettingsStore settings;
   CHECK(settings.boolValue(QStringLiteral("settings/enable_opengl")));
   CHECK(settings.byteArrayValue(QStringLiteral("window/geometry")) == QByteArray::fromHex("0a0b0c"));
+}
+
+TEST_CASE("SettingsStoreTestSuite / test_copy_and_migrate_previous_application_directory",
+          "[settings-store-rebrand-migration]") {
+  QTemporaryDir tempDir;
+  REQUIRE(tempDir.isValid());
+
+  const QString configRoot = QDir(tempDir.path()).filePath(QStringLiteral("platform-config"));
+  qputenv("HOME", tempDir.path().toLocal8Bit());
+  qputenv("APPDATA", configRoot.toLocal8Bit());
+  qputenv("LOCALAPPDATA", configRoot.toLocal8Bit());
+  qputenv("XDG_CONFIG_HOME", configRoot.toLocal8Bit());
+
+  const QString previousDirectory = QDir(configRoot).filePath(QString::fromUtf8(LEGACY_APPLICATION_NAME));
+  const QString previousProfilesDirectory = QDir(previousDirectory).filePath(QStringLiteral("profiles"));
+  REQUIRE(QDir().mkpath(previousProfilesDirectory));
+
+  const QString previousFlatpakDirectory = QDir(tempDir.path())
+                                               .filePath(QStringLiteral(".var/app/%1/config/%2")
+                                                             .arg(QString::fromUtf8(LEGACY_FLATPAK_APPLICATION_ID),
+                                                                  QString::fromUtf8(LEGACY_APPLICATION_NAME)));
+  const QString previousFlatpakProfilesDirectory = QDir(previousFlatpakDirectory).filePath(QStringLiteral("profiles"));
+  REQUIRE(QDir().mkpath(previousFlatpakProfilesDirectory));
+
+  const QByteArray settingsContents("schema_version = 1\n\n[settings]\nenable_opengl = true\n");
+  QFile settingsFile(QDir(previousDirectory).filePath(QStringLiteral("config.toml")));
+  REQUIRE(settingsFile.open(QIODevice::WriteOnly));
+  REQUIRE(settingsFile.write(settingsContents) == settingsContents.size());
+  settingsFile.close();
+
+  const QByteArray profileContents("existing profile");
+  QFile profileFile(QDir(previousProfilesDirectory).filePath(QStringLiteral("custom.stp")));
+  REQUIRE(profileFile.open(QIODevice::WriteOnly));
+  REQUIRE(profileFile.write(profileContents) == profileContents.size());
+  profileFile.close();
+
+  const QByteArray flatpakProfileContents("Flatpak profile");
+  QFile flatpakProfileFile(QDir(previousFlatpakProfilesDirectory).filePath(QStringLiteral("flatpak.stp")));
+  REQUIRE(flatpakProfileFile.open(QIODevice::WriteOnly));
+  REQUIRE(flatpakProfileFile.write(flatpakProfileContents) == flatpakProfileContents.size());
+  flatpakProfileFile.close();
+
+  const QString newDirectory = core::toQString(SettingsStore::defaultConfigDirectory());
+  CHECK(newDirectory != previousDirectory);
+
+  QString error;
+  REQUIRE(SettingsStore::initialize(QString(), false, &error, true));
+  REQUIRE(error.isEmpty());
+  CHECK(SettingsStore::configDirectory() == core::toFileSystemPath(newDirectory));
+  CHECK(QFileInfo::exists(QDir(newDirectory).filePath(QStringLiteral("config.toml"))));
+  CHECK(QFileInfo::exists(QDir(newDirectory).filePath(QStringLiteral("profiles/custom.stp"))));
+  CHECK(QFileInfo::exists(QDir(newDirectory).filePath(QStringLiteral("profiles/flatpak.stp"))));
+  CHECK(QFileInfo::exists(QDir(previousDirectory).filePath(QStringLiteral("config.toml"))));
+  CHECK(QFileInfo::exists(QDir(previousProfilesDirectory).filePath(QStringLiteral("custom.stp"))));
+  CHECK(QFileInfo::exists(QDir(previousFlatpakProfilesDirectory).filePath(QStringLiteral("flatpak.stp"))));
+
+  SettingsStore settings;
+  CHECK(settings.boolValue(QStringLiteral("settings/enable_opengl")));
+}
+
+TEST_CASE("SettingsStoreTestSuite / test_existing_new_configuration_takes_precedence",
+          "[settings-store-rebrand-precedence]") {
+  QTemporaryDir tempDir;
+  REQUIRE(tempDir.isValid());
+
+  const QString configRoot = QDir(tempDir.path()).filePath(QStringLiteral("platform-config"));
+  qputenv("HOME", tempDir.path().toLocal8Bit());
+  qputenv("APPDATA", configRoot.toLocal8Bit());
+  qputenv("LOCALAPPDATA", configRoot.toLocal8Bit());
+  qputenv("XDG_CONFIG_HOME", configRoot.toLocal8Bit());
+
+  const QString previousDirectory = QDir(configRoot).filePath(QString::fromUtf8(LEGACY_APPLICATION_NAME));
+  const QString newDirectory = core::toQString(SettingsStore::defaultConfigDirectory());
+  REQUIRE(QDir().mkpath(previousDirectory));
+  REQUIRE(QDir().mkpath(newDirectory));
+
+  const QByteArray previousSettings("schema_version = 1\n\n[settings]\nenable_opengl = false\n");
+  QFile previousSettingsFile(QDir(previousDirectory).filePath(QStringLiteral("config.toml")));
+  REQUIRE(previousSettingsFile.open(QIODevice::WriteOnly));
+  REQUIRE(previousSettingsFile.write(previousSettings) == previousSettings.size());
+  previousSettingsFile.close();
+
+  const QByteArray currentSettings("schema_version = 1\n\n[settings]\nenable_opengl = true\n");
+  QFile currentSettingsFile(QDir(newDirectory).filePath(QStringLiteral("config.toml")));
+  REQUIRE(currentSettingsFile.open(QIODevice::WriteOnly));
+  REQUIRE(currentSettingsFile.write(currentSettings) == currentSettings.size());
+  currentSettingsFile.close();
+
+  const QString previousProfilesDirectory = QDir(previousDirectory).filePath(QStringLiteral("profiles"));
+  REQUIRE(QDir().mkpath(previousProfilesDirectory));
+  const QByteArray profileContents("existing profile");
+  QFile previousProfile(QDir(previousProfilesDirectory).filePath(QStringLiteral("custom.stp")));
+  REQUIRE(previousProfile.open(QIODevice::WriteOnly));
+  REQUIRE(previousProfile.write(profileContents) == profileContents.size());
+  previousProfile.close();
+
+  QString error;
+  REQUIRE(SettingsStore::initialize(QString(), false, &error, true));
+  REQUIRE(error.isEmpty());
+
+  SettingsStore settings;
+  CHECK(settings.boolValue(QStringLiteral("settings/enable_opengl")));
+  CHECK(QFileInfo::exists(QDir(newDirectory).filePath(QStringLiteral("profiles/custom.stp"))));
+  CHECK(QFileInfo::exists(QDir(previousDirectory).filePath(QStringLiteral("config.toml"))));
 }
 
 TEST_CASE("SettingsStoreTestSuite / test_migrate_ini_to_toml_and_rename_source_to_backup",
@@ -704,9 +808,10 @@ TEST_CASE("SettingsStoreTestSuite / test_readonly_default_keeps_legacy_settings_
 #if defined(Q_OS_LINUX)
   QTemporaryDir tempDir;
   REQUIRE(tempDir.isValid());
+  qputenv("HOME", tempDir.path().toLocal8Bit());
   qputenv("XDG_CONFIG_HOME", QByteArray("/proc/scantailor-readonly-config-test"));
   QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tempDir.filePath(QStringLiteral("legacy")));
-  const QString applicationName = QString::fromUtf8(APPLICATION_NAME);
+  const QString applicationName = QString::fromUtf8(LEGACY_APPLICATION_NAME);
   QCoreApplication::setOrganizationName(applicationName);
   QCoreApplication::setApplicationName(applicationName);
 

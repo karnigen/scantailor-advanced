@@ -1,10 +1,10 @@
 [Desktop Entry]
 Version=1.0
-X-ScanTailor-Advanced-Version=@VERSION@
+X-ScanTailor2-Version=@VERSION@
 Name=@APPLICATION_DISPLAY_NAME@
 Comment=Interactive post-processing tool for scanned pages
-Exec=scantailor-advanced %f
-Icon=scantailor-advanced
+Exec=scantailor2 %f
+Icon=scantailor2
 Terminal=false
 X-MultipleArgs=false
 Type=Application

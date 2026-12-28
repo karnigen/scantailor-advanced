@@ -170,32 +170,32 @@ jobs:
       - uses: actions/download-artifact@v5
         if: ${{ inputs.linux == 'deb' || inputs.linux == 'all' }}
         with:
-          name: scantailor-advanced-${{ needs.validate.outputs.id }}-linux-x86_64-deb
+          name: scantailor2-${{ needs.validate.outputs.id }}-linux-x86_64-deb
           path: release-assets
       - uses: actions/download-artifact@v5
         if: ${{ inputs.linux == 'rpm' || inputs.linux == 'all' }}
         with:
-          name: scantailor-advanced-${{ needs.validate.outputs.id }}-linux-x86_64-rpm
+          name: scantailor2-${{ needs.validate.outputs.id }}-linux-x86_64-rpm
           path: release-assets
       - uses: actions/download-artifact@v5
         if: ${{ inputs.linux == 'appimage' || inputs.linux == 'all' }}
         with:
-          name: scantailor-advanced-${{ needs.validate.outputs.id }}-linux-x86_64-appimage
+          name: scantailor2-${{ needs.validate.outputs.id }}-linux-x86_64-appimage
           path: release-assets
       - uses: actions/download-artifact@v5
         if: ${{ inputs.flatpak }}
         with:
-          name: scantailor-advanced-${{ needs.validate.outputs.id }}-linux-x86_64-flatpak
+          name: scantailor2-${{ needs.validate.outputs.id }}-linux-x86_64-flatpak
           path: release-assets
       - uses: actions/download-artifact@v5
         if: ${{ inputs.macos }}
         with:
-          name: scantailor-advanced-${{ needs.validate.outputs.id }}-macos-arm64
+          name: scantailor2-${{ needs.validate.outputs.id }}-macos-arm64
           path: release-assets
       - uses: actions/download-artifact@v5
         if: ${{ inputs.windows }}
         with:
-          name: scantailor-advanced-${{ needs.validate.outputs.id }}-windows-x64
+          name: scantailor2-${{ needs.validate.outputs.id }}-windows-x64
           path: windows-package
 
       - name: Package Windows artifact
@@ -205,8 +205,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          test -f windows-package/scantailor-advanced.exe
-          (cd windows-package && zip -qr "../release-assets/scantailor-advanced-${VERSION}-windows-x64.zip" .)
+          test -f windows-package/scantailor2.exe
+          (cd windows-package && zip -qr "../release-assets/scantailor2-${VERSION}-windows-x64.zip" .)
 
       - name: Verify and upload selected release assets
         env:
@@ -220,31 +220,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for asset in release-assets/scantailor-advanced-"${VERSION}"-*; do
+          for asset in release-assets/scantailor2-"${VERSION}"-*; do
             [[ -f "$asset" ]] || continue
             asset_name="${asset##*/}"
-            asset_suffix="${asset_name#scantailor-advanced-${VERSION}-}"
-            mv "$asset" "release-assets/scantailor-advanced-${ASSET_VERSION}-${asset_suffix}"
+            asset_suffix="${asset_name#scantailor2-${VERSION}-}"
+            mv "$asset" "release-assets/scantailor2-${ASSET_VERSION}-${asset_suffix}"
           done
 
           expected=()
           case "$LINUX" in
-            deb|all) expected+=("scantailor-advanced-${ASSET_VERSION}-linux-x86_64.deb") ;;
+            deb|all) expected+=("scantailor2-${ASSET_VERSION}-linux-x86_64.deb") ;;
           esac
           case "$LINUX" in
-            rpm|all) expected+=("scantailor-advanced-${ASSET_VERSION}-linux-x86_64.rpm") ;;
+            rpm|all) expected+=("scantailor2-${ASSET_VERSION}-linux-x86_64.rpm") ;;
           esac
           case "$LINUX" in
-            appimage|all) expected+=("scantailor-advanced-${ASSET_VERSION}-linux-x86_64.AppImage") ;;
+            appimage|all) expected+=("scantailor2-${ASSET_VERSION}-linux-x86_64.AppImage") ;;
           esac
           if [[ "$FLATPAK" == "true" ]]; then
-            expected+=("scantailor-advanced-${ASSET_VERSION}-linux-x86_64.flatpak")
+            expected+=("scantailor2-${ASSET_VERSION}-linux-x86_64.flatpak")
           fi
           if [[ "$MACOS" == "true" ]]; then
-            expected+=("scantailor-advanced-${ASSET_VERSION}-macos-arm64.zip")
+            expected+=("scantailor2-${ASSET_VERSION}-macos-arm64.zip")
           fi
           if [[ "$WINDOWS" == "true" ]]; then
-            expected+=("scantailor-advanced-${ASSET_VERSION}-windows-x64.zip")
+            expected+=("scantailor2-${ASSET_VERSION}-windows-x64.zip")
           fi
 
           for asset in "${expected[@]}"; do

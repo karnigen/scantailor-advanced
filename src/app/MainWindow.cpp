@@ -173,8 +173,8 @@ QString findPdfHelperScript(const QString& fileName) {
   QStringList candidates;
   for (const QString& applicationDirPath : applicationDirs) {
     const QDir applicationDir(applicationDirPath);
-    candidates << applicationDir.filePath(QStringLiteral("share/scantailor-advanced/pdf-tools/%1").arg(fileName))
-               << applicationDir.filePath(QStringLiteral("../share/scantailor-advanced/pdf-tools/%1").arg(fileName))
+    candidates << applicationDir.filePath(QStringLiteral("share/scantailor2/pdf-tools/%1").arg(fileName))
+               << applicationDir.filePath(QStringLiteral("../share/scantailor2/pdf-tools/%1").arg(fileName))
                << applicationDir.filePath(QStringLiteral("../Resources/pdf-tools/%1").arg(fileName));
   }
   for (const QString& candidate : candidates) {

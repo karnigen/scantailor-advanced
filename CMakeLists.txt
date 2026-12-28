@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.9 FATAL_ERROR)
 
-set(APPLICATION_DISPLAY_NAME "ScanTailor Advanced")
-set(target_name scantailor-advanced)
+set(APPLICATION_DISPLAY_NAME "ScanTailor 2")
+set(target_name scantailor2)
 
 # Disable in-source builds.
 if ("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_BINARY_DIR}")
@@ -293,10 +293,10 @@ option(INSTALL_FLATPAK_METAINFO "Install AppStream metadata for the Flatpak" OFF
 if (INSTALL_FLATPAK_METAINFO)
   string(TIMESTAMP FLATPAK_BUILD_DATE "%Y-%m-%d" UTC)
   configure_file(
-      "${CMAKE_SOURCE_DIR}/scripts/build/flatpak/org.scantailor.Advanced.metainfo.xml.in"
-      "${CMAKE_BINARY_DIR}/org.scantailor.Advanced.metainfo.xml"
+      "${CMAKE_SOURCE_DIR}/scripts/build/flatpak/io.github.karnigen.ScanTailor2.metainfo.xml.in"
+      "${CMAKE_BINARY_DIR}/io.github.karnigen.ScanTailor2.metainfo.xml"
       @ONLY)
-  install(FILES "${CMAKE_BINARY_DIR}/org.scantailor.Advanced.metainfo.xml" DESTINATION "share/metainfo")
+  install(FILES "${CMAKE_BINARY_DIR}/io.github.karnigen.ScanTailor2.metainfo.xml" DESTINATION "share/metainfo")
 endif()
 
 add_subdirectory(src)

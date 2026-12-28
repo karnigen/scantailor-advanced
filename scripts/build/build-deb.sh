@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build ScanTailor Advanced and create a .deb package for Ubuntu/Debian.
+# Build ScanTailor 2 and create a .deb package for Ubuntu/Debian.
 # Usage: scripts/build/build-deb.sh [options] [build_dir]
 # The .deb will be created in the project root.
 
@@ -9,7 +9,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/build/build-deb.sh [options] [build_dir]
 
-Build ScanTailor Advanced and create a Debian package.
+Build ScanTailor 2 and create a Debian package.
 
 Options:
   -y, --yes   Continue without confirmation.
@@ -84,10 +84,10 @@ if [[ -z "$VERSION" ]]; then
 fi
 
 ARCH=$(dpkg --print-architecture 2>/dev/null || echo "amd64")
-PACKAGE_PATH="${REPO_ROOT}/scantailor-advanced_${VERSION}_${ARCH}.deb"
+PACKAGE_PATH="${REPO_ROOT}/scantailor2_${VERSION}_${ARCH}.deb"
 
 cat <<EOF
-ScanTailor Advanced Debian package build plan:
+ScanTailor 2 Debian package build plan:
   Version:           $VERSION
   Architecture:      $ARCH
   Build directory:   $BUILD_DIR
@@ -95,7 +95,7 @@ ScanTailor Advanced Debian package build plan:
   Package output:    $PACKAGE_PATH
 
 Actions:
-  - Configure and build ScanTailor Advanced in Release mode
+  - Configure and build ScanTailor 2 in Release mode
   - Recreate the Debian staging directory
   - Install the application into the staging directory
   - Generate Debian metadata and build the .deb package
@@ -125,7 +125,7 @@ mkdir -p "$DEBIAN_DIR"
 # Generate Depends via dpkg-shlibdeps when available (more accurate)
 DEPS=""
 if command -v dpkg-shlibdeps >/dev/null 2>&1; then
-  SHLIBS_OUT=$(cd "${PKG_DIR}" && dpkg-shlibdeps -e usr/bin/scantailor-advanced -O 2>/dev/null || true)
+  SHLIBS_OUT=$(cd "${PKG_DIR}" && dpkg-shlibdeps -e usr/bin/scantailor2 -O 2>/dev/null || true)
   if [[ -n "$SHLIBS_OUT" ]]; then
     DEPS="${SHLIBS_OUT#shlibs:Depends=}"
   fi
@@ -137,20 +137,20 @@ if [[ -z "$DEPS" ]]; then
 fi
 
 cat > "${DEBIAN_DIR}/control" << EOF
-Package: scantailor-advanced
+Package: scantailor2
 Version: ${VERSION}
 Section: graphics
 Priority: optional
 Architecture: ${ARCH}
 Depends: ${DEPS}
-Maintainer: ScanTailor-Advanced <https://github.com/ScanTailor-Advanced/scantailor-advanced>
+Maintainer: ScanTailor 2 <https://github.com/karnigen/scantailor2>
 Description: Interactive post-processing tool for scanned pages
- ScanTailor Advanced merges features from ScanTailor Featured and Enhanced,
+ ScanTailor 2 builds on the original project and incorporates substantial features and improvements,
  with improvements for page splitting, deskewing, content selection,
  margins, dewarping and output. Supports batch processing and multiple
  output formats.
-Homepage: https://github.com/ScanTailor-Advanced/scantailor-advanced
-Bugs: https://github.com/ScanTailor-Advanced/scantailor-advanced/issues
+Homepage: https://github.com/karnigen/scantailor2
+Bugs: https://github.com/karnigen/scantailor2/issues
 EOF
 
 # Optional: refresh icon and desktop caches after install

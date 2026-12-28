@@ -13,13 +13,13 @@ Go to [this repository](https://github.com/ScanTailor-Advanced/scantailor-libs-b
 **Windows – supported OS versions (issue #101):** Release builds follow upstream **Qt** and **toolchain** support policies; **legacy Windows** (for example Windows 7) is **not** exercised in this project’s CI and is **best-effort only**. You may need an **older tagged release** or a **self-built** binary against an older Qt/MSVC stack. Community reports (including compatibility tips) are welcome in the issue tracker.
 
 
-**Linux – Flatpak / Flathub ([issue #105](https://github.com/ScanTailor-Advanced/scantailor-advanced/issues/105)):**
+**Linux – Flatpak / Flathub:**
 
 | | |
 |--|--|
-| **Day-to-day binaries** | Prefer [GitHub Releases](https://github.com/ScanTailor-Advanced/scantailor-advanced/releases) when the project publishes `.deb` / AppImage (or other) builds for a tagged version. |
-| **Install from Flathub** | There is **no** official Flathub listing yet for this fork under the new ID. Shipping there requires a maintainer to follow [Flathub submission](https://docs.flathub.org/docs/for-app-authors/submission/) (separate repo/PR to [flathub/flathub](https://github.com/flathub/flathub)), AppStream metainfo, screenshots, and reviewer feedback. The in-repo manifest is meant to make that step mostly mechanical; issue [#105](https://github.com/ScanTailor-Advanced/scantailor-advanced/issues/105) tracks coordination. |
-| **Local Flatpak (maintainers / QA)** | Manifest: [`scripts/build/flatpak/org.scantailor.Advanced.json`](../scripts/build/flatpak/org.scantailor.Advanced.json). Add the Flathub remote, then use the staged-source command below (installs the KDE 6.11 runtime/SDK from Flathub on first run). The temporary source copy includes working-tree changes while excluding generated build directories, including versioned `build-vcpkg-qt*` directories. |
+| **Day-to-day binaries** | Prefer [GitHub Releases](https://github.com/karnigen/scantailor2/releases) when the project publishes `.deb` / AppImage (or other) builds for a tagged version. |
+| **Install from Flathub** | There is **no** official Flathub listing yet for this project under the new ID. Shipping there requires a maintainer to follow [Flathub submission](https://docs.flathub.org/docs/for-app-authors/submission/) (separate repo/PR to [flathub/flathub](https://github.com/flathub/flathub)), AppStream metainfo, screenshots, and reviewer feedback. |
+| **Local Flatpak (maintainers / QA)** | Manifest: [`scripts/build/flatpak/io.github.karnigen.ScanTailor2.json`](../scripts/build/flatpak/io.github.karnigen.ScanTailor2.json). Add the Flathub remote, then use the staged-source command below (installs the KDE 6.11 runtime/SDK from Flathub on first run). The temporary source copy includes working-tree changes while excluding generated build directories, including versioned `build-vcpkg-qt*` directories. |
 | **CI smoke build** | [`.github/workflows/flatpak.yml`](../.github/workflows/flatpak.yml) runs manually on a selected branch and uploads a **`.flatpak` bundle** as a workflow artifact. Its AppStream metadata shows the application name and version; the development entry uses the build date. This is **not** the Flathub build pipeline. |
 
 From the repository root, run:
@@ -41,18 +41,18 @@ tar -C . \
   --exclude='./build-dir' \
   -cf - . | tar -xf - -C "$source_dir"
 flatpak-builder --user --install-deps-from=flathub --force-clean \
-  build-dir "$source_dir/scripts/build/flatpak/org.scantailor.Advanced.json"
+  build-dir "$source_dir/scripts/build/flatpak/io.github.karnigen.ScanTailor2.json"
 ```
 
-**Application ID:** the manifest uses `org.scantailor.Advanced` so it does **not** replace the legacy `com.github._4lex4.*` Flatpak. Author docs: [for app authors](https://docs.flathub.org/docs/for-app-authors/).
+**Application ID:** the manifest uses `io.github.karnigen.ScanTailor2`, so it installs as a separate application from any previous Flatpak installation. Author docs: [for app authors](https://docs.flathub.org/docs/for-app-authors/).
 
-**RC builds (maintainers):** `scripts/github/rc-build.sh` first shows the RC tag, prerelease, and builds it plans to create or reuse, then asks for confirmation. With no build options in a terminal, it offers a menu; pass only the builds needed, for example `scripts/github/rc-build.sh --linux deb`, `scripts/github/rc-build.sh --windows --macos`, or `scripts/github/rc-build.sh --all`. Use `-y` or `--yes` to skip the menu and confirmation and run only the actions specified by the arguments (with no build options, this creates or reuses the tag and prerelease only). RC release asset filenames include the RC suffix (for example `1.3.0-rc1`); when an RC is promoted, the workflow restores stable asset names. The internal `scripts/github/rename-release-assets.sh` helper is used by both workflows to plan and apply this name conversion consistently; it changes release asset names only, not package contents or their internal versions. The helper prints its rename/delete plan and asks for confirmation; workflows pass `--yes` because they run without an interactive terminal. The package-internal version remains the stable `1.3.0`. Re-running it for the same commit reuses its RC tag, so additional OS builds add assets to that release; each new commit receives the next RC number. The checkout must be clean, `gh` must be authenticated, and the RC workflow must already be on the default branch.
+**RC builds (maintainers):** `scripts/github/rc-build.sh` first shows the RC tag, prerelease, and builds it plans to create or reuse, then asks for confirmation. With no build options in a terminal, it offers a menu; pass only the builds needed, for example `scripts/github/rc-build.sh --linux deb`, `scripts/github/rc-build.sh --windows --macos`, or `scripts/github/rc-build.sh --all`. Use `-y` or `--yes` to skip the menu and confirmation and run only the actions specified by the arguments (with no build options, this creates or reuses the tag and prerelease only). RC release asset filenames include the RC suffix (for example `2.0.0-rc1`); when an RC is promoted, the workflow restores stable asset names. The internal `scripts/github/rename-release-assets.sh` helper is used by both workflows to plan and apply this name conversion consistently; it changes release asset names only, not package contents or their internal versions. The helper prints its rename/delete plan and asks for confirmation; workflows pass `--yes` because they run without an interactive terminal. The package-internal version remains the stable `2.0.0`. Re-running it for the same commit reuses its RC tag, so additional OS builds add assets to that release; each new commit receives the next RC number. The checkout must be clean, `gh` must be authenticated, and the RC workflow must already be on the default branch.
 
-**GitHub Releases:** [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs automatically when a `vX.Y.Z` tag is pushed (or can be run manually). The tag version must exactly match `VERSION` in `version.h.in` at that commit. If a complete RC prerelease points to the same commit, the workflow promotes that release to `vX.Y.Z` without rebuilding; otherwise it builds the Linux (DEB, RPM and AppImage), Windows, macOS and Flatpak packages, then publishes them if all builds succeed. Linux DEB packages and AppImages are built on **Ubuntu 24.04**. Treat the DEB as targeting Ubuntu 24.04 or an equivalent system-library base; it is not intended as an Ubuntu 22.04 workaround. AppImages also require a compatible **glibc** (typically **Ubuntu 24.04+** or equivalent). On older bases such as Ubuntu 22.04, build from source or use a distribution-compatible package if available. Report Linux package problems in [issue #64](https://github.com/ScanTailor-Advanced/scantailor-advanced/issues/64).
+**GitHub Releases:** [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs automatically when a `vX.Y.Z` tag is pushed (or can be run manually). The tag version must exactly match `VERSION` in `version.h.in` at that commit. If a complete RC prerelease points to the same commit, the workflow promotes that release to `vX.Y.Z` without rebuilding; otherwise it builds the Linux (DEB, RPM and AppImage), Windows, macOS and Flatpak packages, then publishes them if all builds succeed. Linux DEB packages and AppImages are built on **Ubuntu 24.04**. Treat the DEB as targeting Ubuntu 24.04 or an equivalent system-library base; it is not intended as an Ubuntu 22.04 workaround. AppImages also require a compatible **glibc** (typically **Ubuntu 24.04+** or equivalent). On older bases such as Ubuntu 22.04, build from source or use a distribution-compatible package if available. Report Linux package problems in the [issue tracker](https://github.com/karnigen/scantailor2/issues).
 
-The tagged commit must contain the release workflow and reusable build workflows. For example, start the workflow for an existing tag with `gh workflow run release.yml --ref v1.3.0`; successful completion publishes a GitHub Release.
+The tagged commit must contain the release workflow and reusable build workflows. For example, start the workflow for an existing tag with `gh workflow run release.yml --ref v2.0.0`; successful completion publishes a GitHub Release.
 
-**Community examples / test data:** See also [scantailor-testing](https://github.com/ImageProcessing-ElectronicPublications/scantailor-testing) (community repository; issue [#43](https://github.com/ScanTailor-Advanced/scantailor-advanced/issues/43)).
+**Community examples / test data:** See also [scantailor-testing](https://github.com/ImageProcessing-ElectronicPublications/scantailor-testing) (community repository).
 
 ## Building locally
 
@@ -90,11 +90,11 @@ and `-mtune=native` in Release mode. Do not enable this for distributed packages
 Command-line paths:
 
 ```bash
-scantailor-advanced [path]
-scantailor-advanced .
-scantailor-advanced /data/scans
-scantailor-advanced /data/project.ScanTailor
-scantailor-advanced -h
+scantailor2 [path]
+scantailor2 .
+scantailor2 /data/scans
+scantailor2 /data/project.ScanTailor
+scantailor2 -h
 ```
 
 One existing directory starts Open/New Project workflows at that directory. One existing project file opens it directly. A missing path is rejected. Without a path, existing project/input settings and the desktop environment retain their normal behavior.
@@ -133,6 +133,6 @@ The macOS workflow uploads a ZIP containing an ad-hoc-signed `.app` bundle with 
 
 For downloadable Linux packages, use the **Build Linux** workflow to create DEB, RPM, or AppImage artifacts. These Linux distribution packages use the runner's system Qt/dependencies so their package metadata and runtime linkage follow the distribution; the Windows and macOS builds use vcpkg for other dependencies.
 
-Manual build artifact and package filenames include the application version from `version.h.in` and the short commit hash, for example `scantailor-advanced-1.3.0-abcdef0-linux-x86_64.flatpak`. Release packages use the release version without a commit hash.
+Manual build artifact and package filenames include the application version from `version.h.in` and the short commit hash, for example `scantailor2-2.0.0-abcdef0-linux-x86_64.flatpak`. Release packages use the release version without a commit hash.
 
 Qt 6.4 is the minimum supported Qt version for Linux system packages. The macOS CI build uses prebuilt Qt 6.11.3 and targets macOS 13 or later.

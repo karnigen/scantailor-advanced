@@ -1,5 +1,5 @@
 # Build the in-repo Flatpak manifest (smoke build + downloadable bundle).
-# This does not publish to Flathub; see README and https://github.com/ScanTailor-Advanced/scantailor-advanced/issues/105
+# This smoke build does not publish to Flathub; publishing requires a separate submission.
 name: Flatpak
 
 on:
@@ -39,23 +39,23 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .flatpak-builder
-          key: flatpak-builder-${{ hashFiles('scripts/build/flatpak/org.scantailor.Advanced.json') }}-${{ runner.os }}
+          key: flatpak-builder-${{ hashFiles('scripts/build/flatpak/io.github.karnigen.ScanTailor2.json') }}-${{ runner.os }}
 
       - name: Build Flatpak
         run: |
           mkdir -p "$RUNNER_TEMP/flatpak-source"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/flatpak-source"
-          flatpak-builder --user --repo=repo --force-clean build-dir "$RUNNER_TEMP/flatpak-source/scripts/build/flatpak/org.scantailor.Advanced.json" --install-deps-from=flathub
+          flatpak-builder --user --repo=repo --force-clean build-dir "$RUNNER_TEMP/flatpak-source/scripts/build/flatpak/io.github.karnigen.ScanTailor2.json" --install-deps-from=flathub
 
       - name: Create single-file bundle
         run: |
-          flatpak build-bundle repo "scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64.flatpak" org.scantailor.Advanced
+          flatpak build-bundle repo "scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64.flatpak" io.github.karnigen.ScanTailor2
 
       - name: Verify bundle metadata
         run: |
-          flatpak install --user --noninteractive --no-deps --bundle "scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64.flatpak"
-          actual=$(flatpak list --user --app --columns=name,application,version | awk -F '\t' '$2 == "org.scantailor.Advanced" { print $1 "\t" $3 }')
-          expected=$(printf 'ScanTailor Advanced\t%s' "${{ steps.build-info.outputs.version }}")
+          flatpak install --user --noninteractive --no-deps --bundle "scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64.flatpak"
+          actual=$(flatpak list --user --app --columns=name,application,version | awk -F '\t' '$2 == "io.github.karnigen.ScanTailor2" { print $1 "\t" $3 }')
+          expected=$(printf 'ScanTailor 2\t%s' "${{ steps.build-info.outputs.version }}")
           if [ "$actual" != "$expected" ]; then
             printf 'Unexpected Flatpak name/version: %s\n' "$actual" >&2
             exit 1
@@ -64,6 +64,6 @@ jobs:
       - name: Upload bundle
         uses: actions/upload-artifact@v5
         with:
-          name: scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64-flatpak
-          path: scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64.flatpak
+          name: scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64-flatpak
+          path: scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64.flatpak
           if-no-files-found: error

@@ -283,9 +283,16 @@ class IniBackend final : public SettingsStore::Backend {
   explicit IniBackend(const QString& filePath) : m_settings(filePath, QSettings::IniFormat) {}
 
   static QString legacyFilePath() {
-    const QString applicationName = QString::fromUtf8(APPLICATION_NAME);
+    const QString applicationName = QString::fromUtf8(LEGACY_APPLICATION_NAME);
     const QSettings legacySettings(QSettings::IniFormat, QSettings::UserScope, applicationName, applicationName);
-    return legacySettings.fileName();
+    const QString legacyPath = legacySettings.fileName();
+    if (QFileInfo::exists(legacyPath)) {
+      return legacyPath;
+    }
+
+    const QString migratedPath
+        = QDir(core::toQString(SettingsStore::defaultConfigDirectory())).filePath(QFileInfo(legacyPath).fileName());
+    return QFileInfo::exists(migratedPath) ? migratedPath : legacyPath;
   }
 
   bool boolValue(const QString& key, bool defaultValue) const override {
@@ -1022,6 +1029,46 @@ bool validateTomlCandidate(TomlBackend& settings, QString* errorMessage) {
   return true;
 }
 
+bool copyDirectoryContents(const QString& sourcePath, const QString& destinationPath, QString* errorMessage) {
+  const QDir sourceDirectory(sourcePath);
+  if (!sourceDirectory.exists()) {
+    return true;
+  }
+  if (!QDir().mkpath(destinationPath)) {
+    *errorMessage = QObject::tr("Unable to create the new settings directory %1 while preserving %2.")
+                        .arg(destinationPath, sourcePath);
+    return false;
+  }
+
+  const QFileInfoList entries
+      = sourceDirectory.entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+  for (const QFileInfo& entry : entries) {
+    const QString destinationEntryPath = QDir(destinationPath).filePath(entry.fileName());
+    if (entry.isSymLink()) {
+      *errorMessage = QObject::tr("Unable to safely preserve symbolic link %1 from the previous settings directory.")
+                          .arg(entry.absoluteFilePath());
+      return false;
+    }
+    if (entry.isDir()) {
+      if (!copyDirectoryContents(entry.absoluteFilePath(), destinationEntryPath, errorMessage)) {
+        return false;
+      }
+      continue;
+    }
+    if (QFileInfo(destinationEntryPath).isDir()) {
+      *errorMessage = QObject::tr("Unable to preserve settings file %1 because %2 is a directory.")
+                          .arg(entry.absoluteFilePath(), destinationEntryPath);
+      return false;
+    }
+    if (!QFileInfo::exists(destinationEntryPath) && !QFile::copy(entry.absoluteFilePath(), destinationEntryPath)) {
+      *errorMessage = QObject::tr("Unable to copy existing settings file %1 to %2.")
+                          .arg(entry.absoluteFilePath(), destinationEntryPath);
+      return false;
+    }
+  }
+  return true;
+}
+
 bool migrateIniToToml(const QString& iniPath, const QString& tomlPath, bool persist, QString* errorMessage) {
   IniBackend source(iniPath);
   QSettings& ini = source.settings();
@@ -1119,6 +1166,7 @@ bool SettingsStore::initialize(const QString& configDirectory,
     return true;
   }
 
+  const bool usesDefaultDirectory = configDirectory.isEmpty() && !explicitDirectory;
   const QString requestedDirectory
       = configDirectory.isEmpty() ? core::toQString(defaultConfigDirectory()) : configDirectory;
   if (requestedDirectory.isEmpty()) {
@@ -1127,7 +1175,34 @@ bool SettingsStore::initialize(const QString& configDirectory,
     }
     return false;
   }
-  const QString directory = normalizedDirectory(requestedDirectory);
+  QString directory = normalizedDirectory(requestedDirectory);
+  QString migrationWarning;
+  if (usesDefaultDirectory) {
+    const QString configRoot = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString legacyApplicationName = QString::fromUtf8(LEGACY_APPLICATION_NAME);
+    const QString previousFlatpakDirectory
+        = QDir(QDir::homePath())
+              .filePath(QStringLiteral(".var/app/%1/config/%2")
+                            .arg(QString::fromUtf8(LEGACY_FLATPAK_APPLICATION_ID), legacyApplicationName));
+    const QStringList previousDirectories{
+        normalizedDirectory(QDir(configRoot).filePath(legacyApplicationName)),
+        normalizedDirectory(previousFlatpakDirectory),
+    };
+    for (const QString& previousDirectory : previousDirectories) {
+      if (previousDirectory == directory) {
+        continue;
+      }
+      QString migrationError;
+      if (!copyDirectoryContents(previousDirectory, directory, &migrationError)) {
+        directory = previousDirectory;
+        migrationWarning = QObject::tr(
+                               "Unable to migrate settings to the new directory. Using the previous "
+                               "directory instead. %1")
+                               .arg(migrationError);
+        break;
+      }
+    }
+  }
   QString probeError;
   const bool writable = probeDirectory(directory, &probeError);
   if (!writable && explicitDirectory) {
@@ -1140,6 +1215,12 @@ bool SettingsStore::initialize(const QString& configDirectory,
   const QString tomlPath = QDir(directory).filePath(QStringLiteral("config.toml"));
   const QString iniPath = QDir(directory).filePath(QStringLiteral("config.ini"));
   QString initializationWarning = writable ? QString() : probeError;
+  if (!migrationWarning.isEmpty()) {
+    if (!initializationWarning.isEmpty()) {
+      initializationWarning += QLatin1Char(' ');
+    }
+    initializationWarning += migrationWarning;
+  }
 
   if (QFileInfo::exists(tomlPath)) {
     const std::shared_ptr<TomlState> configState = stateForPath(tomlPath);

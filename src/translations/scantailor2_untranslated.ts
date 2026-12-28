@@ -4,7 +4,7 @@
 <context>
     <name>AboutDialog</name>
     <message>
-        <source>ScanTailor Advanced</source>
+        <source>ScanTailor 2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -28,7 +28,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Lead Developer of Advanced version</source>
+        <source>Lead Developer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -942,7 +942,7 @@ To determine it, run batch processing at &quot;Select Content&quot; or &quot;Mar
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>%2 - ScanTailor Advanced [%1bit]</source>
+        <source>%2 - ScanTailor 2 [%1bit]</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

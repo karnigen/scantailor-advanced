@@ -4,13 +4,13 @@
 <context>
     <name>AboutDialog</name>
     <message>
-        <source>ScanTailor Advanced</source>
+        <source>ScanTailor 2</source>
         <translatorcomment>프로그램 제목이므로 번역 안함.</translatorcomment>
-        <translation>ScanTailor Advanced</translation>
+        <translation>ScanTailor 2</translation>
     </message>
     <message>
         <source>About</source>
-        <translation>ScanTailor Advanced 정보</translation>
+        <translation>ScanTailor 2 정보</translation>
     </message>
     <message>
         <source>%1 is an interactive post-processing tool for scanned pages. It performs operations such as page splitting, skew correction, adding/removing margins, and others. You give it raw scans, and you get pages ready to be printed or assembled into a PDF or DJVU file.  Scanning and optical character recognition is out of scope of this project.</source>
@@ -65,8 +65,8 @@
         <translation>오리지널 버전 개발자</translation>
     </message>
     <message>
-        <source>Lead Developer of Advanced version</source>
-        <translation>Advanced 버전 개발자</translation>
+        <source>Lead Developer</source>
+        <translation>대표 개발자</translation>
     </message>
     <message>
         <source>4lex4</source>
@@ -860,7 +860,7 @@
     </message>
     <message>
         <source>About</source>
-        <translation>ScanTailor Advanced 정보</translation>
+        <translation>ScanTailor 2 정보</translation>
     </message>
     <message>
         <source>Fix DPI ...</source>
@@ -973,8 +973,8 @@ To determine it, run batch processing at &quot;Select Content&quot; or &quot;Mar
         <translation>이름 없음</translation>
     </message>
     <message>
-        <source>%2 - ScanTailor Advanced [%1bit]</source>
-        <translation>%2 - ScanTailor Advanced [%1bit]</translation>
+        <source>%2 - ScanTailor 2 [%1bit]</source>
+        <translation>%2 - ScanTailor 2 [%1bit]</translation>
     </message>
     <message>
         <source>Error saving the project file!</source>

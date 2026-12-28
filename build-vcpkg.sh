@@ -6,7 +6,7 @@ usage() {
   cat <<'EOF'
 Usage: ./build-vcpkg.sh [options]
 
-Build ScanTailor Advanced with vcpkg dependencies using Release libraries.
+Build ScanTailor 2 with vcpkg dependencies using Release libraries.
 Without --clean or --sync, compare the saved configuration signature and
 only reconfigure CMake / synchronize vcpkg dependencies when inputs changed.
 Otherwise, perform an incremental application build.
@@ -277,7 +277,7 @@ VCPKG_TARGET_TRIPLET="x64-linux-release"
 VCPKG_HOST_TRIPLET="$VCPKG_TARGET_TRIPLET"
 VCPKG_OVERLAY_TRIPLETS="${SCRIPT_DIR}/cmake/vcpkg-triplets"
 VCPKG_TRIPLET_FILE="${VCPKG_OVERLAY_TRIPLETS}/${VCPKG_TARGET_TRIPLET}.cmake"
-VCPKG_INSTALLED_DIR="${VCPKG_ROOT}/installed/scantailor-advanced/${SCRIPT_DIR##*/}/${BUILD_DIR##*/}"
+VCPKG_INSTALLED_DIR="${VCPKG_ROOT}/installed/scantailor2/${SCRIPT_DIR##*/}/${BUILD_DIR##*/}"
 VCPKG_SIGNATURE_FILE="${BUILD_DIR}/.vcpkg-config-signature"
 
 if [[ ! -f "$VCPKG_TOOLCHAIN" ]]; then
@@ -315,9 +315,9 @@ binary_output_path() {
     esac
   fi
   if [[ "$is_multi_config" == "ON" ]]; then
-    printf '%s' "$BUILD_DIR/$BUILD_TYPE/scantailor-advanced"
+    printf '%s' "$BUILD_DIR/$BUILD_TYPE/scantailor2"
   else
-    printf '%s' "$BUILD_DIR/scantailor-advanced"
+    printf '%s' "$BUILD_DIR/scantailor2"
   fi
 }
 
@@ -353,7 +353,7 @@ elif [[ ! -f "$VCPKG_SIGNATURE_FILE" ]] ||
 fi
 
 cat <<EOF
-ScanTailor Advanced vcpkg build plan:
+ScanTailor 2 vcpkg build plan:
   Source directory:      $(display_path "$SCRIPT_DIR")
   Build directory:       $(display_path "$BUILD_DIR")
   vcpkg root:            $(display_path "$VCPKG_ROOT")
@@ -375,12 +375,12 @@ if [[ "$NEEDS_CONFIGURE" == "ON" ]]; then
   cat <<'EOF'
   - Configure CMake with the vcpkg toolchain
   - Synchronize project dependencies in the selected build directory
-  - Build ScanTailor Advanced
+  - Build ScanTailor 2
 EOF
 else
   cat <<'EOF'
   - Skip CMake/vcpkg synchronization (use --sync to force it)
-  - Ask CMake to incrementally build ScanTailor Advanced
+  - Ask CMake to incrementally build ScanTailor 2
 EOF
 fi
 if [[ "$BUILD_TESTS" == "ON" ]]; then
