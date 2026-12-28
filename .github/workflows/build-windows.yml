@@ -57,7 +57,7 @@ jobs:
       - name: Add application translations
         shell: pwsh
         run: |
-          $translationFiles = @(Get-ChildItem -Path build-windows -Filter 'scantailor-advanced_*.qm' -File -ErrorAction Stop)
+          $translationFiles = @(Get-ChildItem -Path build-windows -Filter 'scantailor2_*.qm' -File -ErrorAction Stop)
           if ($translationFiles.Count -eq 0) {
             throw "No application translation catalogs were generated."
           }
@@ -65,13 +65,13 @@ jobs:
           $translationDirectory = 'build-windows/Release/translations'
           New-Item -ItemType Directory -Force -Path $translationDirectory | Out-Null
           foreach ($translation in $translationFiles) {
-            $destinationName = $translation.Name -replace '^scantailor-advanced_', 'scantailor_'
+            $destinationName = $translation.Name -replace '^scantailor2_', 'scantailor_'
             Copy-Item -LiteralPath $translation.FullName -Destination (Join-Path $translationDirectory $destinationName)
           }
 
       - name: Upload portable Windows build
         uses: actions/upload-artifact@v5
         with:
-          name: scantailor-advanced-${{ steps.build-info.outputs.id }}-windows-x64
+          name: scantailor2-${{ steps.build-info.outputs.id }}-windows-x64
           path: build-windows/Release/
           if-no-files-found: error

@@ -368,6 +368,7 @@ void TestMainWindowAsync::deferredSavesPreserveOrder() {
       Qt::LeftToRight);
   const QString originalPath = directory.filePath("original.ScanTailor");
   const QString copyPath = directory.filePath("copy.ScanTailor");
+  const QFileInfo copyFileInfo(copyPath);
   QSemaphore started;
   QSemaphore release;
   AutoSaveSetting autoSaveSetting;
@@ -410,15 +411,24 @@ void TestMainWindowAsync::deferredSavesPreserveOrder() {
     if (!dialog) {
       return;
     }
-    dialogTimer.stop();
-    dialogSeen = true;
-    if (saveDuringDialog) {
-      window.saveProjectTriggered();
+    if (!dialogSeen) {
+      dialogSeen = true;
+      connect(dialog, &QDialog::finished, &dialogTimer, &QTimer::stop);
+      dialog->setDirectory(copyFileInfo.absolutePath());
+      if (saveDuringDialog) {
+        window.saveProjectTriggered();
+      }
+      if (cancelSaveAs) {
+        dialog->reject();
+        return;
+      }
     }
-    if (cancelSaveAs) {
-      dialog->reject();
-    } else {
-      dialog->selectFile(copyPath);
+    auto* fileNameEdit = dialog->findChild<QLineEdit*>(QStringLiteral("fileNameEdit"));
+    if (!fileNameEdit) {
+      return;
+    }
+    fileNameEdit->setText(copyFileInfo.fileName());
+    if (dialog->selectedFiles().contains(copyFileInfo.absoluteFilePath())) {
       QMetaObject::invokeMethod(dialog, "accept", Qt::QueuedConnection);
     }
   });

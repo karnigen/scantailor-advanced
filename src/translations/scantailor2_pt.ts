@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE TS>
-<TS version="2.1" language="es_ES">
+<TS version="2.1" language="pt_PT">
 <context>
     <name>AboutDialog</name>
     <message>
         <location filename="../app/AboutDialog.ui" line="14"/>
-        <source>ScanTailor Advanced</source>
-        <translatorcomment>No traducido por ser el nombre del programa.</translatorcomment>
-        <translation>ScanTailor Advanced</translation>
+        <source>ScanTailor 2</source>
+        <translation>ScanTailor 2</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="27"/>
@@ -17,7 +16,7 @@
     <message>
         <location filename="../app/AboutDialog.ui" line="33"/>
         <source>%1 is an interactive post-processing tool for scanned pages. It performs operations such as page splitting, skew correction, adding/removing margins, and others. You give it raw scans, and you get pages ready to be printed or assembled into a PDF or DJVU file.  Scanning and optical character recognition is out of scope of this project.</source>
-        <translation>%1 es una herramienta interactiva de posprocesamiento para páginas escaneadas. Realiza operaciones tales como division de páginas, corrección de inclinación, añadir/eliminar márgenes y otras. Usted le da escaneos en bruto y obtiene páginas listas para imprimirlas o ensamblarlas en un fichero PDF o DJVU.  El escaneo y reconocimiento óptico de caracteres están fuera del alcance de este proyecto.</translation>
+        <translation>%1 é uma ferramenta de pós-processamento interativa para páginas digitalizadas. Executa operações como divisão de página, correção de inclinação, adição / remoção de margens e outras. Você carrega digitalizações e obterá as páginas prontas para imprimir ou criara um arquivo PDF ou DJVU. A digitalização e o reconhecimento óptico de caracteres (OCR) não fazem parte deste projeto.</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="110"/>
@@ -37,57 +36,57 @@
     <message>
         <location filename="../app/AboutDialog.ui" line="183"/>
         <source>U235 - Picture auto-detection algorithm.</source>
-        <translation>U235 - Algoritmo de detección automático de imágenes.</translation>
+        <translation>U235 - Algoritmo de detecção automática de imagens.</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="190"/>
         <source>Robert B. - First generation dewarping algorithm.</source>
-        <translation>Robert B. - Primera generación del algoritmo de antideformación.</translation>
+        <translation>Robert B. - Primeira geração do algoritmo de antideformação (dewarping).</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="197"/>
         <source>Andrey Bergman - System load adjustment.</source>
-        <translation>Andrey Bergman - Ajuste de la carga el sistema.</translation>
+        <translation>Andrey Bergman - Ajuste de carga do sistema.</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="211"/>
         <source>Vadim Kuznetsov - ver. Plus</source>
-        <translation>Vadim Kuznetsov - versión «Plus»</translation>
+        <translation>Vadim Kuznetsov - Versão Plus</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="218"/>
         <source>monday2000 - ver. Featured</source>
-        <translation>monday2000 - versión «Featured»</translation>
+        <translation>monday2000 - Versão Featured</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="225"/>
         <source>Alexander Trufanov - ver. Universal</source>
-        <translation>Alexander Trufanov - versión «Universal»</translation>
+        <translation>Alexander Trufanov - Versão Universal</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="252"/>
         <source>License</source>
-        <translation>Licencia</translation>
+        <translation>Licença</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="134"/>
         <source>Lead Developer of original version</source>
-        <translation type="unfinished"></translation>
+        <translation>Programador Líder da versão Original</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="151"/>
-        <source>Lead Developer of Advanced version</source>
-        <translation type="unfinished"></translation>
+        <source>Lead Developer</source>
+        <translation>Programador líder</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="158"/>
         <source>4lex4</source>
-        <translation type="unfinished"></translation>
+        <translation>4lex4</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="204"/>
         <source>Petr Kovář - ver. Enhanced</source>
-        <translation type="unfinished"></translation>
+        <translation>Petr Kovář - Versão Enhanced</translation>
     </message>
 </context>
 <context>
@@ -95,12 +94,12 @@
     <message>
         <location filename="../app/BatchProcessingLowerPanel.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../app/BatchProcessingLowerPanel.ui" line="36"/>
         <source>Beep when finished</source>
-        <translation>Pitar al terminar</translation>
+        <translation>Apitar quando terminar</translation>
     </message>
 </context>
 <context>
@@ -108,7 +107,7 @@
     <message>
         <location filename="../core/filters/output/ColorPickupInteraction.cpp" line="17"/>
         <source>Click on an area to pick up its color, or ESC to cancel.</source>
-        <translation>Haga clic en un área para copiar su color, o ESC para cancelar.</translation>
+        <translation>Clique numa área para copiar a sua cor ou carregue na tecla ESC para cancelar.</translation>
     </message>
 </context>
 <context>
@@ -116,7 +115,7 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="20"/>
         <source>Default parameters</source>
-        <translation>Parámetros por omisión</translation>
+        <translation>Parâmetros padrão</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="54"/>
@@ -126,7 +125,7 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="61"/>
         <source>Delete</source>
-        <translation>Borrar</translation>
+        <translation>Apagar</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="81"/>
@@ -136,12 +135,12 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="122"/>
         <source>Fix Orientation</source>
-        <translation>Corregir orientación</translation>
+        <translation>Corrigir Orientação</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="203"/>
         <source>Rotate</source>
-        <translation>Rotar</translation>
+        <translation>Rodar</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="227"/>
@@ -168,7 +167,7 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="374"/>
         <source>Split Pages</source>
-        <translation>Dividir páginas</translation>
+        <translation>Dividir Páginas</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="404"/>
@@ -179,13 +178,13 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="445"/>
         <source>Page Layout</source>
-        <translation>Diseño de página</translation>
+        <translation>Esquema da Página</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="616"/>
         <location filename="../app/DefaultParamsDialog.ui" line="685"/>
         <source>Deskew</source>
-        <translation>Enderezar</translation>
+        <translation>Desenviesar</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="696"/>
@@ -207,85 +206,85 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="788"/>
         <source>Select Content</source>
-        <translation>Seleccionar contenido</translation>
+        <translation>Seleccionar o conteúdo</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="844"/>
         <source>Page Box</source>
-        <translation>Caja de página</translation>
+        <translation>Caixa de Página</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="853"/>
         <location filename="../app/DefaultParamsDialog.ui" line="1032"/>
         <source>Disable</source>
-        <translation>Inhabilitar</translation>
+        <translation>Desabilitar</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="869"/>
         <location filename="../app/DefaultParamsDialog.ui" line="1906"/>
         <source>Options</source>
-        <translation>Opciones</translation>
+        <translation>Opções</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="890"/>
         <source>Shift with corners while they are in black. </source>
-        <translation>Cambiar con las esquinas mientras estén en negro. </translation>
+        <translation>Mudar com os cantos enquanto estão a preto. </translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="893"/>
         <source>Fine Tune Page Corners</source>
-        <translation>Ajuste fino de las esquinas de la página</translation>
+        <translation>Ajuste Fino dos Cantos da Página</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="930"/>
         <source>Width</source>
-        <translation>Ancho</translation>
+        <translation>Largura</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="937"/>
         <source>Height</source>
-        <translation>Alto</translation>
+        <translation>Altura</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1023"/>
         <source>Content Box</source>
-        <translation>Caja de contenido</translation>
+        <translation>Caixa de conteúdo</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1095"/>
         <location filename="../app/DefaultParamsDialog.ui" line="1140"/>
         <source>Margins</source>
-        <translation>Márgenes</translation>
+        <translation>Margens</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1164"/>
         <source>Auto Margins</source>
-        <translation>Márgenes automáticos</translation>
+        <translation>Margens Automáticas</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1255"/>
         <source>Top</source>
-        <translation>Arriba</translation>
+        <translation>Topo</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1262"/>
         <source>Right</source>
-        <translation>Derecha</translation>
+        <translation>Direita</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1269"/>
         <source>Left</source>
-        <translation>Izquierda</translation>
+        <translation>Esquerda</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1357"/>
         <source>Bottom</source>
-        <translation>Abajo</translation>
+        <translation>Base</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1452"/>
         <source>Alignment</source>
-        <translation>Alineación</translation>
+        <translation>Alinhamento</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1536"/>
@@ -310,20 +309,20 @@
     </message>
     <message>
         <source>Auto aligning</source>
-        <translation type="vanished">Alineación automática</translation>
+        <translation type="vanished">Alinhamento automático</translation>
     </message>
     <message>
         <source>Enable horizontal</source>
-        <translation type="vanished">Habilitar en horizontal</translation>
+        <translation type="vanished">Habilitar na horizontal</translation>
     </message>
     <message>
         <source>Enable vertical</source>
-        <translation type="vanished">Habilitar en vertical</translation>
+        <translation type="vanished">Habilitar na vertical</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1476"/>
         <source>Match size with other pages</source>
-        <translation>Igualar el tamaño con otras páginas</translation>
+        <translation>Fazer corresponder o tamanho com outras páginas</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1518"/>
@@ -338,62 +337,62 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1848"/>
         <source>Output</source>
-        <translation>Salida</translation>
+        <translation>Resultado Final</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1971"/>
         <source>Normalize illumination before binarization.</source>
-        <translation>Noramalizar la iluminación antes de pasar a binario.</translation>
+        <translation>Normalizar a iluminação antes de fazer a binarização.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1974"/>
         <source>Equalize illumination (B&amp;&amp;W)</source>
-        <translation>Igualar la iluminación (blanco y negro)</translation>
+        <translation>Equalizar a iluminação (Preto e Branco)</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1981"/>
         <source>Normalize illumination in color mode / in picture zones in mixed mode.</source>
-        <translation>Normalizar la iluminación en modo color / en zonas de imágenes en modo mixto.</translation>
+        <translation>Normalizar a iluminação em modo colorido / nas zonas de imagem em modo misto.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1984"/>
         <source>Equalize illumination (Color)</source>
-        <translation>Igualar la iluminación (Color)</translation>
+        <translation>Equalizar a iluminação (Cor)</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1991"/>
         <source>Savitzky-Golay smoothing</source>
-        <translation>Suavizado Savitzky-Golay</translation>
+        <translation>Suavização Savitzky-Golay</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1998"/>
         <source>Morphological smoothing</source>
-        <translation>Suavizado morfológico</translation>
+        <translation>Suavização morfológica</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2023"/>
         <source>Filling</source>
-        <translation>Relleno</translation>
+        <translation>Preenchimento</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2050"/>
         <source>Color: </source>
-        <translation>Color: </translation>
+        <translation>Cor: </translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2081"/>
         <source>Color operations</source>
-        <translation>Operaciones de color</translation>
+        <translation>Operações de cor</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2132"/>
         <source>Split the image into color segments and colorize b&amp;w mask.</source>
-        <translation>Divide la imagen en segmentos de color y colorea la máscara en blanco y negro.</translation>
+        <translation>Dividir a imagem em segmentos de cor e colorir a máscara preto e &amp;branco.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2138"/>
         <source>Color segmentation</source>
-        <translation>Segmentación de los colores</translation>
+        <translation>Segmentação de cores</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2181"/>
@@ -403,7 +402,7 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2194"/>
         <source>Red component adjustment. A negative value means the segmenter will be more sensitive to red and vice versa for a positive one.</source>
-        <translation>Ajuste del componente rojo. Un valor negativo indica que el segmentador es más sensible al rojo y lo contrario para un valor positivo.</translation>
+        <translation>Ajuste da componente Vermelha. Um valor negativo fará com que que o segmentador seja mais sensível ao vermelho. Um valor positivo fará com que que o segmentador seja menos sensível ao vermelho.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2216"/>
@@ -413,7 +412,7 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2229"/>
         <source>Green component adjustment. A negative value means the segmenter will be more sensitive to green and vice versa for a positive one.</source>
-        <translation>Ajuste del componente verde. Un valor negativo indica que el segmentador es más sensible al verde y lo contrario para un valor positivo.</translation>
+        <translation>Ajuste da componente Verde. Um valor negativo fará com que que o segmentador seja mais sensível ao verde. Um valor positivo fará com que que o segmentador seja menos sensível ao verde.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2251"/>
@@ -423,17 +422,17 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2264"/>
         <source>Blue component adjustment. A negative value means the segmenter will be more sensitive to blue and vice versa for a positive one.</source>
-        <translation>Ajuste del componente azul. Un valor negativo indica que el segmentador es más sensible al azul y lo contrario para un valor positivo.</translation>
+        <translation>Ajuste da componente Azul. Um valor negativo fará com que que o segmentador seja mais sensível ao azul. Um valor positivo fará com que que o segmentador seja menos sensível ao azul.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2319"/>
         <source>Reduce noise:</source>
-        <translation>Reducir ruido:</translation>
+        <translation>Reduzir o ruído:</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2366"/>
         <source>Reduce the number of colors of the output image by grouping similar colors.</source>
-        <translation>Reduce el número de colores de la imagen de salida agrupando los colores parecidos.</translation>
+        <translation>Reduz o número de cores da imagem de saída, agrupando cores semelhantes.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2372"/>
@@ -443,12 +442,12 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2415"/>
         <source>Level:</source>
-        <translation>Nivel:</translation>
+        <translation>Nível:</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2422"/>
         <source>Lower value means lower count of colors in the output image, values between 2 and 6 inclusive guarantee an indexed image.</source>
-        <translation>Un valor más bajo significa un menor número de colores en la imagen de salida, valores entre 2 y 6 inclusive garantizan una imagen indexada.</translation>
+        <translation>Um valor inferior significa menor contagem de cores na imagem de saída, valores entre 2 e 6 inclusive garantem uma imagem indexada.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2483"/>
@@ -458,17 +457,17 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2526"/>
         <source>Make dark and light gray gradients black and white respectively.</source>
-        <translation>Hacer los gradientes oscuros y gris oscuro negros y blancos respectivamente.</translation>
+        <translation>Fazer gradientes cinza escuro e cinza claro respectivamente a preto e branco.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2532"/>
         <source>Force b&amp;&amp;w</source>
-        <translation>Forzar blanco y negro</translation>
+        <translation>Forçar a Preto e Branco</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2595"/>
         <source>Threshold</source>
-        <translation>Umbral</translation>
+        <translation>Limite</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2622"/>
@@ -483,12 +482,12 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2747"/>
         <source>Thinner</source>
-        <translation>Más fino</translation>
+        <translation>Mais Fino</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2779"/>
         <source>Thicker</source>
-        <translation>Más grueso</translation>
+        <translation>Mais Grosso</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2836"/>
@@ -499,38 +498,38 @@
         <location filename="../app/DefaultParamsDialog.ui" line="2843"/>
         <location filename="../app/DefaultParamsDialog.ui" line="2939"/>
         <source>The dimensions of a pixel neighborhood to consider.</source>
-        <translation>Las dimensiones de un vecindario de píxeles a considerar.</translation>
+        <translation>As dimensões de uma vizinhança de pixels a considerar.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2856"/>
         <location filename="../app/DefaultParamsDialog.ui" line="2952"/>
         <source>Window size:</source>
-        <translation>Tamaño de ventana:</translation>
+        <translation>Tamanho da janela:</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2863"/>
         <source>Default value is 0.34.</source>
-        <translation>El valor por omisión es 0,34.</translation>
+        <translation>O valor padrão é 0.34.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2959"/>
         <source>The minimum possible gray level that can be made white.</source>
-        <translation>El menor nivel posible de gris que se puede hacer blanco.</translation>
+        <translation>O nível mínimo de cinzento que pode fazer branco.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2972"/>
         <source>Upper Bound: </source>
-        <translation>Límite superior: </translation>
+        <translation>Limite superior: </translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2979"/>
         <source>Lower bound: </source>
-        <translation>Límite inferior: </translation>
+        <translation>Limite inferior: </translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2986"/>
         <source>The maximum possible gray level that can be made black.</source>
-        <translation>El máximo nivel posible de gris que se puede hacer negro.</translation>
+        <translation>O nível máximo de cinzento que pode fazer preto.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="2999"/>
@@ -540,102 +539,102 @@
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3006"/>
         <source>Default value is 0.3.</source>
-        <translation>El valor por omisión es 0,3.</translation>
+        <translation>O valor padrão é 0.3.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3059"/>
         <source>Picture Shape</source>
-        <translation>Forma de la imagen</translation>
+        <translation>Forma da Imagem</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3129"/>
         <source>Sensitivity (%):</source>
-        <translation>Sensibilidad (%):</translation>
+        <translation>Sensibilidade (%):</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3177"/>
         <source>Higher search sensivity</source>
-        <translation>Mayor sensibilidad de búsqueda</translation>
+        <translation>Maior sensibilidade de pesquisa</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3276"/>
         <source>Output Resolution (DPI)</source>
-        <translation>Resolución de salida (PPP)</translation>
+        <translation>Resolução do Resultado Final (DPI)</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3330"/>
         <source>Splitting</source>
-        <translation>División</translation>
+        <translation>Divisão</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3356"/>
         <source>Split output</source>
-        <translation>Dividir la salida</translation>
+        <translation>Dividir o Resultado Final</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3363"/>
         <source>B&amp;&amp;W foreground</source>
-        <translation>Fondo blanco y negro</translation>
+        <translation>Fundo Preto e Branco</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3391"/>
         <source>Save the original background of the foreground layer.</source>
-        <translation>Guardar el fondo original de la capa de frente.</translation>
+        <translation>Guardar o plano de fundo original da camada de primeiro plano.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3394"/>
         <source>Original background</source>
-        <translation>Fondo original</translation>
+        <translation>Fundo original</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3403"/>
         <source>Color foreground</source>
-        <translation>Color de frente</translation>
+        <translation>Cor do primeiro plano</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3430"/>
         <source>Despeckling</source>
-        <translation>Eliminar manchas</translation>
+        <translation>Desfocar selectivamente (Despeckling)</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3536"/>
         <source>Dewarping</source>
-        <translation>Antideformación</translation>
+        <translation>Anti-deformação</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3596"/>
         <source>Post deskew</source>
-        <translation>Antideformación posterior</translation>
+        <translation>Desenviesar posteriormente</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3621"/>
         <source>Depth perception</source>
-        <translation>Percepción de profundidad</translation>
+        <translation>Percepção de profundidade</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="40"/>
         <source>Black and White</source>
-        <translation>Blanco y negro</translation>
+        <translation>Preto e Branco</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="41"/>
         <source>Color / Grayscale</source>
-        <translation>Color / Escala de grises</translation>
+        <translation>Cor / Escala de Cinzentos</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="42"/>
         <source>Mixed</source>
-        <translation>Mezclado</translation>
+        <translation>Misturado</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="44"/>
         <source>Background</source>
-        <translation>Fondo</translation>
+        <translation>Fundo</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="45"/>
         <source>White</source>
-        <translation>Blanco</translation>
+        <translation>Branco</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="46"/>
@@ -661,12 +660,12 @@
         <location filename="../app/DefaultParamsDialog.cpp" line="52"/>
         <location filename="../app/DefaultParamsDialog.cpp" line="64"/>
         <source>Off</source>
-        <translation>Desactivado</translation>
+        <translation>Desligado</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="53"/>
         <source>Free</source>
-        <translation>Libre</translation>
+        <translation>Livre</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="54"/>
@@ -688,12 +687,12 @@
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="73"/>
         <source>Default</source>
-        <translation>Por omisión</translation>
+        <translation>Padrão</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="74"/>
         <source>Source</source>
-        <translation>Origen</translation>
+        <translation>Origem</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="907"/>
@@ -702,47 +701,51 @@
         <location filename="../app/DefaultParamsDialog.cpp" line="950"/>
         <location filename="../app/DefaultParamsDialog.cpp" line="965"/>
         <source>Error</source>
-        <translation>Error</translation>
+        <translation>Erro</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="913"/>
         <source>Error loading the profile.</source>
-        <translation>Error al cargar el perfil.</translation>
+        <translation>Erro ao carregar o perfil.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="934"/>
         <source>The name conflicts with a default profile name. Please enter a different name.</source>
-        <translation>El nombre entra en conflicto con un nombre de perfil predeterminado. Por favor, introduzca un nombre diferente.</translation>
+        <translation>O nome entra em conflito com um nome de perfil padrão. Por favor, insira um nome diferente.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="950"/>
         <source>Error saving the profile.</source>
-        <translation>Error al guardar el perfil.</translation>
+        <translation>Erro ao guardar o perfil.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="965"/>
         <source>Error deleting the profile.</source>
-        <translation>Error al borrar el perfil.</translation>
+        <translation>Erro ao excluir o perfil.</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1957"/>
         <source>Fill offcut</source>
-        <translation type="unfinished"></translation>
+        <translation>Preencher o recorte</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="1964"/>
         <source>Fill margins</source>
-        <translation type="unfinished"></translation>
+        <translation>Preencher as margens</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.ui" line="3485"/>
         <source>Despeckle</source>
-        <translation type="unfinished"></translation>
+        <translation>Desfoque Seletivo (Despeckle)</translation>
+    </message>
+    <message>
+        <source>Mode:</source>
+        <translation type="vanished">Modo:</translation>
     </message>
     <message>
         <location filename="../app/DefaultParamsDialog.cpp" line="907"/>
         <source>The profile file is not compatible with the current application version. Remove?</source>
-        <translation type="unfinished"></translation>
+        <translation>O arquivo de perfil não é compatível com a versão atual do aplicativo. Apagar?</translation>
     </message>
 </context>
 <context>
@@ -750,7 +753,7 @@
     <message>
         <location filename="../core/interaction/DragHandler.cpp" line="22"/>
         <source>Unrestricted dragging is possible by holding down the Shift key.</source>
-        <translation>Es posible arrastrar sin restricciones manteniendo pulsada la tecla Mayúsculas.</translation>
+        <translation>É possível arrastar sem restrições mantendo pressionada a tecla Shift.</translation>
     </message>
 </context>
 <context>
@@ -758,7 +761,7 @@
     <message>
         <location filename="../core/ErrorWidget.ui" line="14"/>
         <source>Form</source>
-        <translation></translation>
+        <translation>Formulário</translation>
     </message>
 </context>
 <context>
@@ -766,22 +769,22 @@
     <message>
         <location filename="../app/FixDpiDialog.ui" line="14"/>
         <source>Fix DPI</source>
-        <translation>Corregir PPP</translation>
+        <translation>Corrigir DPI</translation>
     </message>
     <message>
         <location filename="../app/FixDpiDialog.ui" line="24"/>
         <source>Tab 1</source>
-        <translation type="unfinished"></translation>
+        <translation>Tab 1</translation>
     </message>
     <message>
         <location filename="../app/FixDpiDialog.ui" line="34"/>
         <source>Tab 2</source>
-        <translation type="unfinished"></translation>
+        <translation>Tab 2</translation>
     </message>
     <message>
         <location filename="../app/FixDpiDialog.ui" line="47"/>
         <source>DPI</source>
-        <translation>PPP</translation>
+        <translation>DPI</translation>
     </message>
     <message>
         <location filename="../app/FixDpiDialog.ui" line="70"/>
@@ -801,28 +804,28 @@
     <message>
         <location filename="../app/FixDpiDialog.cpp" line="206"/>
         <source>Need Fixing</source>
-        <translation>Necesita corrección</translation>
+        <translation>Necessita Correcção</translation>
     </message>
     <message>
         <location filename="../app/FixDpiDialog.cpp" line="207"/>
         <location filename="../app/FixDpiDialog.cpp" line="593"/>
         <source>All Pages</source>
-        <translation>Todas las páginas</translation>
+        <translation>Todas as Páginas</translation>
     </message>
     <message>
         <location filename="../app/FixDpiDialog.cpp" line="392"/>
         <source>DPI is too large and most likely wrong.</source>
-        <translation>PPP es demasiado grande y muy probablemente erróneo.</translation>
+        <translation>DPI muito grande e provavelmente está errado.</translation>
     </message>
     <message>
         <location filename="../app/FixDpiDialog.cpp" line="396"/>
         <source>DPI is too small. Even if it&apos;s correct, you are not going to get acceptable results with it.</source>
-        <translation>PPP es demasiado pequeño. Incluso si es correcto, no va a obtener resultados aceptables con él.</translation>
+        <translation>DPI muito pequeno. Mesmo se estiver correcto,  não obterá resultados aceitáveis.</translation>
     </message>
     <message>
         <location filename="../app/FixDpiDialog.cpp" line="400"/>
         <source>DPI is too small for this pixel size. Such combination would probably lead to out of memory errors.</source>
-        <translation>DPI es demasiado pequeño para el tamaño de píxel. Tal combinación probablemente llevaría a errores de memoria.</translation>
+        <translation>DPI muito pequeno para esse tamanho de pixel. Tal combinação provavelmente levaria a erros de falta de memória.</translation>
     </message>
     <message>
         <location filename="../app/FixDpiDialog.cpp" line="619"/>
@@ -835,7 +838,7 @@
     <message>
         <location filename="../core/ImageViewBase.cpp" line="201"/>
         <source>Use the mouse wheel or +/- to zoom.  When zoomed, dragging is possible.</source>
-        <translation>Use la rueda del ratón o +/- para hacer zum. Al hacer zum, es posible arrastrar.</translation>
+        <translation>Use a roda do rato ou as teclas +/- para ampliar/reduzir. Quando ampliado/reduzido, o arrasto é possível.</translation>
     </message>
 </context>
 <context>
@@ -843,12 +846,12 @@
     <message>
         <location filename="../core/interaction/InteractiveXSpline.cpp" line="38"/>
         <source>Click to create a new control point.</source>
-        <translation>Haga clic para crear un nuevo punto de control.</translation>
+        <translation>Clique para criar um novo ponto de controlo.</translation>
     </message>
     <message>
         <location filename="../core/interaction/InteractiveXSpline.cpp" line="58"/>
         <source>This point can be dragged. Hold Ctrl or Shift to drag along axes.</source>
-        <translation>Este punto se puede arrastrar. Mantenga pulsado Ctrl o Mayús. para arrastrar los ejes.</translation>
+        <translation>Este ponto pode ser arrastado. Pressione a tecla Ctrl ou Shift para arrastar ao longo dos eixos.</translation>
     </message>
     <message>
         <location filename="../core/interaction/InteractiveXSpline.cpp" line="60"/>
@@ -857,7 +860,7 @@
     </message>
     <message>
         <source>Drag this point or delete it by pressing Del or D.</source>
-        <translation type="vanished">Arrastre este punto o bórrelo pulsando Supr. o D.</translation>
+        <translation type="vanished">Arraste este ponto ou exclua-o pressionando a tecla Del ou a tecla D.</translation>
     </message>
 </context>
 <context>
@@ -866,13 +869,13 @@
         <location filename="../core/LoadFileTask.cpp" line="132"/>
         <source>The following file could not be loaded:
 %1</source>
-        <translation>El siguiente fichero no se ha podido cargar:
+        <translation>O seguinte ficheiro não pôde ser carregado:
 %1</translation>
     </message>
     <message>
         <location filename="../core/LoadFileTask.cpp" line="135"/>
         <source>The following file doesn&apos;t exist:&lt;br&gt;%1&lt;br&gt;&lt;br&gt;Use the &lt;a href=&quot;#relink&quot;&gt;Relinking Tool&lt;/a&gt; to locate it.</source>
-        <translation>El siguiente fichero no existe:&lt;br&gt;%1&lt;br&gt;&lt;br&gt;Use la &lt;a href=&quot;#relink&quot;&gt;Herramienta de reconexión&lt;/a&gt; para localizarlo.</translation>
+        <translation>O ficheiro a seguir não existe: &lt;br&gt;%1 &lt;br&gt; &lt;br&gt; Use a &lt;a href=&quot;#relink&quot;&gt; Ferramenta de re-conexão &lt;/a&gt; para localizá-lo.</translation>
     </message>
 </context>
 <context>
@@ -880,17 +883,17 @@
     <message>
         <location filename="../app/LoadFilesStatusDialog.ui" line="14"/>
         <source>Some files failed to load</source>
-        <translation>Ha fallado la carga de algunos ficheros</translation>
+        <translation>Falhou o carregamento de alguns ficheiros</translation>
     </message>
     <message>
         <location filename="../app/LoadFilesStatusDialog.ui" line="27"/>
         <source>Loaded successfully: %1</source>
-        <translation>Cargado con éxito %1</translation>
+        <translation>Carregamento bem sucedido: %1</translation>
     </message>
     <message>
         <location filename="../app/LoadFilesStatusDialog.ui" line="87"/>
         <source>Failed to load: %1</source>
-        <translation>Error al cargar: %1</translation>
+        <translation>Erro ao carregar: %1</translation>
     </message>
 </context>
 <context>
@@ -898,12 +901,12 @@
     <message>
         <location filename="../app/MainWindow.ui" line="20"/>
         <source>MainWindow</source>
-        <translation type="unfinished"></translation>
+        <translation>Janela Principal</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="65"/>
         <source>Tools</source>
-        <translation>Herramientas</translation>
+        <translation>Ferramentas</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="69"/>
@@ -913,12 +916,12 @@
     <message>
         <location filename="../app/MainWindow.ui" line="88"/>
         <source>File</source>
-        <translation>Archivo</translation>
+        <translation>Ficheiro</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="102"/>
         <source>Help</source>
-        <translation>Ayuda</translation>
+        <translation>Ajuda</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="119"/>
@@ -928,7 +931,7 @@
     <message>
         <location filename="../app/MainWindow.ui" line="164"/>
         <source>Keep current page in view.</source>
-        <translation>Mantener la página actual a la vista.</translation>
+        <translation>Manter a página atual na vista.</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="354"/>
@@ -978,65 +981,65 @@
     <message>
         <location filename="../app/MainWindow.ui" line="1032"/>
         <source>Debug Mode</source>
-        <translation>Modo de depuración</translation>
+        <translation>Modo de Depuração</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1043"/>
         <location filename="../app/MainWindow.cpp" line="555"/>
         <source>Save Project</source>
-        <translation>Guardar proyecto</translation>
+        <translation>Guardar o Projecto</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1054"/>
         <source>Save Project As ...</source>
-        <translation>Guardar proyecto como...</translation>
+        <translation>Guardar o Projecto Como...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1065"/>
         <location filename="../app/MainWindow.ui" line="1120"/>
         <source>Next Page</source>
-        <translation>Pagina siguiente</translation>
+        <translation>Página Seguinte</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1076"/>
         <location filename="../app/MainWindow.ui" line="1109"/>
         <source>Previous Page</source>
-        <translation>Página anterior</translation>
+        <translation>Página Anterior</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1087"/>
         <source>New Project ...</source>
-        <translation>Proyecto nuevo...</translation>
+        <translation>Criar um Projecto...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1098"/>
         <source>Open Project ...</source>
-        <translation>Abrir proyecto...</translation>
+        <translation>Abrir um Projecto...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1131"/>
         <source>Close Project</source>
-        <translation>Cerrar proyecto</translation>
+        <translation>Fechar o Projecto</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1142"/>
         <source>Quit</source>
-        <translation>Salir</translation>
+        <translation>Sair</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1153"/>
         <source>Settings ...</source>
-        <translation>Configuración...</translation>
+        <translation>Configurações...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1164"/>
         <source>First Page</source>
-        <translation>Primera página</translation>
+        <translation>Primeira Página</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1175"/>
         <source>Last Page</source>
-        <translation>Última página</translation>
+        <translation>Última Página</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1186"/>
@@ -1046,12 +1049,12 @@
     <message>
         <location filename="../app/MainWindow.ui" line="1197"/>
         <source>Fix DPI ...</source>
-        <translation>Corregir PPP...</translation>
+        <translation>Corrigir DPI...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1208"/>
         <source>Relinking ...</source>
-        <translation>Reconexión...</translation>
+        <translation>Re-conexão...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1219"/>
@@ -1061,37 +1064,37 @@
         <location filename="../app/MainWindow.ui" line="1272"/>
         <location filename="../app/MainWindow.ui" line="1286"/>
         <source>Switch filter to orientation</source>
-        <translation>Cambiar al filtro de orientación</translation>
+        <translation>Mudar filtro para orientação</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1233"/>
         <source>Switch filter to split pages</source>
-        <translation>Cambiar al filtro de dividir páginas</translation>
+        <translation>Mudar filtro para dividir as páginas</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1247"/>
         <source>Switch filter to deskew</source>
-        <translation>Cambiar al filtro de enderezar</translation>
+        <translation>Mudar filtro para desenviesar</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1261"/>
         <source>Switch filter to select content</source>
-        <translation>Cambiar al filtro de seleccionar contenido</translation>
+        <translation>Mudar filtro para seleccionar o conteúdo</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1275"/>
         <source>Switch filter to margins</source>
-        <translation>Cambiar al filtro de márgenes</translation>
+        <translation>Mudar filtro para  margens</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1289"/>
         <source>Switch filter to output</source>
-        <translation>Cambiar al filtro de salida</translation>
+        <translation>Mudar filtro para resultado final</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1303"/>
         <source>Pixels</source>
-        <translation>Píxeles</translation>
+        <translation>Pixels</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1320"/>
@@ -1101,7 +1104,7 @@
     <message>
         <location filename="../app/MainWindow.ui" line="1334"/>
         <source>Inches</source>
-        <translation>Pulgadas</translation>
+        <translation>Polegadas</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1348"/>
@@ -1111,7 +1114,7 @@
     <message>
         <location filename="../app/MainWindow.ui" line="1359"/>
         <source>Default parameters ...</source>
-        <translation>Parámetros por omisión...</translation>
+        <translation>Parâmetros padrão ...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1426"/>
@@ -1138,43 +1141,43 @@
     <message>
         <location filename="../app/MainWindow.cpp" line="468"/>
         <source>Stop batch processing</source>
-        <translation>Detener proceso por lotes</translation>
+        <translation>Parar o processamento em lote</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="555"/>
         <source>Save the project?</source>
-        <translation>¿Desea guardar el proyecto?</translation>
+        <translation>Salvar o projecto?</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="946"/>
         <source>Insert before ...</source>
-        <translation>Insertar antes...</translation>
+        <translation>Inserir antes...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="947"/>
         <source>Insert after ...</source>
-        <translation>Insertar después...</translation>
+        <translation>Inserir depois...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="951"/>
         <source>Remove from project ...</source>
-        <translation>Eliminar del proyecto...</translation>
+        <translation>Remover do projecto...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="969"/>
         <source>Insert here ...</source>
-        <translation>Insertar aquí...</translation>
+        <translation>Inserir aqui ...</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1318"/>
         <location filename="../app/MainWindow.cpp" line="1363"/>
         <source>Scan Tailor Projects</source>
-        <translation>Proyectos de Scan Tailor</translation>
+        <translation>Projectos de Scan Tailor</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1362"/>
         <source>Open Project</source>
-        <translation>Abrir proyecto</translation>
+        <translation>Abrir Projecto</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1375"/>
@@ -1182,60 +1185,60 @@
         <location filename="../app/MainWindow.cpp" line="1675"/>
         <location filename="../app/MainWindow.cpp" line="1699"/>
         <source>Error</source>
-        <translation>Error</translation>
+        <translation>Erro</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1375"/>
         <source>Unable to open the project file.</source>
-        <translation>No es posible abrir el fichero de proyecto.</translation>
+        <translation>Não é possível abrir o ficheiro de projecto.</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1381"/>
         <source>The project file is broken.</source>
-        <translation>El fichero de proyecto está roto.</translation>
+        <translation>O ficheiro do projecto está danificado.</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1454"/>
         <source>version </source>
-        <translation>versión </translation>
+        <translation>versão </translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1577"/>
         <source>Output is not yet possible, as the final size of pages is not yet known.
 To determine it, run batch processing at &quot;Select Content&quot; or &quot;Margins&quot;.</source>
-        <translation>El resultado todavía no está disponible, ya que aún no se conoce el tamaño final de las páginas.
-Para determinarlo, ejecute el proceso por lotes en «Seleccionar contenido» o «Márgenes».</translation>
+        <translation>Ainda não é possível obter o resultado final. O tamanho final das páginas ainda não é conhecido.
+Para determinar o tamanho da páginas, execute o processamento em lote em &quot;Selecionar Conteúdo&quot; ou em &quot;Margens&quot;.</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1611"/>
         <source>Unnamed</source>
-        <translation>Sin nombre</translation>
+        <translation>Sem nome</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1616"/>
-        <source>%2 - ScanTailor Advanced [%1bit]</source>
-        <translation>%2 - Scan Tailor Advanced [%1bit]</translation>
+        <source>%2 - ScanTailor 2 [%1bit]</source>
+        <translation>%2 - ScanTailor 2 [%1bit]</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1675"/>
         <location filename="../app/MainWindow.cpp" line="1699"/>
         <source>Error saving the project file!</source>
-        <translation>¡Error al guardar el fichero de proyecto!</translation>
+        <translation>Erro ao guardar o ficheiro do projecto!</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1742"/>
         <source>Files to insert</source>
-        <translation>Ficheros a insertar</translation>
+        <translation>Arquivos a inserir</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1745"/>
         <source>Images not in project (%1)</source>
-        <translation>Imágenes fuera del proyecto (%1)</translation>
+        <translation>Imagens que não pertencem ao projeto (%1)</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1789"/>
         <source>Skip failed files</source>
-        <translation>Saltar los ficheros fallidos</translation>
+        <translation>Ignorar arquivos com falha</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1829"/>
@@ -1250,7 +1253,7 @@ Para determinarlo, ejecute el proceso por lotes en «Seleccionar contenido» o �
     <message>
         <location filename="../app/MainWindow.ui" line="877"/>
         <source>Use Home, End, PgUp/Q, PgDown/W to navigate between pages or Shift+PgUp/Q and Shift+PgDown/W to navigate between selected ones. Alt+Wheel - scale thumbnails.</source>
-        <translation type="unfinished"></translation>
+        <translation>Use as teclas Home, End, Page Up / Q, Page Down / W para navegar entre as páginas ou Shift + Page Up / Q e Shift + Page Down / W para navegar entre as páginas selecionadas. Use a tecla Alt e a  Roda do Rato  para modifica o tamanho das miniaturas.</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1370"/>
@@ -1258,7 +1261,7 @@ Para determinarlo, ejecute el proceso por lotes en «Seleccionar contenido» o �
         <location filename="../app/MainWindow.ui" line="1412"/>
         <location filename="../app/MainWindow.ui" line="1415"/>
         <source>Previous Selected Page</source>
-        <translation type="unfinished"></translation>
+        <translation>Página Anterior Selecionada</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="1384"/>
@@ -1266,17 +1269,21 @@ Para determinarlo, ejecute el proceso por lotes en «Seleccionar contenido» o �
         <location filename="../app/MainWindow.ui" line="1398"/>
         <location filename="../app/MainWindow.ui" line="1401"/>
         <source>Next Selected Page</source>
-        <translation type="unfinished"></translation>
+        <translation>Página Seguinte Seleccionada</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="240"/>
         <source>Previous page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Página anterior.</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.ui" line="297"/>
         <source>Next page.</source>
-        <translation type="unfinished"></translation>
+        <translation>Página Seguinte.</translation>
+    </message>
+    <message>
+        <source>Filter selected pages only.</source>
+        <translation type="vanished">Filtrar apenas as páginas seleccionadas.</translation>
     </message>
 </context>
 <context>
@@ -1284,22 +1291,22 @@ Para determinarlo, ejecute el proceso por lotes en «Seleccionar contenido» o �
     <message>
         <location filename="../app/NewOpenProjectPanel.ui" line="20"/>
         <source>Form</source>
-        <translation></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../app/NewOpenProjectPanel.ui" line="67"/>
         <source>New Project ...</source>
-        <translation>Proyecto nuevo...</translation>
+        <translation>Novo Projecto...</translation>
     </message>
     <message>
         <location filename="../app/NewOpenProjectPanel.ui" line="98"/>
         <source>Open Project ...</source>
-        <translation>Abrir proyecto...</translation>
+        <translation>Abrir Projecto...</translation>
     </message>
     <message>
         <location filename="../app/NewOpenProjectPanel.ui" line="148"/>
         <source>Recent Projects</source>
-        <translation>Proyectos recientes</translation>
+        <translation>Projectos Recentes</translation>
     </message>
 </context>
 <context>
@@ -1307,108 +1314,108 @@ Para determinarlo, ejecute el proceso por lotes en «Seleccionar contenido» o �
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="14"/>
         <source>Out of memory</source>
-        <translation>Memoria agotada</translation>
+        <translation type="unfinished">Memória esgotada</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="46"/>
         <source>Out of Memory Situation in Scan Tailor</source>
-        <translation>Situación de memoria agotada en Scan Tailor</translation>
+        <translation type="unfinished">Situação de Memória Esgotada no Scan Tailor</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="79"/>
         <source>Possible reasons</source>
-        <translation>Posibles razones</translation>
+        <translation type="unfinished">Razões possíveis</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="121"/>
         <source>Did you have to fix the DPI of your source images? Are you sure the values you entered were correct?</source>
-        <translation>¿Tuvo que corregir los PPP de las imágenes originales? ¿Esta seguro de que los valores que introdujo eran correctos?</translation>
+        <translation type="unfinished">Teve necessidade de corrigir os DPI das suas imagens de origem? Tem certeza de que os valores inseridos estão corretos?</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="141"/>
         <source>Sometimes your source images may have wrong DPI embedded into them. Scan Tailor tries to detect those, but it&apos;s not always easy to tell. You may need to check &quot;Fix DPI even if they look normal&quot; when creating a project and look into &quot;All pages&quot; tab in the &quot;Fix DPI&quot; dialog, which is also accessible from the Tools menu.</source>
-        <translation>A veces, las imágenes originales pueden tener un valor PPP incorrecto embebido. Scan Tailor intenta detectarlas, pero no siempre es fácil. Puede que deba marcar «Corregir los PPP incluso si parecen normales» al crear un proyecto y mirar en la pestaña «Todas las páginas» del diálogo &quot;Corregir PPP», que también es accesible desde el menú Herramientas.</translation>
+        <translation type="unfinished">Pode acontecer as suas imagens de origem terem o valor dos DPIs incorreto incorporado nelas. O Scan Tailor tenta detectar essa situação, mas nem sempre é possível. Talvez seja necessário verificar &quot;Fixar DPI mesmo se  parecer normal&quot; ao criar um projecto deve ver em &quot;Todas as páginas&quot; na caixa de diálogo &quot;Fixar DPI&quot;, que também pode ser acedida no menu Ferramentas.</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="161"/>
         <source>Is your output DPI set too high? Usually you don&apos;t need it higher than 600.</source>
-        <translation>¿Son los PPP de salida demasiado altos? Normalmente no se necesitan más de 600.</translation>
+        <translation type="unfinished">O valor dos DPIs de saída está muito alto? Normalmente não é necessário mais que 600.</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="192"/>
         <source>What can help</source>
-        <translation>Lo que puede ser de ayuda</translation>
+        <translation type="unfinished">O que pode ajudar</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="231"/>
         <source>Fix your DPIs. Learn how to &lt;a href=&quot;http://vimeo.com/12524529&quot;&gt;estimate unknown DPIs&lt;/a&gt;.</source>
         <extracomment>Feel free to change the URL to a localized video / text tutorial.</extracomment>
-        <translation>Corrija los PPP. Aprenda cómo &lt;a href=&quot;http://vimeo.com/12524529&quot;&gt;estimar PPP desconocidos&lt;/a&gt;.</translation>
+        <translation type="unfinished">Corrija os DPIs. Aprenda como &lt;a href=&quot;http://vimeo.com/12524529&quot;&gt;estimar DPIs desconhecidos&lt;/a&gt;.</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="251"/>
         <source>If your hardware and operating system are 64-bit capable, consider switching to a 64-bit version of Scan Tailor.</source>
-        <translation>Si su hardware y sistema operativo son de 64-bits, considere cambiar a la versión de 64-bits de Scan Tailor.</translation>
+        <translation type="unfinished">Se o hardware e o sistema operativo tiverem capacidade para 64 bits, considere trocar para a versão de 64 bits do Scan Tailor.</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="271"/>
         <source>When working with grayscale images, make sure they are really grayscale. If they are actually color images that just happen to look grayscale, convert them to grayscale using some kind of batch image converter. This will both save memory and increase performance.</source>
-        <translation>Al trabajar con imágenes en escalas de grises, asegúrese de que realmente lo son. Si en realidad son imágenes en color que parecen ser en escala de grises, conviértalas a escala de grises usando algún tipo de convertidor en lote. Esto ahorra memoria y aumenta el rendimiento.</translation>
+        <translation type="unfinished">Ao trabalhar com imagens em escala de cinza, verifique se elas são realmente cinzentas ou se são imagens coloridas que parecem ser cinzentas. Nesse caso, converta-as em escala de cinza usando algum tipo de conversor de imagens em lote. Isso economizará memória e aumentará o desempenho.</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="291"/>
         <source>As a last resort, you can save some memory by making sure thumbnails are pre-created rather than created on demand. This can be done by slowly scrolling the thumbnail list all the way from top to bottom before starting any real work.</source>
-        <translation>Como último recurso, puede ahorrar algo de memoria asegurándose de que las miniatuas se crean de antemano en vez de bajo demanda. Esto se puede hacer desplazando lentamente la lista de miniaturas desde arriba hasta abajo antes de empezar el trabajo real.</translation>
+        <translation type="unfinished">Como último recurso,  pode economizar memória, certificando-se de que as miniaturas são pré-criadas em vez de criadas a pedido. Isso pode ser feito rolando lentamente a lista de miniaturas de cima para baixo antes de iniciar qualquer operação.</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="322"/>
         <source>What won&apos;t help</source>
-        <translation>Lo que no es de ayuda</translation>
+        <translation type="unfinished">O que não pode ajudar</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="361"/>
         <source>Surprisingly, upgrading your RAM won&apos;t help here. The lack of RAM is compensated by the swap mechanism, which makes things slow, but keeps programs running. An out of memory situation means we ran out of memory address space, which has nothing to do with the amount of RAM you have. The only way to increase the memory address space is to go 64-bit hardware, 64-bit operating system and 64-bit Scan Tailor.</source>
-        <translation>Sorprendentemente, aumentar la RAM no es de ayuda en este caso. La falta de RAM se compensa con el mecanismo de intercambio a disco, que enlencete las cosas, pero mantiene los programas en funcionamiento. Un error de memoria agotada significa que se ha quedado sin espacio de direcciones de memoria, que no tiene nada que ver con la cantidad de RAM que tenga.</translation>
+        <translation type="unfinished">Surpreendentemente, atualizar sua memória RAM não ajudará aqui. A falta de RAM é compensada pelo mecanismo de SWAP, o que torna as coisas lentas, mas mantém os programas em execução. Uma situação de falta de memória significa que ficamos sem espaço de endereço de memória, o que não tem nada a ver com a quantidade de RAM que você tem. A única maneira de aumentar o espaço de endereçamento de memória é usar hardware de 64 bits, sistema operativo de 64 bits e Scan Tailor de 64 bits.</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="397"/>
         <source>Save Project</source>
-        <translation>Guardar proyecto</translation>
+        <translation type="unfinished">Guardar o Projecto</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="420"/>
         <source>Save Project As ...</source>
-        <translation>Guardar proyecto como...</translation>
+        <translation type="unfinished">Guardar o Projecto Como...</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="440"/>
         <source>Don&apos;t Save</source>
-        <translation>No guardar</translation>
+        <translation type="unfinished">Não Guardar</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="457"/>
         <source>Project Saved Successfully</source>
-        <translation>Proyecto guardado con éxito</translation>
+        <translation type="unfinished">Projecto Guardado com Sucesso</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.ui" line="489"/>
         <source>Please note that while Scan Tailor tries to catch out-of-memory situations and give you the opportunity to save your project, it&apos;s not always possible. This time it succeeded, but the next time it might just crash.</source>
-        <translation>Tenga en cuenta que aunque Scan Tailor intenta capturar las situaciones de memoria agotada y darle la oportunidad de guardar su proyecto, no siempre es posible. Esta vez tuvo éxito, pero la siguiente puede fallar.</translation>
+        <translation type="unfinished">Tenha em atenção que nem sempre é possível o Scan Tailor identificar situações de falta de memória e dar-lhe a oportunidade de salvar seu projeto. Desta vez teve sucesso, mas da próxima vez que pode falhar.</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.cpp" line="62"/>
         <source>Scan Tailor Projects</source>
-        <translation>Proyectos de Scan Tailor</translation>
+        <translation type="unfinished">Projectos de Scan Tailor</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.cpp" line="89"/>
         <source>Error</source>
-        <translation>Error</translation>
+        <translation type="unfinished">Erro</translation>
     </message>
     <message>
         <location filename="../app/OutOfMemoryDialog.cpp" line="89"/>
         <source>Error saving the project file!</source>
-        <translation>¡Error al guardar el fichero de proyecto!</translation>
+        <translation type="unfinished">Erro ao guardar o ficheiro do projecto!</translation>
     </message>
 </context>
 <context>
@@ -1416,36 +1423,36 @@ Para determinarlo, ejecute el proceso por lotes en «Seleccionar contenido» o �
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="14"/>
         <source>Project Files</source>
-        <translation>Ficheros de proyecto</translation>
+        <translation>Ficheiros do Projecto</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="20"/>
         <location filename="../app/ProjectFilesDialog.cpp" line="243"/>
         <source>Input Directory</source>
-        <translation>Directorio de entrada</translation>
+        <translation>Pasta de Entrada</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="33"/>
         <location filename="../app/ProjectFilesDialog.ui" line="52"/>
         <source>Browse</source>
-        <translation>Examinar</translation>
+        <translation>Procurar</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="43"/>
         <location filename="../app/ProjectFilesDialog.cpp" line="257"/>
         <source>Output Directory</source>
-        <translation>Directorio de salida</translation>
+        <translation>Pasta de Resultado Final</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="64"/>
         <source>Files Not In Project</source>
-        <translation>Ficheros fuera del proyecto</translation>
+        <translation>Ficheiros Fora do Projecto</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="77"/>
         <location filename="../app/ProjectFilesDialog.ui" line="191"/>
         <source>Select All</source>
-        <translation>Seleccionar todo</translation>
+        <translation>Seleccionar Tudo</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="108"/>
@@ -1456,7 +1463,7 @@ p, li { white-space: pre-wrap; }
         <translation>&lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
 p, li { white-space: pre-wrap; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Sans Serif&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
-&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Añadir los ficheros seleccionados al proyecto.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Juntar os ficheiros seleccionados ao projecto.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="137"/>
@@ -1467,22 +1474,22 @@ p, li { white-space: pre-wrap; }
         <translation>&lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
 p, li { white-space: pre-wrap; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;Sans Serif&apos;; font-size:9pt; font-weight:400; font-style:normal;&quot;&gt;
-&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Borrar los ficheros seleccionados del proyecto.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;Remover os ficheiros seleccionados o  projecto.&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="175"/>
         <source>Files In Project</source>
-        <translation>Ficheros en el proyecto</translation>
+        <translation>Ficheiros no Projecto</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="203"/>
         <source>Right to left layout (for Hebrew and Arabic)</source>
-        <translation>Diseño de derecha a izquierda (para hebreo y árabe)</translation>
+        <translation>Escrita da direita para a esquerda (para hebraico e árabe)</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.ui" line="210"/>
         <source>Fix DPIs, even if they look OK</source>
-        <translation>Corregir los PPP, incluso si parecen correctos</translation>
+        <translation>Corrigir os DPI, mesmo que pareçam correctos</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.cpp" line="365"/>
@@ -1492,51 +1499,51 @@ p, li { white-space: pre-wrap; }
         <location filename="../app/ProjectFilesDialog.cpp" line="400"/>
         <location filename="../app/ProjectFilesDialog.cpp" line="464"/>
         <source>Error</source>
-        <translation>Error</translation>
+        <translation>Erro</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.cpp" line="365"/>
         <source>No files in project!</source>
-        <translation>¡No hay ficheros en el proyecto!</translation>
+        <translation>Não há ficheiros no projecto!</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.cpp" line="371"/>
         <source>Input directory is not set or doesn&apos;t exist.</source>
-        <translation>El directorio de entrada no se ha especificado o no existe.</translation>
+        <translation>A pasta de entrada não foi definida ou não existe.</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.cpp" line="377"/>
         <source>Input and output directories can&apos;t be the same.</source>
-        <translation>Los directorios de entrada y salida no pueden ser el mismo.</translation>
+        <translation>As pastas de entrada e de resultado final não podem ser a mesma.</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.cpp" line="385"/>
         <source>Create Directory?</source>
-        <translation>¿Desea crear el directorio?</translation>
+        <translation>Criar Pasta?</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.cpp" line="385"/>
         <source>Output directory doesn&apos;t exist.  Create it?</source>
-        <translation>El directorio de salida no existe.  ¿Desea crearlo?</translation>
+        <translation>A pasta de resultado final não existe. Deseja criá-la?</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.cpp" line="394"/>
         <source>Unable to create output directory.</source>
-        <translation>No es posible crear el directorio de salida.</translation>
+        <translation>Não é possível criar a pasta de resultado final.</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.cpp" line="400"/>
         <source>Output directory is not set or doesn&apos;t exist.</source>
-        <translation>El directorio de salida no se ha especificado o no existe.</translation>
+        <translation>A pasta de resultado final não foi definida ou não existe.</translation>
     </message>
     <message>
         <location filename="../app/ProjectFilesDialog.cpp" line="465"/>
         <source>Some of the files failed to load.
 Either we don&apos;t support their format, or they are broken.
 You should remove them from the project.</source>
-        <translation>Ha fallado la carga de algunos ficheros.
-O no se admite su formato o están rotos.
-Debería elimnarlos del proyecto.</translation>
+        <translation>Alguns ficheiros não foram carregados.
+Ou o formato deles não é suportado ou estão danificados.
+Deve removê-los do projeto.</translation>
     </message>
 </context>
 <context>
@@ -1545,17 +1552,17 @@ Debería elimnarlos del proyecto.</translation>
         <location filename="../app/ProjectOpeningContext.cpp" line="25"/>
         <location filename="../app/ProjectOpeningContext.cpp" line="30"/>
         <source>Error</source>
-        <translation>Error</translation>
+        <translation>Erro</translation>
     </message>
     <message>
         <location filename="../app/ProjectOpeningContext.cpp" line="26"/>
         <source>The project file is not compatible with the current application version.</source>
-        <translation>El fichero de proyecto no es compatible con la versión actual de la aplicación.</translation>
+        <translation>O ficheiro de projecto não é compatível com a versão atual do aplicativo.</translation>
     </message>
     <message>
         <location filename="../app/ProjectOpeningContext.cpp" line="30"/>
         <source>Unable to interpret the project file.</source>
-        <translation>No se puede interpretar el fichero de proyecto.</translation>
+        <translation>Não é possível interpretar o ficheiro do projecto.</translation>
     </message>
 </context>
 <context>
@@ -1601,12 +1608,12 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/RelinkingDialog.ui" line="14"/>
         <source>Relinking</source>
-        <translation>Reconexión</translation>
+        <translation>Re-conexão</translation>
     </message>
     <message>
         <location filename="../app/RelinkingDialog.ui" line="97"/>
         <source>Undo</source>
-        <translation>Deshacer</translation>
+        <translation>Desfazer</translation>
     </message>
     <message>
         <location filename="../app/RelinkingDialog.ui" line="100"/>
@@ -1616,17 +1623,17 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/RelinkingDialog.cpp" line="68"/>
         <source>Substitution File for %1</source>
-        <translation>Fichero de sustitución para %1</translation>
+        <translation>Ficheiro de substituição para %1</translation>
     </message>
     <message>
         <location filename="../app/RelinkingDialog.cpp" line="73"/>
         <source>Substitution Directory for %1</source>
-        <translation>Directorio de sustitución para %1</translation>
+        <translation>Pasta de substituição para%1</translation>
     </message>
     <message>
         <location filename="../app/RelinkingDialog.cpp" line="97"/>
         <source>This change would merge several files into one.</source>
-        <translation>Este cambio puede fusionar varios ficheros en uno solo.</translation>
+        <translation>Esta alteração poderá fundir vários ficheiros em apenas um.</translation>
     </message>
 </context>
 <context>
@@ -1634,17 +1641,17 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/RemovePagesDialog.ui" line="14"/>
         <source>Remove Pages</source>
-        <translation>Eliminar páginas</translation>
+        <translation>Eliminar Páginas</translation>
     </message>
     <message>
         <location filename="../app/RemovePagesDialog.ui" line="57"/>
         <source>Remove %1 page(s) from project?</source>
-        <translation>¿Desea eliminar %1 página(s) del proyecto?</translation>
+        <translation>Remover%1 página (s) do projecto?</translation>
     </message>
     <message>
         <location filename="../app/RemovePagesDialog.ui" line="72"/>
         <source>Corresponding output files will be deleted, while input files will remain.</source>
-        <translation>Los ficheros correspondientes de salida serán borrados, mientras que se mantendrán los de entrada.</translation>
+        <translation>Os ficheiroscorrespondentes ao resultado final serão excluídos, enquanto os ficheiros de entrada permanecerão.</translation>
     </message>
 </context>
 <context>
@@ -1652,17 +1659,17 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/SettingsDialog.ui" line="14"/>
         <source>Settings</source>
-        <translation>Configuración</translation>
+        <translation>Configurações</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="27"/>
         <source>General</source>
-        <translation>General</translation>
+        <translation>Geral</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="39"/>
         <source>Accelerate user interface with OpenGL</source>
-        <translation>Acelerar la interfaz de usuario con OpenGL</translation>
+        <translation>Acelerar a interface de usuário com o OpenGL</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="46"/>
@@ -1672,7 +1679,7 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/SettingsDialog.ui" line="53"/>
         <source>Auto-save the existing project</source>
-        <translation>Guardar automáticamente el proyecto existente</translation>
+        <translation>Salvar automaticamente o projecto existente</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="220"/>
@@ -1682,81 +1689,81 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/SettingsDialog.ui" line="290"/>
         <source>Processing</source>
-        <translation>Procesando</translation>
+        <translation>Em processamento</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="325"/>
         <source>Deviation</source>
-        <translation>Desviación</translation>
+        <translation>Desvio</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="331"/>
         <source>Highlight the thumbnails of pages with high deviation</source>
-        <translation>Resaltar las miniaturas de páginas con alta desviación</translation>
+        <translation>Destacar as miniaturas de páginas com elevado desvio</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="338"/>
         <source>Params</source>
-        <translation>Parámetros</translation>
+        <translation>Parâmetros</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="353"/>
         <source>Select content:</source>
-        <translation>Selección de contenido:</translation>
+        <translation>Seleccionar o conteúdo:</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="360"/>
         <location filename="../app/SettingsDialog.ui" line="383"/>
         <location filename="../app/SettingsDialog.ui" line="431"/>
         <source>Deviation multiplier: a higher value means lower sensivity.</source>
-        <translation>Multiplicador de desvío: un valor más alto significa menor sensibilidad.</translation>
+        <translation>Multiplicador de desvio: um valor mais alto significa menor sensibilidade.</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="376"/>
         <source>Margins:</source>
-        <translation>Márgenes:</translation>
+        <translation>Margens:</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="399"/>
         <location filename="../app/SettingsDialog.ui" line="415"/>
         <location filename="../app/SettingsDialog.ui" line="447"/>
         <source>The minimum deviation to be highlighted.</source>
-        <translation>La desviación mínima a resaltar.</translation>
+        <translation>O desvio mínimo a ser destacado.</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="62"/>
         <source>Color Scheme: </source>
-        <translation>Esquema de color: </translation>
+        <translation>Esquema de Cor: </translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="89"/>
         <source>Language: </source>
-        <translation>Idioma: </translation>
+        <translation>Língua: </translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="230"/>
         <source>Saving</source>
-        <translation>Guardando</translation>
+        <translation>A Guardar</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="238"/>
         <source>B&amp;W Compression: </source>
-        <translation>Compresión en blanco y negro: </translation>
+        <translation>Compressão em Preto e &amp;Branco: </translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="248"/>
         <source>Color Compression: </source>
-        <translation>Compresión en color: </translation>
+        <translation>Compensação de Cor: </translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.cpp" line="25"/>
         <source>Your hardware / driver don&apos;t provide the necessary features</source>
-        <translation>Su hardware / controlador no ofrece las características necesarias</translation>
+        <translation>O seu hardware / driver não fornece os recursos necessários</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.cpp" line="32"/>
         <source>Dark</source>
-        <translation>Oscuro</translation>
+        <translation>Escuro</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.cpp" line="33"/>
@@ -1767,7 +1774,7 @@ Debería elimnarlos del proyecto.</translation>
         <location filename="../app/SettingsDialog.cpp" line="41"/>
         <location filename="../app/SettingsDialog.cpp" line="47"/>
         <source>None</source>
-        <translation>Ninguna</translation>
+        <translation>Nunhum(a)</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.cpp" line="42"/>
@@ -1779,7 +1786,7 @@ Debería elimnarlos del proyecto.</translation>
         <location filename="../app/SettingsDialog.cpp" line="43"/>
         <location filename="../app/SettingsDialog.cpp" line="49"/>
         <source>Deflate</source>
-        <translation>Deflate</translation>
+        <translation>Esvaziar</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.cpp" line="44"/>
@@ -1794,82 +1801,82 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/SettingsDialog.cpp" line="37"/>
         <source>Information</source>
-        <translation>Información</translation>
+        <translation>Informação</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.cpp" line="38"/>
         <source>ScanTailor need to be restarted to apply the color scheme changes.</source>
-        <translation>Es necesario reiniciar ScanTailor para aplicar los cambios del esquema de color.</translation>
+        <translation>O ScanTailor precisa ser reiniciado para aplicar as alterações no esquema de cores.</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="33"/>
         <source>User Interface</source>
-        <translation type="unfinished"></translation>
+        <translation>Interface de Utilizador</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="120"/>
         <source>Thumbnails</source>
-        <translation type="unfinished">Miniaturas</translation>
+        <translation>Miniaturas</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="130"/>
         <source>Quality:</source>
-        <translation type="unfinished"></translation>
+        <translation>Qualidade:</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="137"/>
         <source>The pixel size of the thumbnail image. The default value is 200.</source>
-        <translation type="unfinished"></translation>
+        <translation>O tamanho do pixel da miniatura. O valor padrão é 200.</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="173"/>
         <source>Size:</source>
-        <translation type="unfinished"></translation>
+        <translation>Tamanho:</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="180"/>
         <source>The thumbnail size in the view. The default value is 250.</source>
-        <translation type="unfinished"></translation>
+        <translation>O tamanho da miniatura na visualização. O valor padrão é 250.</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="296"/>
         <source>White on black detection</source>
-        <translation type="unfinished"></translation>
+        <translation>Detecção de braco em preto</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="302"/>
         <source>Auto detect pages with light content on dark background. The corrections to all the auto algorithms are made for such pages.</source>
-        <translation type="unfinished"></translation>
+        <translation>Detectar automaticamente páginas com conteúdo leve em fundo escuro. As correções para todos os algoritmos automáticos são feitas para tais páginas.</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="305"/>
         <source>Auto detect light content on dark background</source>
-        <translation type="unfinished"></translation>
+        <translation>Detectar automaticamente o conteúdo de luz em fundo escuro</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="312"/>
         <source>Whether to use auto detection at the output stage. The wrong result can be changed manually in the output filter options.</source>
-        <translation type="unfinished"></translation>
+        <translation>Se usar a detecção automática na etapa de finalização e o resultado não for o esperado, então pode alterado manualmente as opções do filtro de saída.</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="315"/>
         <source>Use auto detection at the output stage</source>
-        <translation type="unfinished"></translation>
+        <translation>Use a detecção automática no estágio de finalização</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.cpp" line="34"/>
         <source>Native</source>
-        <translation type="unfinished"></translation>
+        <translation>Nativo</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="213"/>
         <source>Single column thumbnail display</source>
-        <translation type="unfinished"></translation>
+        <translation>Ver miniaturas em coluna simples</translation>
     </message>
     <message>
         <location filename="../app/SettingsDialog.ui" line="346"/>
         <source>Deskew:</source>
-        <translation type="unfinished"></translation>
+        <translation>Desenviesar:</translation>
     </message>
 </context>
 <context>
@@ -1877,7 +1884,7 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/StageListView.cpp" line="98"/>
         <source>Launch batch processing</source>
-        <translation>Lanzar el proceso por lotes</translation>
+        <translation>Iniciar o processamento em lotes</translation>
     </message>
 </context>
 <context>
@@ -1885,7 +1892,7 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/StatusBarPanel.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../app/StatusBarPanel.ui" line="44"/>
@@ -1900,12 +1907,12 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/StatusBarPanel.ui" line="76"/>
         <source>Mouse position.</source>
-        <translation>Posición del ratón.</translation>
+        <translation>Posição do rato.</translation>
     </message>
     <message>
         <location filename="../app/StatusBarPanel.ui" line="79"/>
         <source>Mouse position relative to page.</source>
-        <translation>Posición del ratón relativa a la página.</translation>
+        <translation>Posição do rato relativamente à página.</translation>
     </message>
     <message>
         <location filename="../app/StatusBarPanel.ui" line="108"/>
@@ -1919,31 +1926,31 @@ Debería elimnarlos del proyecto.</translation>
     </message>
     <message>
         <source>Physical size.</source>
-        <translation type="vanished">Tamaño físico.</translation>
+        <translation type="vanished">Tamanho real.</translation>
     </message>
     <message>
         <source>Physical size of image.</source>
-        <translation type="vanished">Tamaño físico de la imagen.</translation>
+        <translation type="vanished">Tamanho real da imagem.</translation>
     </message>
     <message>
         <location filename="../app/StatusBarPanel.ui" line="143"/>
         <source>Page number.</source>
-        <translation>Número de página.</translation>
+        <translation>Número da página.</translation>
     </message>
     <message>
         <location filename="../app/StatusBarPanel.ui" line="146"/>
         <source>Position of the selected page in current order.</source>
-        <translation>Posición de la página seleccionada en el orden actual.</translation>
+        <translation>Posição da página selecionada na ordem atual.</translation>
     </message>
     <message>
         <location filename="../app/StatusBarPanel.ui" line="181"/>
         <source>Page information.</source>
-        <translation>Información de la página.</translation>
+        <translation>Informação da página.</translation>
     </message>
     <message>
         <location filename="../app/StatusBarPanel.ui" line="184"/>
         <source>Page name and type.</source>
-        <translation>Nombre y tipo de la página.</translation>
+        <translation>Nome e tipo da página.</translation>
     </message>
     <message>
         <location filename="../app/StatusBarPanel.cpp" line="40"/>
@@ -1953,7 +1960,7 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/StatusBarPanel.cpp" line="48"/>
         <source> [L]</source>
-        <translation> [I]</translation>
+        <translation> [E]</translation>
     </message>
     <message>
         <location filename="../app/StatusBarPanel.cpp" line="48"/>
@@ -1966,12 +1973,12 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../app/SystemLoadWidget.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../app/SystemLoadWidget.ui" line="23"/>
         <source>System load</source>
-        <translation>Carga del sistema</translation>
+        <translation>Carga do Sistema</translation>
     </message>
     <message>
         <location filename="../app/SystemLoadWidget.ui" line="72"/>
@@ -1993,12 +2000,12 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/zones/ZoneContextMenuInteraction.cpp" line="185"/>
         <source>Delete</source>
-        <translation>Borrar</translation>
+        <translation>Apagar</translation>
     </message>
     <message>
         <location filename="../core/zones/ZoneContextMenuInteraction.cpp" line="189"/>
         <source>Properties</source>
-        <translation>Propiedades</translation>
+        <translation>Propriedades</translation>
     </message>
 </context>
 <context>
@@ -2006,29 +2013,33 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/zones/ZoneCreationInteraction.cpp" line="303"/>
         <source>Click to finish this rectangular zone.  ESC to cancel.</source>
-        <translation>Haga clic para terminar esta zona rectangular.  ESC para cancelar.</translation>
+        <translation>Clique para terminar esta zona retangular. Pressione a tecla ESC para cancelar.</translation>
     </message>
     <message>
         <location filename="../core/zones/ZoneCreationInteraction.cpp" line="308"/>
         <source>Click to finish this zone.  ESC to cancel.</source>
-        <translation>Haga clic para terminar esta zona.  ESC para cancelar.</translation>
+        <translation>Clique para terminar esta zona. Pressione a tecla ESC para cancelar.</translation>
     </message>
     <message>
         <location filename="../core/zones/ZoneCreationInteraction.cpp" line="310"/>
         <source>Connect first and last points to finish this zone.  ESC to cancel.</source>
-        <translation>Conectar el primer y el último punto para terminar esta zona.  ESC para cancelar.</translation>
+        <translation>Ligue o primeiro e último pontos para terminar esta zona.Pressione a tecla  ESC para cancelar.</translation>
     </message>
     <message>
         <location filename="../core/zones/ZoneCreationInteraction.cpp" line="313"/>
         <source>Use Z and X keys to switch zone creation mode.  ESC to cancel.</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Hold Ctrl to create a rectangular zone or Shift+Alt+LMB to use lasso mode.  ESC to cancel.</source>
+        <translation type="vanished">Pressione a tecla Ctrl para criar uma zona retangular ou as teclas Shift + Alt + Tecla Esquerda do Rato para usar o modo de laço. Pressione a tecla ESC para cancelar.</translation>
+    </message>
 </context>
 <context>
     <name>ZoneDefaultInteraction</name>
     <message>
         <source>Drag the vertex. Hold Ctrl to make the vertex angle right.</source>
-        <translation type="vanished">Arrastre el vértice. Mantenga pulsado Ctrl para hacer que el ángulo del vértice sea correcto.</translation>
+        <translation type="vanished">Arraste o vértice. Pressione a tecla Ctrl para fazer o ângulo do vértice direito.</translation>
     </message>
     <message>
         <location filename="../core/zones/ZoneDefaultInteraction.cpp" line="20"/>
@@ -2038,12 +2049,12 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/zones/ZoneDefaultInteraction.cpp" line="21"/>
         <source>Click to create a new vertex here.</source>
-        <translation>Haga clic para crear un nuevo vértice aquí.</translation>
+        <translation>Clique para criar um novo vértice aqui.</translation>
     </message>
     <message>
         <location filename="../core/zones/ZoneDefaultInteraction.cpp" line="23"/>
         <source>Right click to edit zone properties. Hold Shift to drag the zone or Shift+Ctrl to copy. Press Del to delete this zone.</source>
-        <translation>Clic derecho para editar las propiedades de la zona. Mantenga pulsado Mayúsculas para arrastrar la zona o Mayús+Ctrl para copiarla. Pulse Supr para borrar esta zona.</translation>
+        <translation>Clique com o botão direito do rato para editar as propriedades da zona. Pressione a tecla Shift para arrastar a zona ou as teclas Shift + Ctrl para copiar. Pressione a tecla Del para excluir esta zona.</translation>
     </message>
     <message>
         <location filename="../core/zones/ZoneDefaultInteraction.cpp" line="25"/>
@@ -2062,7 +2073,7 @@ Debería elimnarlos del proyecto.</translation>
     </message>
     <message>
         <source>Click to start creating a new zone. Use Ctrl+Alt+Click to copy the latest created zone.</source>
-        <translation type="vanished">Haga clic para empezar a crear una zona nueva. Use Ctrl+Alt+Click para copiar la última zona creada.</translation>
+        <translation type="vanished">Clique para começar a criar uma nova zona. Use as teclas Ctrl + Alt + Tecla Esquerda do Rato para copiar a última zona criada.</translation>
     </message>
 </context>
 <context>
@@ -2070,7 +2081,7 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/zones/ZoneDragInteraction.cpp" line="21"/>
         <source>Release left mouse button to finish dragging.</source>
-        <translation>Suelte el botón izquierdo del ratón para finalizar el arrastre.</translation>
+        <translation>Solte o botão esquerdo do rato para finalizar o arrasto.</translation>
     </message>
 </context>
 <context>
@@ -2078,12 +2089,12 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/zones/ZoneVertexDragInteraction.cpp" line="156"/>
         <source>Merge these two vertices.</source>
-        <translation>Fusionar esos dos vértices.</translation>
+        <translation>Unir esses dois vértices.</translation>
     </message>
     <message>
         <location filename="../core/zones/ZoneVertexDragInteraction.cpp" line="158"/>
         <source>Move the vertex to one of its neighbors to merge them.</source>
-        <translation>Mover el vértice hacia uno de sus vecions para fusionarlos.</translation>
+        <translation>Mova o vértice para um de seus vizinhos para os unir.</translation>
     </message>
 </context>
 <context>
@@ -2091,54 +2102,54 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/deskew/ApplyDialog.ui" line="20"/>
         <source>Apply to</source>
-        <translation type="unfinished">Aplicar a</translation>
+        <translation>Aplicar a</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/ApplyDialog.ui" line="26"/>
         <source>This page only (already applied)</source>
-        <translation type="unfinished">Esta página solo (ya aplicado)</translation>
+        <translation>Só esta Página (Já aplicado)</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/ApplyDialog.ui" line="36"/>
         <source>All pages</source>
-        <translation type="unfinished">Todas las páginas</translation>
+        <translation>Todas as Páginas</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/ApplyDialog.ui" line="43"/>
         <source>This page and the following ones</source>
-        <translation type="unfinished">Esta página y las siguientes</translation>
+        <translation>Esta Página e as Seguintes</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/ApplyDialog.ui" line="50"/>
         <source>This page and the following every other page</source>
         <extracomment>All odd or even pages, depending on the current page being odd or even.</extracomment>
-        <translation type="unfinished">Esta página y las siguientes alternadas</translation>
+        <translation>Esta página e a todas as seguintes alternadamente</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/ApplyDialog.ui" line="57"/>
         <source>Every other page</source>
         <extracomment>All odd or even pages, depending on the current page being odd or even.</extracomment>
-        <translation type="unfinished">Páginas alternadas</translation>
+        <translation>Páginas alternadas</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/ApplyDialog.ui" line="64"/>
         <source>Selected pages</source>
-        <translation type="unfinished">Páginas seleccionadas</translation>
+        <translation>Páginas seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/ApplyDialog.ui" line="94"/>
         <source>Use Ctrl+Click / Shift+Click to select multiple pages.</source>
-        <translation type="unfinished">Use Ctrl+clic / Mayús+clic para seleccionar varias páginas.</translation>
+        <translation>Use as Teclas Ctrl+Click / Shift+Click para Seleccionar Múltiplas Páginas.</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/ApplyDialog.ui" line="103"/>
         <source>Every other selected page</source>
-        <translation type="unfinished">Todas las demás páginas seleccionadas</translation>
+        <translation>Todas as Outras Páginas Seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/ApplyDialog.ui" line="133"/>
         <source>The current page will be included.</source>
-        <translation type="unfinished">Se incluirá la página actual.</translation>
+        <translation>A página actual será incluída.</translation>
     </message>
 </context>
 <context>
@@ -2146,17 +2157,17 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/deskew/Filter.cpp" line="30"/>
         <source>Natural order</source>
-        <translation>Orden natural</translation>
+        <translation>Ordem natural</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/Filter.cpp" line="31"/>
         <source>Order by decreasing deviation</source>
-        <translation>Orden decreciente de desviación</translation>
+        <translation>Ordenar por diminuição do desvio</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/Filter.cpp" line="37"/>
         <source>Deskew</source>
-        <translation>Enderezar</translation>
+        <translation>Desenviesar</translation>
     </message>
 </context>
 <context>
@@ -2164,12 +2175,12 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/deskew/ImageView.cpp" line="31"/>
         <source>Use Ctrl+Wheel to rotate or Ctrl+Shift+Wheel for finer rotation.</source>
-        <translation>Use Ctrl+Rueda-del-ratón para rotar o Ctrl+Mayús+Rueda-del-ratón para rotación precisa.</translation>
+        <translation>Use Ctrl + Roda do rato para rodar ou Ctrl + Shift + Roda do rato para uma rotação mais precisa.</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/ImageView.cpp" line="33"/>
         <source>Drag this handle to rotate the image.</source>
-        <translation>Arrastre este asa para rotar la imagen.</translation>
+        <translation>Arraste essa alça para rodar a imagem.</translation>
     </message>
 </context>
 <context>
@@ -2177,32 +2188,32 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/deskew/OptionsWidget.cpp" line="32"/>
         <source>Apply Deskew</source>
-        <translation>Aplicar enderezado</translation>
+        <translation>Aplicar Desenviesar</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/OptionsWidget.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/OptionsWidget.ui" line="20"/>
         <source>Deskew</source>
-        <translation type="unfinished">Enderezar</translation>
+        <translation>Desenviesar</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/OptionsWidget.ui" line="31"/>
         <source>Auto</source>
-        <translation type="unfinished">Automático</translation>
+        <translation>Automático</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/OptionsWidget.ui" line="47"/>
         <source>Manual</source>
-        <translation type="unfinished">Manual</translation>
+        <translation>Manual</translation>
     </message>
     <message>
         <location filename="../core/filters/deskew/OptionsWidget.ui" line="117"/>
         <source>Apply To ...</source>
-        <translation type="unfinished">Aplicar a...</translation>
+        <translation>Aplicar a ...</translation>
     </message>
 </context>
 <context>
@@ -2210,7 +2221,7 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/fix_orientation/ApplyDialog.ui" line="17"/>
         <source>Fix Orientation</source>
-        <translation type="unfinished">Corregir orientación</translation>
+        <translation type="unfinished">Corrigir Orientação</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/ApplyDialog.ui" line="23"/>
@@ -2220,23 +2231,23 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/fix_orientation/ApplyDialog.ui" line="29"/>
         <source>This page only (already applied)</source>
-        <translation type="unfinished">Esta página solo (ya aplicado)</translation>
+        <translation type="unfinished">Só esta Página (Já aplicado)</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/ApplyDialog.ui" line="39"/>
         <source>All pages</source>
-        <translation type="unfinished">Todas las páginas</translation>
+        <translation type="unfinished">Todas as Páginas</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/ApplyDialog.ui" line="46"/>
         <source>This page and the following ones</source>
-        <translation type="unfinished">Esta página y las siguientes</translation>
+        <translation type="unfinished">Esta Página e as Seguintes</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/ApplyDialog.ui" line="53"/>
         <source>This page and the following every other page</source>
         <extracomment>All odd or even pages, depending on the current page being odd or even.</extracomment>
-        <translation type="unfinished">Esta página y las siguientes alternadas</translation>
+        <translation type="unfinished">Esta página e a todas as seguintes alternadamente</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/ApplyDialog.ui" line="60"/>
@@ -2252,17 +2263,17 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/fix_orientation/ApplyDialog.ui" line="97"/>
         <source>Use Ctrl+Click / Shift+Click to select multiple pages.</source>
-        <translation type="unfinished">Use Ctrl+clic / Mayús+clic para seleccionar varias páginas.</translation>
+        <translation type="unfinished">Use as Teclas Ctrl+Click / Shift+Click para Seleccionar Múltiplas Páginas.</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/ApplyDialog.ui" line="106"/>
         <source>Every other selected page</source>
-        <translation type="unfinished">Todas las demás páginas seleccionadas</translation>
+        <translation type="unfinished">Todas as Outras Páginas Seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/ApplyDialog.ui" line="136"/>
         <source>The current page will be included.</source>
-        <translation type="unfinished">Se incluirá la página actual.</translation>
+        <translation type="unfinished">A página actual será incluída.</translation>
     </message>
 </context>
 <context>
@@ -2270,7 +2281,7 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/fix_orientation/Filter.cpp" line="32"/>
         <source>Fix Orientation</source>
-        <translation>Corregir orientación</translation>
+        <translation>Corrigir Orientação</translation>
     </message>
 </context>
 <context>
@@ -2278,28 +2289,28 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/fix_orientation/OptionsWidget.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/OptionsWidget.ui" line="20"/>
         <source>Rotate</source>
-        <translation type="unfinished">Rotar</translation>
+        <translation>Rodar</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/OptionsWidget.ui" line="44"/>
         <location filename="../core/filters/fix_orientation/OptionsWidget.ui" line="61"/>
         <source>...</source>
-        <translation type="unfinished">...</translation>
+        <translation>...</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/OptionsWidget.ui" line="148"/>
         <source>Reset</source>
-        <translation type="unfinished">Reiniciar</translation>
+        <translation>Reiniciar</translation>
     </message>
     <message>
         <location filename="../core/filters/fix_orientation/OptionsWidget.ui" line="188"/>
         <source>Apply to ...</source>
-        <translation type="unfinished">Aplicar a...</translation>
+        <translation>Aplicar a...</translation>
     </message>
 </context>
 <context>
@@ -2307,37 +2318,37 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/ApplyColorsDialog.ui" line="17"/>
         <source>Apply Mode</source>
-        <translation type="unfinished">Modo de aplicación</translation>
+        <translation>Modo de Aplicação</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ApplyColorsDialog.ui" line="23"/>
         <source>Apply to</source>
-        <translation type="unfinished">Aplicar a</translation>
+        <translation>Aplicar a</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ApplyColorsDialog.ui" line="29"/>
         <source>This page only (already applied)</source>
-        <translation type="unfinished">Esta página solo (ya aplicado)</translation>
+        <translation>Só esta Página (Já aplicado)</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ApplyColorsDialog.ui" line="39"/>
         <source>All pages</source>
-        <translation type="unfinished">Todas las páginas</translation>
+        <translation>Todas as Páginas</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ApplyColorsDialog.ui" line="46"/>
         <source>This page and the following ones</source>
-        <translation type="unfinished">Esta página y las siguientes</translation>
+        <translation>Esta Página e as Seguintes</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ApplyColorsDialog.ui" line="53"/>
         <source>Selected pages</source>
-        <translation type="unfinished">Páginas seleccionadas</translation>
+        <translation>Páginas seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ApplyColorsDialog.ui" line="86"/>
         <source>Use Ctrl+Click / Shift+Click to select multiple pages.</source>
-        <translation type="unfinished">Use Ctrl+clic / Mayús+clic para seleccionar varias páginas.</translation>
+        <translation>Use as Teclas Ctrl+Click / Shift+Click para Seleccionar Múltiplas Páginas.</translation>
     </message>
 </context>
 <context>
@@ -2345,72 +2356,72 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="17"/>
         <source>Apply Dewarping Mode</source>
-        <translation type="unfinished">Aplicar el modo de enderezado</translation>
+        <translation>Aplicar o Modo Anti-deformação</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="23"/>
         <source>Mode</source>
-        <translation type="unfinished">Modo</translation>
+        <translation>Modo</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="29"/>
         <source>Off</source>
-        <translation type="unfinished">Desactivado</translation>
+        <translation>Desligado</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="42"/>
         <source>Auto (experimental)</source>
-        <translation type="unfinished">Automático (experimental)</translation>
+        <translation>Automático (experimental)</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="52"/>
         <source>Marginal (experimental)</source>
-        <translation type="unfinished">Marginal (experimental)</translation>
+        <translation>Marginal (experimental)</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="59"/>
         <source>Manual</source>
-        <translation type="unfinished">Manual</translation>
+        <translation>Manual</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="69"/>
         <source>Options</source>
-        <translation type="unfinished">Opciones</translation>
+        <translation>Opções</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="75"/>
         <source>Post deskew</source>
-        <translation type="unfinished">Antideformación posterior</translation>
+        <translation>Desenviesar posteriormente</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="85"/>
         <source>Apply to</source>
-        <translation type="unfinished">Aplicar a</translation>
+        <translation>Aplicar a</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="91"/>
         <source>This page only</source>
-        <translation type="unfinished">Esta página solo</translation>
+        <translation>Esta página apenas</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="101"/>
         <source>All pages</source>
-        <translation type="unfinished">Todas las páginas</translation>
+        <translation>Todas as Páginas</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="108"/>
         <source>This page and the following ones</source>
-        <translation type="unfinished">Esta página y las siguientes</translation>
+        <translation>Esta Página e as Seguintes</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="133"/>
         <source>Selected pages</source>
-        <translation type="unfinished">Páginas seleccionadas</translation>
+        <translation>Páginas seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDewarpingDialog.ui" line="166"/>
         <source>Use Ctrl+Click / Shift+Click to select multiple pages.</source>
-        <translation type="unfinished">Use Ctrl+clic / Mayús+clic para seleccionar varias páginas.</translation>
+        <translation>Use as Teclas Ctrl+Click / Shift+Click para Seleccionar Múltiplas Páginas.</translation>
     </message>
 </context>
 <context>
@@ -2425,62 +2436,62 @@ Debería elimnarlos del proyecto.</translation>
         <location filename="../core/filters/output/ChangeDpiDialog.cpp" line="93"/>
         <location filename="../core/filters/output/ChangeDpiDialog.cpp" line="98"/>
         <source>Error</source>
-        <translation>Error</translation>
+        <translation>Erro</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.cpp" line="87"/>
         <source>DPI is not set.</source>
-        <translation>No se han establecido los PPP.</translation>
+        <translation>O valor DPI não está definido.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.cpp" line="93"/>
         <source>DPI is too low!</source>
-        <translation>¡Valor de PPP demasiado bajo!</translation>
+        <translation>O valor DPI é demasiado pequeno!</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.cpp" line="98"/>
         <source>DPI is too high!</source>
-        <translation>¡Valor de PPP demasiado alto!</translation>
+        <translation>O valor DPI é demasiado grande!</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.ui" line="17"/>
         <source>Apply Output Resolution</source>
-        <translation type="unfinished">Aplicar resolución de salida</translation>
+        <translation>Aplicar resolução de saída</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.ui" line="23"/>
         <source>DPI</source>
-        <translation type="unfinished">PPP</translation>
+        <translation>DPI</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.ui" line="68"/>
         <source>Apply to</source>
-        <translation type="unfinished">Aplicar a</translation>
+        <translation>Aplicar a</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.ui" line="74"/>
         <source>This page only</source>
-        <translation type="unfinished">Esta página solo</translation>
+        <translation>Esta página apenas</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.ui" line="84"/>
         <source>All pages</source>
-        <translation type="unfinished">Todas las páginas</translation>
+        <translation>Todas as Páginas</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.ui" line="91"/>
         <source>This page and the following ones</source>
-        <translation type="unfinished">Esta página y las siguientes</translation>
+        <translation>Esta Página e as Seguintes</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.ui" line="116"/>
         <source>Selected pages</source>
-        <translation type="unfinished">Páginas seleccionadas</translation>
+        <translation>Páginas seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/output/ChangeDpiDialog.ui" line="149"/>
         <source>Use Ctrl+Click / Shift+Click to select multiple pages.</source>
-        <translation type="unfinished">Use Ctrl+clic / Mayús+clic para seleccionar varias páginas.</translation>
+        <translation>Use as Teclas Ctrl+Click / Shift+Click para Seleccionar Múltiplas Páginas.</translation>
     </message>
 </context>
 <context>
@@ -2488,7 +2499,7 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/FillZoneEditor.cpp" line="161"/>
         <source>Pick color</source>
-        <translation>Seleccionar color</translation>
+        <translation>Seleccionar a cor</translation>
     </message>
 </context>
 <context>
@@ -2496,17 +2507,17 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/Filter.cpp" line="34"/>
         <source>Output</source>
-        <translation>Salida</translation>
+        <translation>Resultado Final</translation>
     </message>
     <message>
         <location filename="../core/filters/output/Filter.cpp" line="27"/>
         <source>Natural order</source>
-        <translation type="unfinished">Orden natural</translation>
+        <translation>Ordem natural</translation>
     </message>
     <message>
         <location filename="../core/filters/output/Filter.cpp" line="28"/>
         <source>Order by completeness</source>
-        <translation type="unfinished"></translation>
+        <translation>Ordenar por completude</translation>
     </message>
 </context>
 <context>
@@ -2514,17 +2525,17 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="38"/>
         <source>Black and White</source>
-        <translation>Blanco y negro</translation>
+        <translation>Preto e Branco</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="39"/>
         <source>Color / Grayscale</source>
-        <translation>Color / Escala de grises</translation>
+        <translation>Cor / Escala de Cinzentos</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="40"/>
         <source>Mixed</source>
-        <translation>Mezclado</translation>
+        <translation>Misturado</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="42"/>
@@ -2544,12 +2555,12 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="46"/>
         <source>Background</source>
-        <translation>Fondo</translation>
+        <translation>Fundo</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="47"/>
         <source>White</source>
-        <translation>Blanco</translation>
+        <translation>Branco</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="48"/>
@@ -2559,7 +2570,7 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="64"/>
         <source>Free</source>
-        <translation>Libre</translation>
+        <translation>Livre</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="65"/>
@@ -2569,23 +2580,23 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="280"/>
         <source>Apply Splitting Settings</source>
-        <translation>Aplicar los ajustes de división</translation>
+        <translation>Aplicar os Ajustes de Divisão</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="362"/>
         <source>Apply Despeckling Level</source>
-        <translation>Aplicar el nivel de eliminación de manchas</translation>
+        <translation>Aplicar o nível de  desfoque seletivo (Despeckle)</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="438"/>
         <source>Apply Depth Perception</source>
-        <translation>Aplicar la percepción de profundidad</translation>
+        <translation>Aplicar a percepção de profundidade</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="63"/>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="664"/>
         <source>Off</source>
-        <translation>Desactivado</translation>
+        <translation>Desligado</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="667"/>
@@ -2605,203 +2616,203 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="683"/>
         <source>deskew disabled</source>
-        <translation>Enderezar inhabilitado</translation>
+        <translation>desenviesar desabilitado</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="956"/>
         <source>Apply Processing Settings</source>
-        <translation type="unfinished"></translation>
+        <translation>Aplicar Configurações de Processamento</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="26"/>
         <source>Output Resolution (DPI)</source>
-        <translation type="unfinished">Resolución de salida (PPP)</translation>
+        <translation>Resolução do Resultado Final (DPI)</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="59"/>
         <source>0</source>
-        <translation type="unfinished">0</translation>
+        <translation>0</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="96"/>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1605"/>
         <source>Change ...</source>
-        <translation type="unfinished">Cambiar...</translation>
+        <translation>Mudar...</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="121"/>
         <source>Mode</source>
-        <translation type="unfinished">Modo</translation>
+        <translation>Modo</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="172"/>
         <source>Options</source>
-        <translation type="unfinished">Opciones</translation>
+        <translation>Opções</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="223"/>
         <source>Fill offcut</source>
-        <translation type="unfinished"></translation>
+        <translation>Preencher o recorte</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="230"/>
         <source>Fill margins</source>
-        <translation type="unfinished"></translation>
+        <translation>Preencher as margens</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="237"/>
         <source>Normalize illumination before binarization.</source>
-        <translation type="unfinished">Noramalizar la iluminación antes de pasar a binario.</translation>
+        <translation>Normalizar a iluminação antes de fazer a binarização.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="240"/>
         <source>Equalize illumination (B&amp;&amp;W)</source>
-        <translation type="unfinished">Igualar la iluminación (blanco y negro)</translation>
+        <translation>Equalizar a iluminação (Preto e Branco)</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="247"/>
         <source>Normalize illumination in color mode / in picture zones in mixed mode.</source>
-        <translation type="unfinished">Normalizar la iluminación en modo color / en zonas de imágenes en modo mixto.</translation>
+        <translation>Normalizar a iluminação em modo colorido / nas zonas de imagem em modo misto.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="250"/>
         <source>Equalize illumination (Color)</source>
-        <translation type="unfinished">Igualar la iluminación (Color)</translation>
+        <translation>Equalizar a iluminação (Cor)</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="257"/>
         <source>Savitzky-Golay smoothing</source>
-        <translation type="unfinished">Suavizado Savitzky-Golay</translation>
+        <translation>Suavização Savitzky-Golay</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="264"/>
         <source>Morphological smoothing</source>
-        <translation type="unfinished">Suavizado morfológico</translation>
+        <translation>Suavização morfológica</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="289"/>
         <source>Filling</source>
-        <translation type="unfinished">Relleno</translation>
+        <translation>Preenchimento</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="316"/>
         <source>Color: </source>
-        <translation type="unfinished">Color: </translation>
+        <translation>Cor: </translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="344"/>
         <source>Threshold</source>
-        <translation type="unfinished">Umbral</translation>
+        <translation>Limite</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="371"/>
         <source>Method:</source>
-        <translation type="unfinished">Método:</translation>
+        <translation>Método:</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="411"/>
         <source>Color operations</source>
-        <translation type="unfinished">Operaciones de color</translation>
+        <translation>Operações de cor</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="462"/>
         <source>Split the image into color segments and colorize b&amp;w mask.</source>
-        <translation type="unfinished">Divide la imagen en segmentos de color y colorea la máscara en blanco y negro.</translation>
+        <translation>Dividir a imagem em segmentos de cor e colorir a máscara preto e &amp;branco.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="468"/>
         <source>Color segmentation</source>
-        <translation type="unfinished">Segmentación de los colores</translation>
+        <translation>Segmentação de cores</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="511"/>
         <source>R</source>
-        <translation type="unfinished">R</translation>
+        <translation>R</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="524"/>
         <source>Red component adjustment. A negative value means the segmenter will be more sensitive to red and vice versa for a positive one.</source>
-        <translation type="unfinished">Ajuste del componente rojo. Un valor negativo indica que el segmentador es más sensible al rojo y lo contrario para un valor positivo.</translation>
+        <translation>Ajuste da componente Vermelha. Um valor negativo fará com que que o segmentador seja mais sensível ao vermelho. Um valor positivo fará com que que o segmentador seja menos sensível ao vermelho.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="546"/>
         <source>G</source>
-        <translation type="unfinished">G</translation>
+        <translation>G</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="559"/>
         <source>Green component adjustment. A negative value means the segmenter will be more sensitive to green and vice versa for a positive one.</source>
-        <translation type="unfinished">Ajuste del componente verde. Un valor negativo indica que el segmentador es más sensible al verde y lo contrario para un valor positivo.</translation>
+        <translation>Ajuste da componente Verde. Um valor negativo fará com que que o segmentador seja mais sensível ao verde. Um valor positivo fará com que que o segmentador seja menos sensível ao verde.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="581"/>
         <source>B</source>
-        <translation type="unfinished">B</translation>
+        <translation>B</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="594"/>
         <source>Blue component adjustment. A negative value means the segmenter will be more sensitive to blue and vice versa for a positive one.</source>
-        <translation type="unfinished">Ajuste del componente azul. Un valor negativo indica que el segmentador es más sensible al azul y lo contrario para un valor positivo.</translation>
+        <translation>Ajuste da componente Azul. Um valor negativo fará com que que o segmentador seja mais sensível ao azul. Um valor positivo fará com que que o segmentador seja menos sensível ao azul.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="649"/>
         <source>Reduce noise:</source>
-        <translation type="unfinished">Reducir ruido:</translation>
+        <translation>Reduzir o ruído:</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="696"/>
         <source>Reduce the number of colors of the output image by grouping similar colors.</source>
-        <translation type="unfinished">Reduce el número de colores de la imagen de salida agrupando los colores parecidos.</translation>
+        <translation>Reduz o número de cores da imagem de saída, agrupando cores semelhantes.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="702"/>
         <source>Posterize</source>
-        <translation type="unfinished">Posterizar</translation>
+        <translation>Posterizar</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="745"/>
         <source>Level:</source>
-        <translation type="unfinished">Nivel:</translation>
+        <translation>Nível:</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="752"/>
         <source>Lower value means lower count of colors in the output image, values between 2 and 6 inclusive guarantee an indexed image.</source>
-        <translation type="unfinished">Un valor más bajo significa un menor número de colores en la imagen de salida, valores entre 2 y 6 inclusive garantizan una imagen indexada.</translation>
+        <translation>Um valor inferior significa menor contagem de cores na imagem de saída, valores entre 2 e 6 inclusive garantem uma imagem indexada.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="813"/>
         <source>Normalize</source>
-        <translation type="unfinished">Normalizar</translation>
+        <translation>Normalizar</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="856"/>
         <source>Make dark and light gray gradients black and white respectively.</source>
-        <translation type="unfinished">Hacer los gradientes oscuros y gris oscuro negros y blancos respectivamente.</translation>
+        <translation>Fazer gradientes cinza escuro e cinza claro respectivamente a preto e branco.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="862"/>
         <source>Force b&amp;&amp;w</source>
-        <translation type="unfinished">Forzar blanco y negro</translation>
+        <translation>Forçar a Preto e Branco</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="905"/>
         <source>Picture Shape</source>
-        <translation type="unfinished">Forma de la imagen</translation>
+        <translation>Forma da Imagem</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="975"/>
         <source>Sensitivity (%):</source>
-        <translation type="unfinished">Sensibilidad (%):</translation>
+        <translation>Sensibilidade (%):</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1026"/>
         <source>Higher search sensitivity</source>
-        <translation type="unfinished">Mayor sensibilidad de búsqueda</translation>
+        <translation>Maior sensibilidade de pesquisa</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1066"/>
@@ -2810,77 +2821,77 @@ Debería elimnarlos del proyecto.</translation>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1439"/>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1516"/>
         <source>Apply To ...</source>
-        <translation type="unfinished">Aplicar a...</translation>
+        <translation>Aplicar a...</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1094"/>
         <source>Splitting</source>
-        <translation type="unfinished">División</translation>
+        <translation>Divisão</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1120"/>
         <source>Split output</source>
-        <translation type="unfinished">Dividir la salida</translation>
+        <translation>Dividir o Resultado Final</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1127"/>
         <source>B&amp;&amp;W foreground</source>
-        <translation type="unfinished">Fondo blanco y negro</translation>
+        <translation>Fundo Preto e Branco</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1152"/>
         <source>Save the original background of the foreground layer.</source>
-        <translation type="unfinished">Guardar el fondo original de la capa de frente.</translation>
+        <translation>Guardar o plano de fundo original da camada de primeiro plano.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1155"/>
         <source>Original background</source>
-        <translation type="unfinished">Fondo original</translation>
+        <translation>Fundo original</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1164"/>
         <source>Color foreground</source>
-        <translation type="unfinished">Color de frente</translation>
+        <translation>Cor do primeiro plano</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1228"/>
         <source>Despeckling</source>
-        <translation type="unfinished">Eliminar manchas</translation>
+        <translation>Desfocar selectivamente (Despeckling)</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1283"/>
         <source>Despeckle</source>
-        <translation type="unfinished"></translation>
+        <translation>Desfoque Seletivo (Despeckle)</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1371"/>
         <source>Processing</source>
-        <translation type="unfinished">Procesando</translation>
+        <translation>Em processamento</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1397"/>
         <source>This option should be enabled when the page has dark content on light background and disabled if vice versa in order to correct processing algorithms.</source>
-        <translation type="unfinished"></translation>
+        <translation>Esta opção deve ser ativada quando a página tiver conteúdo escuro em fundo claro, caso contrário deve ser desativada, a fim de corrigir os algoritmos de processamento.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1400"/>
         <source>Black on white mode</source>
-        <translation type="unfinished"></translation>
+        <translation>Modo preto em branco</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1464"/>
         <source>Depth perception</source>
-        <translation type="unfinished">Percepción de profundidad</translation>
+        <translation>Percepção de profundidade</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.ui" line="1541"/>
         <source>Dewarping</source>
-        <translation type="unfinished">Antideformación</translation>
+        <translation>Anti-deformação</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OptionsWidget.cpp" line="681"/>
         <source>deskew</source>
-        <translation type="unfinished"></translation>
+        <translation>desenviesar</translation>
     </message>
 </context>
 <context>
@@ -2888,22 +2899,22 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/OtsuBinarizationOptionsWidget.ui" line="20"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OtsuBinarizationOptionsWidget.ui" line="65"/>
         <source>0</source>
-        <translation type="unfinished">0</translation>
+        <translation>0</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OtsuBinarizationOptionsWidget.ui" line="120"/>
         <source>Thinner</source>
-        <translation type="unfinished">Más fino</translation>
+        <translation>Mais Fino</translation>
     </message>
     <message>
         <location filename="../core/filters/output/OtsuBinarizationOptionsWidget.ui" line="152"/>
         <source>Thicker</source>
-        <translation type="unfinished">Más grueso</translation>
+        <translation>Mais Grosso</translation>
     </message>
 </context>
 <context>
@@ -2911,22 +2922,22 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/PictureZonePropDialog.ui" line="14"/>
         <source>Zone Properties</source>
-        <translation type="unfinished">Propiedades de la zona</translation>
+        <translation>Propriedades da Zona</translation>
     </message>
     <message>
         <location filename="../core/filters/output/PictureZonePropDialog.ui" line="20"/>
         <source>Subtract from all layers</source>
-        <translation type="unfinished">Restar de todas las capas</translation>
+        <translation>Retirar de todas as camadas</translation>
     </message>
     <message>
         <location filename="../core/filters/output/PictureZonePropDialog.ui" line="27"/>
         <source>Add to auto layer</source>
-        <translation type="unfinished">Añadir a capa automática</translation>
+        <translation>Adicionar à camada automática</translation>
     </message>
     <message>
         <location filename="../core/filters/output/PictureZonePropDialog.ui" line="34"/>
         <source>Subtract from auto layer</source>
-        <translation type="unfinished">Restar de la capa automática</translation>
+        <translation>Retirar da camada automática</translation>
     </message>
 </context>
 <context>
@@ -2934,27 +2945,27 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/SauvolaBinarizationOptionsWidget.ui" line="20"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../core/filters/output/SauvolaBinarizationOptionsWidget.ui" line="56"/>
         <source>Coef:</source>
-        <translation type="unfinished">Coef:</translation>
+        <translation>Coef:</translation>
     </message>
     <message>
         <location filename="../core/filters/output/SauvolaBinarizationOptionsWidget.ui" line="63"/>
         <source>The dimensions of a pixel neighborhood to consider.</source>
-        <translation type="unfinished">Las dimensiones de un vecindario de píxeles a considerar.</translation>
+        <translation>As dimensões de uma vizinhança de pixels a considerar.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/SauvolaBinarizationOptionsWidget.ui" line="76"/>
         <source>Default value is 0.34.</source>
-        <translation type="unfinished">El valor por omisión es 0,34.</translation>
+        <translation>O valor padrão é 0.34.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/SauvolaBinarizationOptionsWidget.ui" line="92"/>
         <source>Window size:</source>
-        <translation type="unfinished">Tamaño de ventana:</translation>
+        <translation>Tamanho da janela:</translation>
     </message>
 </context>
 <context>
@@ -2962,7 +2973,7 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/TabbedImageView.cpp" line="17"/>
         <source>Use Ctrl+1..5 to switch the tabs.</source>
-        <translation>Use Ctrl+1..5 para cambiar de pestaña.</translation>
+        <translation>Use Ctrl + 1..5 para alternar entre abas.</translation>
     </message>
 </context>
 <context>
@@ -2970,37 +2981,37 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/Task.cpp" line="523"/>
         <source>Picture zones are only available in Mixed mode.</source>
-        <translation>Las zonas de imagen solo están disponibles en el modo Mixto.</translation>
+        <translation>As zonas de imagem só estão disponíveis no modo misto.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/Task.cpp" line="562"/>
         <source>Despeckling can&apos;t be done in Color / Grayscale mode.</source>
-        <translation>La eliminación de manchas no se puede hacer en el modo Color / Escala de grises.</translation>
+        <translation>O desfoque selectivo não pode ser feito no modo Colorido / Escala de cinza.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/Task.cpp" line="573"/>
         <source>Output</source>
-        <translation>Salida</translation>
+        <translation>Resultado Final</translation>
     </message>
     <message>
         <location filename="../core/filters/output/Task.cpp" line="574"/>
         <source>Picture Zones</source>
-        <translation>Zonas de imagen</translation>
+        <translation>Zonas de Imagem</translation>
     </message>
     <message>
         <location filename="../core/filters/output/Task.cpp" line="575"/>
         <source>Fill Zones</source>
-        <translation>Rellenar zonas</translation>
+        <translation>Preencher Zonas</translation>
     </message>
     <message>
         <location filename="../core/filters/output/Task.cpp" line="576"/>
         <source>Dewarping</source>
-        <translation>Antideformación</translation>
+        <translation>Anti-deformação</translation>
     </message>
     <message>
         <location filename="../core/filters/output/Task.cpp" line="577"/>
         <source>Despeckling</source>
-        <translation>Eliminar manchas</translation>
+        <translation>Desfoque Seletivo (Despeckle)</translation>
     </message>
 </context>
 <context>
@@ -3008,122 +3019,122 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/output/WolfBinarizationOptionsWidget.ui" line="20"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../core/filters/output/WolfBinarizationOptionsWidget.ui" line="56"/>
         <source>The dimensions of a pixel neighborhood to consider.</source>
-        <translation type="unfinished">Las dimensiones de un vecindario de píxeles a considerar.</translation>
+        <translation>As dimensões de uma vizinhança de pixels a considerar.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/WolfBinarizationOptionsWidget.ui" line="69"/>
         <source>Window size:</source>
-        <translation type="unfinished">Tamaño de ventana:</translation>
+        <translation>Tamanho da janela:</translation>
     </message>
     <message>
         <location filename="../core/filters/output/WolfBinarizationOptionsWidget.ui" line="76"/>
         <source>The minimum possible gray level that can be made white.</source>
-        <translation type="unfinished">El menor nivel posible de gris que se puede hacer blanco.</translation>
+        <translation>O nível mínimo de cinzento que pode fazer branco.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/WolfBinarizationOptionsWidget.ui" line="89"/>
         <source>Upper Bound: </source>
-        <translation type="unfinished">Límite superior: </translation>
+        <translation>Limite superior: </translation>
     </message>
     <message>
         <location filename="../core/filters/output/WolfBinarizationOptionsWidget.ui" line="96"/>
         <source>Lower bound: </source>
-        <translation type="unfinished">Límite inferior: </translation>
+        <translation>Limite inferior: </translation>
     </message>
     <message>
         <location filename="../core/filters/output/WolfBinarizationOptionsWidget.ui" line="103"/>
         <source>The maximum possible gray level that can be made black.</source>
-        <translation type="unfinished">El máximo nivel posible de gris que se puede hacer negro.</translation>
+        <translation>O nível máximo de cinzento que pode fazer preto.</translation>
     </message>
     <message>
         <location filename="../core/filters/output/WolfBinarizationOptionsWidget.ui" line="116"/>
         <source>Coeff:</source>
-        <translation type="unfinished">Coef:</translation>
+        <translation>Coef:</translation>
     </message>
     <message>
         <location filename="../core/filters/output/WolfBinarizationOptionsWidget.ui" line="123"/>
         <source>Default value is 0.3.</source>
-        <translation type="unfinished">El valor por omisión es 0,3.</translation>
+        <translation>O valor padrão é 0.3.</translation>
     </message>
 </context>
 <context>
     <name>page_layout::ApplyDialog</name>
     <message>
         <source>Settings to copy</source>
-        <translation>Configuración que se copiará</translation>
+        <translation>Configurações a copiar</translation>
     </message>
     <message>
         <source>Use for common size</source>
-        <translation>Usar para tamaño común</translation>
+        <translation>Usar para tamanho comum</translation>
     </message>
     <message>
         <source>Copy this page&apos;s on/off setting for common-size matching to the target pages.</source>
-        <translation>Copiar a las páginas de destino la opción de esta página para incluirla o no en la coincidencia del tamaño común.</translation>
+        <translation>Copiar para as páginas de destino a opção desta página de inclusão na correspondência de tamanho comum.</translation>
     </message>
     <message>
         <source>Alignment (horizontal and vertical)</source>
-        <translation>Alineación (horizontal y vertical)</translation>
+        <translation>Alinhamento (horizontal e vertical)</translation>
     </message>
     <message>
         <source>Copy this page&apos;s horizontal and vertical alignment settings.</source>
-        <translation>Copiar la alineación horizontal y vertical de esta página.</translation>
+        <translation>Copiar o alinhamento horizontal e vertical desta página.</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ApplyDialog.ui" line="20"/>
         <source>Apply to</source>
-        <translation type="unfinished">Aplicar a</translation>
+        <translation>Aplicar a</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ApplyDialog.ui" line="26"/>
         <source>This page only (already applied)</source>
-        <translation type="unfinished">Esta página solo (ya aplicado)</translation>
+        <translation>Só esta Página (Já aplicado)</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ApplyDialog.ui" line="36"/>
         <source>All pages</source>
-        <translation type="unfinished">Todas las páginas</translation>
+        <translation>Todas as Páginas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ApplyDialog.ui" line="43"/>
         <source>This page and the following ones</source>
-        <translation type="unfinished">Esta página y las siguientes</translation>
+        <translation>Esta Página e as Seguintes</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ApplyDialog.ui" line="50"/>
         <source>This page and the following every other page</source>
         <extracomment>All odd or even pages, depending on the current page being odd or even.</extracomment>
-        <translation type="unfinished">Esta página y las siguientes alternadas</translation>
+        <translation>Esta página e a todas as seguintes alternadamente</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ApplyDialog.ui" line="57"/>
         <source>Every other page</source>
         <extracomment>All odd or even pages, depending on the current page being odd or even.</extracomment>
-        <translation type="unfinished">Páginas alternadas</translation>
+        <translation>Páginas alternadas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ApplyDialog.ui" line="64"/>
         <source>Selected pages</source>
-        <translation type="unfinished">Páginas seleccionadas</translation>
+        <translation>Páginas seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ApplyDialog.ui" line="97"/>
         <source>Use Ctrl+Click / Shift+Click to select multiple pages.</source>
-        <translation type="unfinished">Use Ctrl+clic / Mayús+clic para seleccionar varias páginas.</translation>
+        <translation>Use as Teclas Ctrl+Click / Shift+Click para Seleccionar Múltiplas Páginas.</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ApplyDialog.ui" line="106"/>
         <source>Every other selected page</source>
-        <translation type="unfinished">Todas las demás páginas seleccionadas</translation>
+        <translation>Todas as Outras Páginas Seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ApplyDialog.ui" line="136"/>
         <source>The current page will be included.</source>
-        <translation type="unfinished">Se incluirá la página actual.</translation>
+        <translation>A página actual será incluída.</translation>
     </message>
 </context>
 <context>
@@ -3131,27 +3142,27 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/page_layout/Filter.cpp" line="35"/>
         <source>Natural order</source>
-        <translation>Orden natural</translation>
+        <translation>Ordem natural</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/Filter.cpp" line="36"/>
         <source>Order by increasing width</source>
-        <translation>Orden creciente por ancho</translation>
+        <translation>Ordenar por crescimento em largura</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/Filter.cpp" line="37"/>
         <source>Order by increasing height</source>
-        <translation>Orden creciente por alto</translation>
+        <translation>Ordenar por crescimento em altura</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/Filter.cpp" line="38"/>
         <source>Order by decreasing deviation</source>
-        <translation>Orden decreciente de desviación</translation>
+        <translation>Ordenar por diminuição do desvio</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/Filter.cpp" line="44"/>
         <source>Margins</source>
-        <translation>Márgenes</translation>
+        <translation>Margens</translation>
     </message>
 </context>
 <context>
@@ -3159,86 +3170,86 @@ Debería elimnarlos del proyecto.</translation>
     <message>
         <location filename="../core/filters/page_layout/ImageView.cpp" line="61"/>
         <source>Resize margins by dragging any of the solid lines.</source>
-        <translation>Cambiar el tamaño de los márgenes arrastrando cuaquiera de las líneas sólidas.</translation>
+        <translation>Redimensione as margens arrastando qualquer uma das linhas sólidas.</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ImageView.cpp" line="136"/>
         <source>Hold left mouse button to drag the page content.</source>
-        <translation type="unfinished"></translation>
+        <translation>Segure o botão esquerdo do rato para arrastar o conteúdo da página.</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ImageView.cpp" line="137"/>
         <source>Release left mouse button to finish dragging.</source>
-        <translation type="unfinished"></translation>
+        <translation>Solte o botão esquerdo do rato para terminar de arrastar.</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ImageView.cpp" line="650"/>
         <source>Add guide</source>
-        <translation>Añadir guía</translation>
+        <translation>Inserir guia</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ImageView.cpp" line="652"/>
         <source>Remove all the guides</source>
-        <translation type="unfinished"></translation>
+        <translation>Eliminar todas as guias</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ImageView.cpp" line="653"/>
         <source>Remove this guide</source>
-        <translation type="unfinished"></translation>
+        <translation>Eliminar esta guia</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ImageView.cpp" line="655"/>
         <source>Show hard margins rectangle</source>
-        <translation type="unfinished"></translation>
+        <translation>Mostrar rectângulo nas margens fortes</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/ImageView.cpp" line="801"/>
         <source>Drag the guide.</source>
-        <translation type="unfinished"></translation>
+        <translation>Arrastar a guia.</translation>
     </message>
 </context>
 <context>
     <name>page_layout::OptionsWidget</name>
     <message>
         <source>Use for common size</source>
-        <translation>Usar para tamaño común</translation>
+        <translation>Usar para tamanho comum</translation>
     </message>
     <message>
         <source>Include this page in the common-size calculation and match it to that size.</source>
-        <translation>Incluir esta página en el cálculo del tamaño común y ajustarla a ese tamaño.</translation>
+        <translation>Incluir esta página no cálculo do tamanho comum e ajustá-la a esse tamanho.</translation>
     </message>
     <message>
         <source>Lock common size</source>
-        <translation>Bloquear tamaño común</translation>
+        <translation>Bloquear tamanho comum</translation>
     </message>
     <message>
         <source>Keep the current common size fixed until unchecked.</source>
-        <translation>Mantener fijo el tamaño común actual hasta desactivarlo.</translation>
+        <translation>Manter o tamanho comum atual fixo até desativar.</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.cpp" line="296"/>
         <source>Apply Settings</source>
-        <translation>Aplicar configuración</translation>
+        <translation>Aplicar configurações</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.cpp" line="304"/>
         <source>Apply Alignment</source>
-        <translation>Aplicar alineación</translation>
+        <translation>Aplicar Alinhamento</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="20"/>
         <source>Margins</source>
-        <translation type="unfinished">Márgenes</translation>
+        <translation>Margens</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="44"/>
         <source>Auto Margins</source>
-        <translation type="unfinished">Márgenes automáticos</translation>
+        <translation>Margens Automáticas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="117"/>
@@ -3253,43 +3264,43 @@ Debería elimnarlos del proyecto.</translation>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="641"/>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="664"/>
         <source>...</source>
-        <translation type="unfinished">...</translation>
+        <translation>...</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="134"/>
         <source>Top</source>
-        <translation type="unfinished">Arriba</translation>
+        <translation>Topo</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="141"/>
         <source>Right</source>
-        <translation type="unfinished">Derecha</translation>
+        <translation>Direita</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="148"/>
         <source>Left</source>
-        <translation type="unfinished">Izquierda</translation>
+        <translation>Esquerda</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="236"/>
         <source>Bottom</source>
-        <translation type="unfinished">Abajo</translation>
+        <translation>Base</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="285"/>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="719"/>
         <source>Apply To ...</source>
-        <translation type="unfinished">Aplicar a...</translation>
+        <translation>Aplicar a...</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="310"/>
         <source>Alignment</source>
-        <translation type="unfinished">Alineación</translation>
+        <translation>Alinhamento</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="340"/>
         <source>Match size with other pages</source>
-        <translation type="unfinished">Igualar el tamaño con otras páginas</translation>
+        <translation>Fazer corresponder o tamanho com outras páginas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="382"/>
@@ -3316,42 +3327,68 @@ p, li { white-space: pre-wrap; }
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <source>Mode:</source>
+        <translation type="vanished">Modo:</translation>
+    </message>
+    <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="400"/>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="422"/>
         <source>Auto</source>
         <comment>auto</comment>
-        <translation type="unfinished">Automático</translation>
+        <translation>Automático</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="405"/>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="427"/>
         <source>Manual</source>
         <comment>manual</comment>
-        <translation type="unfinished">Manual</translation>
+        <translation>Manual</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="410"/>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="432"/>
         <source>Original</source>
         <comment>original</comment>
-        <translation type="unfinished">Original</translation>
+        <translation>Original</translation>
     </message>
     <message>
         <source>Auto aligning</source>
-        <translation type="obsolete">Alineación automática</translation>
+        <translation type="vanished">Alinhamento automático</translation>
     </message>
     <message>
         <source>Enable horizontal</source>
-        <translation type="obsolete">Habilitar en horizontal</translation>
+        <translation type="vanished">Habilitar na horizontal</translation>
     </message>
     <message>
         <source>Enable vertical</source>
-        <translation type="obsolete">Habilitar en vertical</translation>
+        <translation type="vanished">Habilitar na vertical</translation>
     </message>
     <message>
         <location filename="../core/filters/page_layout/OptionsWidget.ui" line="750"/>
         <source>Guides Help</source>
-        <translation type="unfinished"></translation>
+        <translation>Guias de Ajuda</translation>
+    </message>
+    <message>
+        <source>&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
+&lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
+p, li { white-space: pre-wrap; }
+&lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;MS Shell Dlg 2&apos;; font-size:8.25pt; font-weight:400; font-style:normal;&quot;&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣ Right-click&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; to create/remove guides from the &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;context menu&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; called.&lt;/span&gt;&lt;/p&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣ Right-click&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; on a guide to delete that guide from the &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;context menu&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; called.&lt;/span&gt;&lt;/p&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣ Shift+LMB&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; - drag the guide under the cursor.&lt;/span&gt;&lt;/p&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣ Shift/Ctrl+LMB&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; on the content rectangle - drag the page content. Hold &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Shift&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; pressed to restrict moving along the horizontal axis only or &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Ctrl&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; for the vertical one. Hold &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Shift+Ctrl&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; for usual dragging.&lt;/span&gt;&lt;/p&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣ Double-click&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; on content - automatically attach that content to the nearest guide. Hold &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Shift&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; pressed to select vertical guides only or &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Ctrl&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; for horizontal ones. Hold &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Shift+Ctrl&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; to attach that to both the nearest vertical and horizontal guides.&lt;/span&gt;&lt;/p&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; Use the &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;context menu&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; to enable/disable showing the hard margins rectangle.&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+        <translation type="vanished">&lt;!DOCTYPE HTML PUBLIC &quot;-//W3C//DTD HTML 4.0//EN&quot; &quot;http://www.w3.org/TR/REC-html40/strict.dtd&quot;&gt;
+&lt;html&gt;&lt;head&gt;&lt;meta name=&quot;qrichtext&quot; content=&quot;1&quot; /&gt;&lt;style type=&quot;text/css&quot;&gt;
+p, li { white-space: pre-wrap; }
+&lt;/style&gt;&lt;/head&gt;&lt;body style=&quot; font-family:&apos;MS Shell Dlg 2&apos;; font-size:8.25pt; font-weight:400; font-style:normal;&quot;&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣ Clique com o botão direito&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; para criar/apagar guias no &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;menu contextual&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; invocado.&lt;/span&gt;&lt;/p&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣Clique com o botão direito&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; m cima de uma guia para a apagar no&lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;menu contextual&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; invocado.&lt;/span&gt;&lt;/p&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣ Shift + Botão esquerdo do rato&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; - arrasta a guia sob o cursor.&lt;/span&gt;&lt;/p&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣ Shift/Ctrl + Botão esquerdo do rato&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; no retângulo de conteúdo - arrasta o conteúdo da página. Mantenha pressionada a tecla &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Shift&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; para restringir a movimentação ao longo do eixo horizontal ou a tecla &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Ctrl&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; para o eixo vertical. Mantenha pressionadas as teclas &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Shift+Ctrl&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; para arrastar.&lt;/span&gt;&lt;/p&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣ Duplo clique&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; no conteúdo - anexa automaticamente esse conteúdo à guia mais próxima.  Mantenha pressionada a tecla &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Shift&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; para seleccionar as guias verticais apenas ou a tecla &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Ctrl&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; para seleccionar apenas as guias horizontais. Mantenha pressionadas as teclas &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;Shift+Ctrl&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; para anexá-lo às duas guias verticais e horizontais mais próximas.&lt;/span&gt;&lt;/p&gt;
+&lt;p style=&quot; margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;&quot;&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;‣&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; Use o &lt;/span&gt;&lt;span style=&quot; font-size:7pt; font-weight:600;&quot;&gt;menu contextua&lt;/span&gt;&lt;span style=&quot; font-size:7pt;&quot;&gt; para ativar / desativar a apresentação do retângulo de margens sólidas.&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</translation>
     </message>
 </context>
 <context>
@@ -3359,17 +3396,17 @@ p, li { white-space: pre-wrap; }
     <message>
         <location filename="../core/filters/page_split/Filter.cpp" line="29"/>
         <source>Natural order</source>
-        <translation>Orden natural</translation>
+        <translation>Ordem natural</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/Filter.cpp" line="30"/>
         <source>Order by split type</source>
-        <translation>Orden por tipo de división</translation>
+        <translation>Ordenar por tipo de divisão</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/Filter.cpp" line="36"/>
         <source>Split Pages</source>
-        <translation>Dividir páginas</translation>
+        <translation>Dividir Páginas</translation>
     </message>
 </context>
 <context>
@@ -3377,7 +3414,7 @@ p, li { white-space: pre-wrap; }
     <message>
         <location filename="../core/filters/page_split/ImageView.cpp" line="60"/>
         <source>Drag the line or the handles.</source>
-        <translation>Arrastrar la línea o las asas.</translation>
+        <translation>Arraste a linha ou as alças.</translation>
     </message>
 </context>
 <context>
@@ -3393,42 +3430,42 @@ p, li { white-space: pre-wrap; }
         <location filename="../core/filters/page_split/OptionsWidget.cpp" line="118"/>
         <location filename="../core/filters/page_split/OptionsWidget.cpp" line="248"/>
         <source>Auto detected</source>
-        <translation>Detección automática</translation>
+        <translation>Detecção automática</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/OptionsWidget.ui" line="20"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/OptionsWidget.ui" line="26"/>
         <source>Page Layout</source>
-        <translation type="unfinished">Diseño de página</translation>
+        <translation>Esquema da Página</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/OptionsWidget.ui" line="134"/>
         <source>?</source>
-        <translation type="unfinished">?</translation>
+        <translation>?</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/OptionsWidget.ui" line="159"/>
         <source>Change ...</source>
-        <translation type="unfinished">Cambiar...</translation>
+        <translation>Mudar...</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/OptionsWidget.ui" line="184"/>
         <source>Split Line</source>
-        <translation type="unfinished">Dividir línea</translation>
+        <translation>Dividir Linha</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/OptionsWidget.ui" line="204"/>
         <source>Auto</source>
-        <translation type="unfinished">Automático</translation>
+        <translation>Automático</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/OptionsWidget.ui" line="220"/>
         <source>Manual</source>
-        <translation type="unfinished">Manual</translation>
+        <translation>Manual</translation>
     </message>
 </context>
 <context>
@@ -3436,82 +3473,82 @@ p, li { white-space: pre-wrap; }
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="17"/>
         <source>Split Pages</source>
-        <translation type="unfinished">Dividir páginas</translation>
+        <translation>Dividir Páginas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="65"/>
         <source>Mode</source>
-        <translation type="unfinished">Modo</translation>
+        <translation>Modo</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="71"/>
         <source>Auto</source>
-        <translation type="unfinished">Automático</translation>
+        <translation>Automático</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="81"/>
         <source>Manual</source>
-        <translation type="unfinished">Manual</translation>
+        <translation>Manual</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="91"/>
         <source>Options</source>
-        <translation type="unfinished">Opciones</translation>
+        <translation>Opções</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="97"/>
         <source>Apply cut</source>
-        <translation type="unfinished">Aplicar recorte</translation>
+        <translation>Aplicar recorte</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="122"/>
         <source>Apply to</source>
-        <translation type="unfinished">Aplicar a</translation>
+        <translation>Aplicar a</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="128"/>
         <source>This page only</source>
-        <translation type="unfinished">Esta página solo</translation>
+        <translation>Esta página apenas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="138"/>
         <source>All pages</source>
-        <translation type="unfinished">Todas las páginas</translation>
+        <translation>Todas as Páginas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="145"/>
         <source>This page and the following ones</source>
-        <translation type="unfinished">Esta página y las siguientes</translation>
+        <translation>Esta Página e as Seguintes</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="152"/>
         <source>This page and the following every other page</source>
-        <translation type="unfinished">Esta página y las siguientes alternadas</translation>
+        <translation>Esta página e a todas as seguintes alternadamente</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="159"/>
         <source>Every other page</source>
-        <translation type="unfinished">Páginas alternadas</translation>
+        <translation>Páginas alternadas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="166"/>
         <source>Selected pages</source>
-        <translation type="unfinished">Páginas seleccionadas</translation>
+        <translation>Páginas seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="199"/>
         <source>Use Ctrl+Click / Shift+Click to select multiple pages.</source>
-        <translation type="unfinished">Use Ctrl+clic / Mayús+clic para seleccionar varias páginas.</translation>
+        <translation>Use as Teclas Ctrl+Click / Shift+Click para Seleccionar Múltiplas Páginas.</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="208"/>
         <source>Every other selected page</source>
-        <translation type="unfinished">Todas las demás páginas seleccionadas</translation>
+        <translation>Todas as Outras Páginas Seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/page_split/SplitModeDialog.ui" line="238"/>
         <source>The current page will be included.</source>
-        <translation type="unfinished">Se incluirá la página actual.</translation>
+        <translation>A página actual será incluída.</translation>
     </message>
 </context>
 <context>
@@ -3519,7 +3556,7 @@ p, li { white-space: pre-wrap; }
     <message>
         <location filename="../core/filters/page_split/UnremoveButton.cpp" line="19"/>
         <source>Restore removed page.</source>
-        <translation>Restaurar la página eliminada.</translation>
+        <translation>Restaurar a página eliminada.</translation>
     </message>
 </context>
 <context>
@@ -3527,74 +3564,74 @@ p, li { white-space: pre-wrap; }
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="17"/>
         <source>Select Content</source>
-        <translation type="unfinished">Seleccionar contenido</translation>
+        <translation>Seleccionar Conteúdo</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="23"/>
         <source>Options</source>
-        <translation type="unfinished">Opciones</translation>
+        <translation>Opções</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="39"/>
         <source>Apply content box</source>
-        <translation type="unfinished">Aplicar caja de contenido</translation>
+        <translation>Aplicar caixa de conteúdo</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="29"/>
         <source>Apply page box</source>
-        <translation type="unfinished">Aplicar caja de página</translation>
+        <translation>Aplicar caixa de página</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="52"/>
         <source>Apply to</source>
-        <translation type="unfinished">Aplicar a</translation>
+        <translation>Aplicar a</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="58"/>
         <source>This page only (already applied)</source>
-        <translation type="unfinished">Esta página solo (ya aplicado)</translation>
+        <translation>Só esta Página (Já aplicado)</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="68"/>
         <source>All pages</source>
-        <translation type="unfinished">Todas las páginas</translation>
+        <translation>Todas as Páginas</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="75"/>
         <source>This page and the following ones</source>
-        <translation type="unfinished">Esta página y las siguientes</translation>
+        <translation>Esta Página e as Seguintes</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="82"/>
         <source>This page and the following every other page</source>
         <extracomment>All odd or even pages, depending on the current page being odd or even.</extracomment>
-        <translation type="unfinished">Esta página y las siguientes alternadas</translation>
+        <translation>Esta página e a todas as seguintes alternadamente</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="89"/>
         <source>Every other page</source>
         <extracomment>All odd or even pages, depending on the current page being odd or even.</extracomment>
-        <translation type="unfinished">Páginas alternadas</translation>
+        <translation>Páginas alternadas</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="96"/>
         <source>Selected pages</source>
-        <translation type="unfinished">Páginas seleccionadas</translation>
+        <translation>Páginas seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="126"/>
         <source>Use Ctrl+Click / Shift+Click to select multiple pages.</source>
-        <translation type="unfinished">Use Ctrl+clic / Mayús+clic para seleccionar varias páginas.</translation>
+        <translation>Use as Teclas Ctrl+Click / Shift+Click para Seleccionar Múltiplas Páginas.</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="135"/>
         <source>Every other selected page</source>
-        <translation type="unfinished">Todas las demás páginas seleccionadas</translation>
+        <translation>Todas as Outras Páginas Seleccionadas</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ApplyDialog.ui" line="165"/>
         <source>The current page will be included.</source>
-        <translation type="unfinished">Se incluirá la página actual.</translation>
+        <translation>A página actual será incluída.</translation>
     </message>
 </context>
 <context>
@@ -3602,27 +3639,27 @@ p, li { white-space: pre-wrap; }
     <message>
         <location filename="../core/filters/select_content/Filter.cpp" line="36"/>
         <source>Natural order</source>
-        <translation>Orden natural</translation>
+        <translation>Ordem natural</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/Filter.cpp" line="37"/>
         <source>Order by increasing width</source>
-        <translation>Orden creciente por ancho</translation>
+        <translation>Ordenar por crescimento em largura</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/Filter.cpp" line="38"/>
         <source>Order by increasing height</source>
-        <translation>Orden creciente por alto</translation>
+        <translation>Ordenar por crescimento em altura</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/Filter.cpp" line="39"/>
         <source>Order by decreasing deviation</source>
-        <translation>Orden decreciente de desviación</translation>
+        <translation>Ordenar por diminuição do desvio</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/Filter.cpp" line="45"/>
         <source>Select Content</source>
-        <translation>Seleccionar contenido</translation>
+        <translation>Seleccionar Conteúdo</translation>
     </message>
 </context>
 <context>
@@ -3630,43 +3667,43 @@ p, li { white-space: pre-wrap; }
     <message>
         <location filename="../core/filters/select_content/ImageView.cpp" line="45"/>
         <source>Use the context menu to enable / disable the content box. Hold Shift to drag a box. Use double-click on content to automatically adjust the content area.</source>
-        <translation>Use el menú contextual para habilitar / inhabilitar la caja de contenido. Mantenga pulsado Mayús. para arrastrar una caja. Use doble clic en contenidos para ajustar automáticamente el área de contenido.</translation>
+        <translation>Use o menu de contexto para ativar / desativar a caixa de conteúdo. Mantenha pressionada a tecla Shift para arrastar uma caixa. Clique duas vezes no conteúdo para ajustar automaticamente a área de conteúdo.</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ImageView.cpp" line="48"/>
         <source>Drag lines or corners to resize the content box.</source>
-        <translation>Arrastrar líneas o esquinas para cambiar el tamaño de la caja de contenido.</translation>
+        <translation>Arrastar linhas ou cantos para alterar o tamanho da caixa de conteúdo.</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ImageView.cpp" line="49"/>
         <source>Drag lines or corners to resize the page box.</source>
-        <translation>Arrastrar líneas o esquinas para cambiar el tamaño de la caja de página.</translation>
+        <translation>Arrastar linhas ou cantos para alterar o tamanho da caixa da página.</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ImageView.cpp" line="120"/>
         <source>Hold left mouse button to drag the content box.</source>
-        <translation>Mantener pulsado el botón izquierdo del ratón para arrastrar la caja de contenido.</translation>
+        <translation>Manter pressionado o botão esquerdo do rato para arrastar a caixa de conteúdo.</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ImageView.cpp" line="121"/>
         <location filename="../core/filters/select_content/ImageView.cpp" line="127"/>
         <source>Release left mouse button to finish dragging.</source>
-        <translation>Soltar el botón izquierdo del ratón para finalizar el arrastre.</translation>
+        <translation>Solte o botão esquerdo do rato para finalizar o arrasto.</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ImageView.cpp" line="126"/>
         <source>Hold left mouse button to drag the page box.</source>
-        <translation>Mantener pulsado el botón izquierdo del ratón para arrastrar la caja de página.</translation>
+        <translation>Manter pressionado o botão esquerdo do rato para arrastar a caixa de páginas.</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ImageView.cpp" line="149"/>
         <source>Create Content Box</source>
-        <translation>Crear caja de contenido</translation>
+        <translation>Criar caixa de conteúdo</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/ImageView.cpp" line="150"/>
         <source>Remove Content Box</source>
-        <translation>Eliminar caja de contenido</translation>
+        <translation>Elimiar a caixa de conteúdo</translation>
     </message>
 </context>
 <context>
@@ -3674,80 +3711,80 @@ p, li { white-space: pre-wrap; }
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="14"/>
         <source>Form</source>
-        <translation type="unfinished"></translation>
+        <translation>Formulário</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="26"/>
         <source>Page Box</source>
-        <translation type="unfinished">Caja de página</translation>
+        <translation>Caixa de Página</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="35"/>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="230"/>
         <source>Disable</source>
-        <translation type="unfinished">Inhabilitar</translation>
+        <translation>Desabilitar</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="51"/>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="214"/>
         <source>Auto</source>
-        <translation type="unfinished">Automático</translation>
+        <translation>Automático</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="64"/>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="243"/>
         <source>Manual</source>
-        <translation type="unfinished">Manual</translation>
+        <translation>Manual</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="80"/>
         <source>Options</source>
-        <translation type="unfinished">Opciones</translation>
+        <translation>Opções</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="101"/>
         <source>Shift with corners while they are in black. </source>
-        <translation type="unfinished">Cambiar con las esquinas mientras estén en negro. </translation>
+        <translation>Mudar com os cantos enquanto estão a preto. </translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="104"/>
         <source>Fine Tune Page Corners</source>
-        <translation type="unfinished">Ajuste fino de las esquinas de la página</translation>
+        <translation>Ajuste Fino dos Cantos da Página</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="141"/>
         <source>Width</source>
-        <translation type="unfinished">Ancho</translation>
+        <translation>Largura</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="148"/>
         <source>Height</source>
-        <translation type="unfinished">Alto</translation>
+        <translation>Altura</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="205"/>
         <source>Content Box</source>
-        <translation type="unfinished">Caja de contenido</translation>
+        <translation>Caixa de conteúdo</translation>
     </message>
     <message>
         <location filename="../core/filters/select_content/OptionsWidget.ui" line="274"/>
         <source>Apply to ...</source>
-        <translation type="unfinished">Aplicar a...</translation>
+        <translation>Aplicar a...</translation>
     </message>
 </context>
 <context>
     <name>page_layout::ApplyMarginsDialog</name>
     <message>
         <source>Source DPI</source>
-        <translation>DPI de origen</translation>
+        <translation>DPI de origem</translation>
     </message>
     <message>
         <source>Copy this page&apos;s horizontal source DPI to the target pages.</source>
-        <translation>Copiar el DPI horizontal de origen de esta página a las páginas de destino.</translation>
+        <translation>Copiar o DPI horizontal de origem desta página para as páginas de destino.</translation>
     </message>
     <message>
         <source>Copy this page&apos;s vertical source DPI to the target pages.</source>
-        <translation>Copiar el DPI vertical de origen de esta página a las páginas de destino.</translation>
+        <translation>Copiar o DPI vertical de origem desta página para as páginas de destino.</translation>
     </message>
 </context>
 </TS>

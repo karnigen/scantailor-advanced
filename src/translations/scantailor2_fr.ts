@@ -5,7 +5,7 @@
     <name>AboutDialog</name>
     <message>
         <location filename="../app/AboutDialog.ui" line="14"/>
-        <source>ScanTailor Advanced</source>
+        <source>ScanTailor 2</source>
         <translatorcomment>Software name was not translated at all, neither was any of its related versions (universal, plus, etc).</translatorcomment>
         <translation></translation>
     </message>
@@ -76,8 +76,8 @@
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="151"/>
-        <source>Lead Developer of Advanced version</source>
-        <translation>Développeur principale de la version Advanced</translation>
+        <source>Lead Developer</source>
+        <translation>Développeur principal</translation>
     </message>
     <message>
         <location filename="../app/AboutDialog.ui" line="158"/>
@@ -1197,8 +1197,8 @@ Pour la déterminer, exécuter le traitement de toutes les images à l&apos;éta
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1616"/>
-        <source>%2 - ScanTailor Advanced [%1bit]</source>
-        <translation>%2 - ScanTailor Advanced [%1bit]</translation>
+        <source>%2 - ScanTailor 2 [%1bit]</source>
+        <translation>%2 - ScanTailor 2 [%1bit]</translation>
     </message>
     <message>
         <location filename="../app/MainWindow.cpp" line="1675"/>

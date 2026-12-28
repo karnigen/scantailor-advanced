@@ -75,31 +75,31 @@ jobs:
         id: package
         run: |
           set -euo pipefail
-          app="build-macos/scantailor-advanced.app"
+          app="build-macos/scantailor2.app"
           translations="$app/Contents/Resources/translations"
           mkdir -p "$translations"
-          for qm in build-macos/scantailor-advanced_*.qm; do
+          for qm in build-macos/scantailor2_*.qm; do
             name="${qm##*/}"
-            cp "$qm" "$translations/scantailor_${name#scantailor-advanced_}"
+            cp "$qm" "$translations/scantailor_${name#scantailor2_}"
           done
           "$QT_ROOT_DIR/bin/macdeployqt" "$app"
           test -f "$app/Contents/PlugIns/platforms/libqcocoa.dylib"
           codesign --verify --deep --strict "$app"
-          ditto -c -k --sequesterRsrc --keepParent "$app" "build-macos/scantailor-advanced-${{ steps.build-info.outputs.id }}-macos-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "build-macos/scantailor2-${{ steps.build-info.outputs.id }}-macos-arm64.zip"
 
       - name: Smoke test packaged application
         run: |
           set -euo pipefail
           test_dir="$(mktemp -d "$RUNNER_TEMP/scantailor-test.XXXXXX")"
-          ditto -x -k "build-macos/scantailor-advanced-${{ steps.build-info.outputs.id }}-macos-arm64.zip" "$test_dir"
-          app="$test_dir/scantailor-advanced.app"
+          ditto -x -k "build-macos/scantailor2-${{ steps.build-info.outputs.id }}-macos-arm64.zip" "$test_dir"
+          app="$test_dir/scantailor2.app"
           codesign --verify --deep --strict "$app"
           mv "$QT_ROOT_DIR" "$QT_ROOT_DIR.hidden"
           trap 'mv "$QT_ROOT_DIR.hidden" "$QT_ROOT_DIR"' EXIT
           env -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u DYLD_LIBRARY_PATH \
-            "$app/Contents/MacOS/scantailor-advanced" --help
+            "$app/Contents/MacOS/scantailor2" --help
           env -u QT_PLUGIN_PATH -u QML2_IMPORT_PATH -u DYLD_LIBRARY_PATH \
-            swift - "$app/Contents/MacOS/scantailor-advanced" <<'SWIFT'
+            swift - "$app/Contents/MacOS/scantailor2" <<'SWIFT'
           import CoreGraphics
           import Foundation
 
@@ -156,6 +156,6 @@ jobs:
         if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         uses: actions/upload-artifact@v5
         with:
-          name: scantailor-advanced-${{ steps.build-info.outputs.id }}-macos-arm64
-          path: build-macos/scantailor-advanced-${{ steps.build-info.outputs.id }}-macos-arm64.zip
+          name: scantailor2-${{ steps.build-info.outputs.id }}-macos-arm64
+          path: build-macos/scantailor2-${{ steps.build-info.outputs.id }}-macos-arm64.zip
           if-no-files-found: error

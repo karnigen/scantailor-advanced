@@ -1,9 +1,9 @@
 {
-  "id": "org.scantailor.Advanced",
+  "id": "io.github.karnigen.ScanTailor2",
   "runtime": "org.kde.Platform",
   "runtime-version": "6.11",
   "sdk": "org.kde.Sdk",
-  "command": "scantailor-advanced",
+  "command": "scantailor2",
   "finish-args": [
     "--share=ipc",
     "--socket=fallback-x11",
@@ -50,7 +50,7 @@
       ]
     },
     {
-      "name": "scantailor-advanced",
+      "name": "scantailor2",
       "buildsystem": "cmake-ninja",
       "builddir": true,
       "config-opts": [
@@ -59,10 +59,10 @@
         "-DINSTALL_FLATPAK_METAINFO=ON"
       ],
       "post-install": [
-        "mv /app/share/applications/scantailor-advanced.desktop /app/share/applications/org.scantailor.Advanced.desktop",
-        "sed -i 's/^Icon=scantailor-advanced$/Icon=org.scantailor.Advanced/' /app/share/applications/org.scantailor.Advanced.desktop",
-        "mv /app/share/icons/hicolor/scalable/apps/scantailor-advanced.svg /app/share/icons/hicolor/scalable/apps/org.scantailor.Advanced.svg",
-        "for qm in /app/share/scantailor-advanced/translations/scantailor-advanced_*.qm; do mv \"$qm\" \"${qm%/*}/scantailor_${qm##*scantailor-advanced_}\"; done"
+        "mv /app/share/applications/scantailor2.desktop /app/share/applications/io.github.karnigen.ScanTailor2.desktop",
+        "sed -i 's/^Icon=scantailor2$/Icon=io.github.karnigen.ScanTailor2/' /app/share/applications/io.github.karnigen.ScanTailor2.desktop",
+        "mv /app/share/icons/hicolor/scalable/apps/scantailor2.svg /app/share/icons/hicolor/scalable/apps/io.github.karnigen.ScanTailor2.svg",
+        "for qm in /app/share/scantailor2/translations/scantailor2_*.qm; do mv \"$qm\" \"${qm%/*}/scantailor_${qm##*scantailor2_}\"; done"
       ],
       "sources": [
         {

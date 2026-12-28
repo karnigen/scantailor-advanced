@@ -72,28 +72,28 @@ jobs:
         working-directory: build
         run: |
           cpack -G RPM
-          mv scantailor*.rpm "scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64.rpm"
+          mv scantailor*.rpm "scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64.rpm"
 
       - name: Upload RPM artifact
         if: ${{ inputs.package == 'rpm' || inputs.package == 'all' }}
         uses: actions/upload-artifact@v5
         with:
-          name: scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64-rpm
-          path: build/scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64.rpm
+          name: scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64-rpm
+          path: build/scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64.rpm
           if-no-files-found: error
 
       - name: Build DEB package
         if: ${{ inputs.package == 'deb' || inputs.package == 'all' }}
         run: |
           ./scripts/build/build-deb.sh -y build
-          mv "scantailor-advanced_${{ steps.build-info.outputs.version }}_amd64.deb" "scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64.deb"
+          mv "scantailor2_${{ steps.build-info.outputs.version }}_amd64.deb" "scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64.deb"
 
       - name: Upload DEB artifact
         if: ${{ inputs.package == 'deb' || inputs.package == 'all' }}
         uses: actions/upload-artifact@v5
         with:
-          name: scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64-deb
-          path: scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64.deb
+          name: scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64-deb
+          path: scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64.deb
           if-no-files-found: error
 
       - name: Download linuxdeploy
@@ -114,15 +114,15 @@ jobs:
           ../linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
             --plugin qt \
-            -e AppDir/usr/bin/scantailor-advanced \
+            -e AppDir/usr/bin/scantailor2 \
             --output appimage
           OUT=$(ls -1 *.AppImage 2>/dev/null | head -1)
-          mv "$OUT" "../scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64.AppImage"
+          mv "$OUT" "../scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64.AppImage"
 
       - name: Upload AppImage artifact
         if: ${{ inputs.package == 'appimage' || inputs.package == 'all' }}
         uses: actions/upload-artifact@v5
         with:
-          name: scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64-appimage
-          path: scantailor-advanced-${{ steps.build-info.outputs.id }}-linux-x86_64.AppImage
+          name: scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64-appimage
+          path: scantailor2-${{ steps.build-info.outputs.id }}-linux-x86_64.AppImage
           if-no-files-found: error

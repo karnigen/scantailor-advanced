@@ -1,4 +1,4 @@
-# ScanTailor Advanced
+# ScanTailor 2
 
 ## Description
 
@@ -11,7 +11,7 @@ It performs operations such as:
   - ... and others. 
   
 You give it raw scans, and you get pages ready to be printed or assembled into a PDF 
-or [DjVu](http://elpa.gnu.org/packages/djvu.html) file. ScanTailor Advanced also provides local Tesseract OCR and can export
+or [DjVu](http://elpa.gnu.org/packages/djvu.html) file. ScanTailor 2 also provides local Tesseract OCR and can export
 the Output pages as a multi-page searchable PDF.
 
 ## Current workflow
@@ -33,6 +33,10 @@ Page Number Check keeps the original preview and search regions so that they can
 ## Building
 
 For build requirements, package workflows, and local instructions, see [Building and packaging](docs/building.md). For test instructions, see [TESTING.md](TESTING.md).
+
+## Configuration migration
+
+On first launch, ScanTailor 2 copies settings and profiles from the previous default configuration directory to the new one without overwriting existing files. The original directory is left intact. If copying fails, the application continues using it and displays a warning.
 
 ## Documentation
 

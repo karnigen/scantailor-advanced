@@ -1,4 +1,4 @@
-# Testing Guide (ScanTailor Advanced)
+# Testing Guide (ScanTailor 2)
 
 ## Running unit tests
 
