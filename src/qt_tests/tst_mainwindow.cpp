@@ -43,6 +43,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QColor>
 #include <QComboBox>
 #include <QContextMenuEvent>
@@ -1072,6 +1073,64 @@ void TestMainWindowAsync::processingIndicatorPreservesUnderlyingContent() {
   container.show();
   QCoreApplication::processEvents();
   QCOMPARE(container.grab().toImage().pixelColor(5, 5), backgroundColor);
+}
+
+void TestMainWindowAsync::thumbnailContextMenuCopiesInputAndOutputPaths() {
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString inputDirectory = directory.filePath(QStringLiteral("input"));
+  const QString projectDirectory = directory.filePath(QStringLiteral("project"));
+  const QString outputDirectory = directory.filePath(QStringLiteral("output"));
+  QVERIFY(QDir().mkpath(inputDirectory));
+  QVERIFY(QDir().mkpath(projectDirectory));
+  QVERIFY(QDir().mkpath(outputDirectory));
+
+  QImage image(100, 120, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QString inputPath = QDir(inputDirectory).filePath(QStringLiteral("scan.png"));
+  QVERIFY(image.save(inputPath));
+  const QString projectPath = QDir(projectDirectory).filePath(QStringLiteral("project.ScanTailor"));
+  const QString outputPath = QDir(outputDirectory).filePath(QStringLiteral("scan.tif"));
+  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(inputPath)),
+                                                ImageMetadata(image.size(), Dpi(300, 300)), 1, false, false)};
+
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(outputDirectory), core::toFileSystemPath(projectPath));
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
+  const PageInfo page = window.allPages().pageAt(0);
+  const QDir projectDir(projectDirectory);
+
+  const auto copyPath = [&window, &page](const QString& actionName) {
+    bool actionTriggered = false;
+    QTimer::singleShot(0, &window, [&window, &actionTriggered, actionName] {
+      if (QAction* action = window.findChild<QAction*>(actionName)) {
+        actionTriggered = true;
+        action->trigger();
+      }
+      if (QMenu* menu = window.findChild<QMenu*>(QStringLiteral("thumbnailContextMenu"))) {
+        menu->close();
+      }
+    });
+    window.pageContextMenuRequested(page, QPoint(0, 0), true);
+    return std::pair<bool, QString>{actionTriggered, QApplication::clipboard()->text()};
+  };
+
+  const auto [inputAbsoluteTriggered, inputAbsolute] = copyPath(QStringLiteral("thumbnailCopyInputPathAbsolute"));
+  QVERIFY(inputAbsoluteTriggered);
+  QCOMPARE(inputAbsolute, QFileInfo(inputPath).absoluteFilePath());
+  const auto [inputRelativeTriggered, inputRelative]
+      = copyPath(QStringLiteral("thumbnailCopyInputPathProjectRelative"));
+  QVERIFY(inputRelativeTriggered);
+  QCOMPARE(inputRelative, projectDir.relativeFilePath(QFileInfo(inputPath).absoluteFilePath()));
+  const auto [outputAbsoluteTriggered, outputAbsolute] = copyPath(QStringLiteral("thumbnailCopyOutputPathAbsolute"));
+  QVERIFY(outputAbsoluteTriggered);
+  QCOMPARE(outputAbsolute, QFileInfo(outputPath).absoluteFilePath());
+  const auto [outputRelativeTriggered, outputRelative]
+      = copyPath(QStringLiteral("thumbnailCopyOutputPathProjectRelative"));
+  QVERIFY(outputRelativeTriggered);
+  QCOMPARE(outputRelative, projectDir.relativeFilePath(QFileInfo(outputPath).absoluteFilePath()));
 }
 
 void TestMainWindowAsync::keyboardShortcutsShowConciseStageNames() {

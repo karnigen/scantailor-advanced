@@ -17,6 +17,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDebug>
@@ -1529,12 +1530,45 @@ void MainWindow::pageContextMenuRequested(const PageInfo& pageInfo_, const QPoin
 
   // Parent widget helps correct multi-monitor placement (issue #75).
   QMenu menu(thumbView);
+  menu.setObjectName(QStringLiteral("thumbnailContextMenu"));
 
   auto& iconProvider = IconProvider::getInstance();
   QAction* insBefore = menu.addAction(iconProvider.getIcon("insert-before"), tr("Insert before ..."));
   insBefore->setToolTip(tr("Add input images before the selected page."));
   QAction* insAfter = menu.addAction(iconProvider.getIcon("insert-after"), tr("Insert after ..."));
   insAfter->setToolTip(tr("Add input images after the selected page."));
+
+  menu.addSeparator();
+
+  const QString inputPath = QFileInfo(core::toQString(pageInfo.imageId().filePath())).absoluteFilePath();
+  const QString outputPath = core::toQString(m_outFileNameGen.filePathFor(pageInfo.id()));
+  const bool hasProjectFile = !m_projectFile.empty();
+  const QString projectDirectory
+      = hasProjectFile ? QFileInfo(core::toQString(m_projectFile)).absolutePath() : QString();
+  const QDir projectDir(projectDirectory);
+  const auto addPathActions
+      = [this, &menu, &projectDir, hasProjectFile](const QString& title, const QString& menuName, const QString& path,
+                                                   const QString& actionPrefix) {
+          QMenu* pathMenu = menu.addMenu(title);
+          pathMenu->setObjectName(menuName);
+          QAction* absolute = pathMenu->addAction(tr("Copy absolute path"));
+          absolute->setObjectName(actionPrefix + QStringLiteral("Absolute"));
+          connect(absolute, &QAction::triggered, this, [path] { QApplication::clipboard()->setText(path); });
+          QAction* relative = pathMenu->addAction(tr("Copy path relative to project file"));
+          relative->setObjectName(actionPrefix + QStringLiteral("ProjectRelative"));
+          relative->setEnabled(hasProjectFile);
+          relative->setToolTip(hasProjectFile ? tr("Relative to the directory containing the .ScanTailor file.")
+                                              : tr("Save the project to enable project-relative paths."));
+          if (hasProjectFile) {
+            const QString relativePath = projectDir.relativeFilePath(path);
+            connect(relative, &QAction::triggered, this,
+                    [relativePath] { QApplication::clipboard()->setText(relativePath); });
+          }
+        };
+  addPathActions(tr("Input file path"), QStringLiteral("thumbnailInputPathMenu"), inputPath,
+                 QStringLiteral("thumbnailCopyInputPath"));
+  addPathActions(tr("Output file path"), QStringLiteral("thumbnailOutputPathMenu"), outputPath,
+                 QStringLiteral("thumbnailCopyOutputPath"));
 
   menu.addSeparator();
 

@@ -52,6 +52,7 @@ class TestMainWindowAsync : public QObject {
   void updateProjectDpiMetadataMarksProjectModified();
   void fixDpiDialogPersistsProjectDpiOnAccept();
   void processingIndicatorPreservesUnderlyingContent();
+  void thumbnailContextMenuCopiesInputAndOutputPaths();
   void batchProcessingBenchmark();
   void saveRegionSignalDoesNotDuplicateAfterOptionsWidgetReinstall();
   void pageNumberOcrIndicatorIgnoresPageProcessing();
