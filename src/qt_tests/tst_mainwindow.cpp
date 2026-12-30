@@ -1088,10 +1088,14 @@ void TestMainWindowAsync::thumbnailContextMenuCopiesInputAndOutputPaths() {
   QImage image(100, 120, QImage::Format_RGB32);
   image.fill(Qt::white);
   const QString inputPath = QDir(inputDirectory).filePath(QStringLiteral("scan.png"));
+  const QString secondInputPath = QDir(inputDirectory).filePath(QStringLiteral("next.png"));
   QVERIFY(image.save(inputPath));
+  QVERIFY(image.save(secondInputPath));
   const QString projectPath = QDir(projectDirectory).filePath(QStringLiteral("project.ScanTailor"));
   const QString outputPath = QDir(outputDirectory).filePath(QStringLiteral("scan.tif"));
   const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(inputPath)),
+                                                ImageMetadata(image.size(), Dpi(300, 300)), 1, false, false),
+                                      ImageInfo(ImageId(core::toFileSystemPath(secondInputPath)),
                                                 ImageMetadata(image.size(), Dpi(300, 300)), 1, false, false)};
 
   MainWindow window;
@@ -1100,7 +1104,44 @@ void TestMainWindowAsync::thumbnailContextMenuCopiesInputAndOutputPaths() {
                             core::toFileSystemPath(outputDirectory), core::toFileSystemPath(projectPath));
   QTRY_VERIFY_WITH_TIMEOUT(window.m_workerThreadPool->isIdle(), 10000);
   const PageInfo page = window.allPages().pageAt(0);
+  const PageInfo secondPage = window.allPages().pageAt(1);
   const QDir projectDir(projectDirectory);
+  QVERIFY(window.m_thumbSequence->setSelection(page.id()));
+
+  bool singleInsertBeforeExists = false;
+  bool singleInsertAfterExists = false;
+  QString singleInsertBeforeText;
+  QTimer::singleShot(0, &window, [&] {
+    if (QMenu* menu = window.findChild<QMenu*>(QStringLiteral("thumbnailContextMenu"))) {
+      if (QAction* action = menu->findChild<QAction*>(QStringLiteral("thumbnailInsertBefore"))) {
+        singleInsertBeforeExists = true;
+        singleInsertBeforeText = action->text();
+      }
+      singleInsertAfterExists = menu->findChild<QAction*>(QStringLiteral("thumbnailInsertAfter")) != nullptr;
+      menu->close();
+    }
+  });
+  window.pageContextMenuRequested(page, QPoint(0, 0), true);
+  QVERIFY(singleInsertBeforeExists && singleInsertAfterExists);
+  QCOMPARE(singleInsertBeforeText, QStringLiteral("Insert before scan.png…"));
+
+  QString insertDialogTitle;
+  QTimer dialogTimer;
+  connect(&dialogTimer, &QTimer::timeout, &window, [&] {
+    if (QFileDialog* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+      insertDialogTitle = dialog->windowTitle();
+      dialog->reject();
+    }
+  });
+  dialogTimer.start(10);
+  QTimer::singleShot(5000, &window, [&] {
+    if (QFileDialog* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+      dialog->reject();
+    }
+  });
+  window.showInsertFileDialog(BEFORE, page);
+  dialogTimer.stop();
+  QCOMPARE(insertDialogTitle, QStringLiteral("Files to insert before scan.png"));
 
   const auto copyPath = [&window, &page](const QString& actionName) {
     bool actionTriggered = false;
@@ -1131,6 +1172,21 @@ void TestMainWindowAsync::thumbnailContextMenuCopiesInputAndOutputPaths() {
       = copyPath(QStringLiteral("thumbnailCopyOutputPathProjectRelative"));
   QVERIFY(outputRelativeTriggered);
   QCOMPARE(outputRelative, projectDir.relativeFilePath(QFileInfo(outputPath).absoluteFilePath()));
+
+  QVERIFY(window.m_thumbSequence->setSelection(page.id()));
+  QVERIFY(window.m_thumbSequence->setSelection(secondPage.id(), ThumbnailSequence::KEEP_SELECTION));
+  QCOMPARE(window.m_thumbSequence->selectedItems().size(), std::size_t(2));
+  bool multiInsertBeforeExists = true;
+  bool multiInsertAfterExists = true;
+  QTimer::singleShot(0, &window, [&] {
+    if (QMenu* menu = window.findChild<QMenu*>(QStringLiteral("thumbnailContextMenu"))) {
+      multiInsertBeforeExists = menu->findChild<QAction*>(QStringLiteral("thumbnailInsertBefore")) != nullptr;
+      multiInsertAfterExists = menu->findChild<QAction*>(QStringLiteral("thumbnailInsertAfter")) != nullptr;
+      menu->close();
+    }
+  });
+  window.pageContextMenuRequested(page, QPoint(0, 0), true);
+  QVERIFY(!multiInsertBeforeExists && !multiInsertAfterExists);
 }
 
 void TestMainWindowAsync::keyboardShortcutsShowConciseStageNames() {

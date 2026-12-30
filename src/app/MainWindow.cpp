@@ -209,6 +209,18 @@ QString menuTitleWithoutMnemonic(const QString& title, QChar* mnemonic = nullptr
   return visibleTitle;
 }
 
+QString insertTargetLabel(const PageInfo& pageInfo) {
+  const ImageId& imageId = pageInfo.imageId();
+  QString label = QFileInfo(core::toQString(imageId.filePath())).fileName();
+  if (imageId.isMultiPageFile()) {
+    label += QCoreApplication::translate("MainWindow", " (page %1)").arg(imageId.page());
+  }
+  if (pageInfo.id().subPage() != PageId::SINGLE_PAGE) {
+    label += QCoreApplication::translate("MainWindow", " (%1)").arg(pageInfo.id().subPageAsString());
+  }
+  return label;
+}
+
 bool runExporterWithProgress(
     QProgressDialog& progress,
     const std::function<bool(const ProcessedPagesExporter::ProgressCallback&, QString*)>& exportOperation,
@@ -1533,12 +1545,20 @@ void MainWindow::pageContextMenuRequested(const PageInfo& pageInfo_, const QPoin
   menu.setObjectName(QStringLiteral("thumbnailContextMenu"));
 
   auto& iconProvider = IconProvider::getInstance();
-  QAction* insBefore = menu.addAction(iconProvider.getIcon("insert-before"), tr("Insert before ..."));
-  insBefore->setToolTip(tr("Add input images before the selected page."));
-  QAction* insAfter = menu.addAction(iconProvider.getIcon("insert-after"), tr("Insert after ..."));
-  insAfter->setToolTip(tr("Add input images after the selected page."));
-
-  menu.addSeparator();
+  QAction* insBefore = nullptr;
+  QAction* insAfter = nullptr;
+  if (m_thumbSequence->selectedItems().size() == 1) {
+    const QString targetLabel = insertTargetLabel(pageInfo);
+    QString escapedTargetLabel = targetLabel;
+    escapedTargetLabel.replace(QLatin1Char('&'), QStringLiteral("&&"));
+    insBefore = menu.addAction(iconProvider.getIcon("insert-before"), tr("Insert before %1…").arg(escapedTargetLabel));
+    insBefore->setObjectName(QStringLiteral("thumbnailInsertBefore"));
+    insBefore->setToolTip(tr("Add input images before %1.").arg(targetLabel));
+    insAfter = menu.addAction(iconProvider.getIcon("insert-after"), tr("Insert after %1…").arg(escapedTargetLabel));
+    insAfter->setObjectName(QStringLiteral("thumbnailInsertAfter"));
+    insAfter->setToolTip(tr("Add input images after %1.").arg(targetLabel));
+    menu.addSeparator();
+  }
 
   const QString inputPath = QFileInfo(core::toQString(pageInfo.imageId().filePath())).absoluteFilePath();
   const QString outputPath = core::toQString(m_outFileNameGen.filePathFor(pageInfo.id()));
@@ -1577,9 +1597,9 @@ void MainWindow::pageContextMenuRequested(const PageInfo& pageInfo_, const QPoin
 
   QAction* action = menu.exec(screenPos);
   if (action == insBefore) {
-    showInsertFileDialog(BEFORE, pageInfo.imageId());
+    showInsertFileDialog(BEFORE, pageInfo);
   } else if (action == insAfter) {
-    showInsertFileDialog(AFTER, pageInfo.imageId());
+    showInsertFileDialog(AFTER, pageInfo);
   } else if (action == remove) {
     showRemovePagesDialog(m_thumbSequence->selectedItems());
   }
@@ -1595,7 +1615,7 @@ void MainWindow::pastLastPageContextMenuRequested(const QPoint& screenPos) {
   insertHere->setToolTip(tr("Add input images at the end of the project."));
 
   if (menu.exec(screenPos)) {
-    showInsertFileDialog(BEFORE, ImageId());
+    showInsertFileDialog(BEFORE, PageInfo());
   }
 }
 
@@ -5015,12 +5035,13 @@ bool MainWindow::saveProjectWithFeedback(const std::filesystem::path& projectFil
 }
 
 /**
- * Note: showInsertFileDialog(BEFORE, ImageId()) is legal and means inserting at the end.
+ * Note: showInsertFileDialog(BEFORE, PageInfo()) is legal and means inserting at the end.
  */
-void MainWindow::showInsertFileDialog(BeforeOrAfter beforeOrAfter, const ImageId& existing) {
+void MainWindow::showInsertFileDialog(BeforeOrAfter beforeOrAfter, const PageInfo& existingPage) {
   if (isBatchProcessingInProgress() || !isProjectLoaded()) {
     return;
   }
+  const ImageId& existing = existingPage.imageId();
   // We need to filter out files already in project (issue #88: use normalized paths so
   // dialog and project paths compare correctly when project already has images).
   class ProxyModel : public QSortFilterProxyModel {
@@ -5068,7 +5089,11 @@ void MainWindow::showInsertFileDialog(BeforeOrAfter beforeOrAfter, const ImageId
   if (dialogDir.isEmpty() || !QDir(dialogDir).exists()) {
     dialogDir = QDir::homePath();
   }
-  auto dialog = std::make_unique<QFileDialog>(this, tr("Files to insert"), dialogDir);
+  const QString dialogTitle
+      = existing.isNull() ? tr("Files to insert")
+                          : (beforeOrAfter == BEFORE ? tr("Files to insert before %1") : tr("Files to insert after %1"))
+                                .arg(insertTargetLabel(existingPage));
+  auto dialog = std::make_unique<QFileDialog>(this, dialogTitle, dialogDir);
   dialog->setFileMode(QFileDialog::ExistingFiles);
   dialog->setOption(QFileDialog::DontUseNativeDialog, true);
   dialog->setProxyModel(new ProxyModel(*m_pages));

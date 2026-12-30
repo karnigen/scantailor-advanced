@@ -419,7 +419,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   bool saveProjectWithFeedback(const std::filesystem::path& projectFile);
 
-  void showInsertFileDialog(BeforeOrAfter beforeOrAfter, const ImageId& existing);
+  void showInsertFileDialog(BeforeOrAfter beforeOrAfter, const PageInfo& existingPage);
 
   void showRemovePagesDialog(const std::set<PageId>& pages);
 
