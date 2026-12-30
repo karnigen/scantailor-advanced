@@ -62,6 +62,45 @@ TEST_CASE("Document OCR converts docTR JSON geometry and validates its input", "
   CHECK(result.paragraphs.isEmpty());
 }
 
+TEST_CASE("Document OCR splits a docTR text block at paragraph-sized line gaps", "[document-ocr]") {
+  const QByteArray json = R"({
+    "pages": [{"dimensions":[200,100], "blocks":[
+      {"geometry":[[0.05,0.05],[0.95,0.4]], "lines":[
+        {"geometry":[[0.1,0.1],[0.9,0.15]], "words":[
+          {"value":"first", "confidence":0.9, "geometry":[[0.1,0.1],[0.9,0.15]]}
+        ]},
+        {"geometry":[[0.1,0.16],[0.9,0.21]], "words":[
+          {"value":"line", "confidence":0.9, "geometry":[[0.1,0.16],[0.9,0.21]]}
+        ]},
+        {"geometry":[[0.1,0.25],[0.9,0.3]], "words":[
+          {"value":"next", "confidence":0.9, "geometry":[[0.1,0.25],[0.9,0.3]]}
+        ]},
+        {"geometry":[[0.1,0.31],[0.9,0.36]], "words":[
+          {"value":"paragraph", "confidence":0.9, "geometry":[[0.1,0.31],[0.9,0.36]]}
+        ]}
+      ]}
+    ]}]
+  })";
+  document_ocr::OcrModelResult result;
+  QString error;
+  REQUIRE(document_ocr::parseDoctrJson(json, QSize(100, 200), result, error));
+  REQUIRE(result.paragraphs.size() == 2);
+
+  const auto& first = result.paragraphs[0];
+  CHECK(first.block == 0);
+  CHECK(first.box == QRect(10, 20, 80, 22));
+  REQUIRE(first.lines.size() == 2);
+  CHECK(first.lines[0].words.first().text == QStringLiteral("first"));
+  CHECK(first.lines[1].words.first().text == QStringLiteral("line"));
+
+  const auto& second = result.paragraphs[1];
+  CHECK(second.block == 0);
+  CHECK(second.box == QRect(10, 50, 80, 22));
+  REQUIRE(second.lines.size() == 2);
+  CHECK(second.lines[0].words.first().text == QStringLiteral("next"));
+  CHECK(second.lines[1].words.first().text == QStringLiteral("paragraph"));
+}
+
 TEST_CASE("Document OCR parses PERO JSON without requiring word confidence", "[document-ocr]") {
   const QByteArray json = R"({
     "pero_info": {"version":"0.8.0"},
@@ -166,21 +205,27 @@ TEST_CASE("Document OCR runs the configured local docTR helper", "[document-ocr-
   if (executable.isEmpty()) {
     SKIP("Set SCANTAILOR_TEST_DOCTR to a locally configured docTR launcher.");
   }
-  constexpr const char* rows[]
-      = {"X...X...XXX...X......X.......XXX.", "X...X..X...X..X......X......X...X", "X...X..X...X..X......X......X...X",
-         "XXXXX..XXXXX..X......X......X...X", "X...X..X...X..X......X......X...X", "X...X..X...X..X......X......X...X",
-         "X...X..X...X..XXXXX..XXXXX...XXX."};
-  QImage image(500, 220, QImage::Format_RGB32);
-  image.fill(Qt::white);
-  QPainter painter(&image);
-  for (int y = 0; y < 7; ++y) {
-    for (int x = 0; rows[y][x]; ++x) {
-      if (rows[y][x] == 'X') {
-        painter.fillRect(100 + x * 8, 70 + y * 8, 8, 8, Qt::black);
+  const QString sampleImagePath = qEnvironmentVariable("SCANTAILOR_TEST_DOCTR_IMAGE");
+  QImage image;
+  if (!sampleImagePath.isEmpty()) {
+    REQUIRE(image.load(sampleImagePath));
+  } else {
+    constexpr const char* rows[] = {"X...X...XXX...X......X.......XXX.", "X...X..X...X..X......X......X...X",
+                                    "X...X..X...X..X......X......X...X", "XXXXX..XXXXX..X......X......X...X",
+                                    "X...X..X...X..X......X......X...X", "X...X..X...X..X......X......X...X",
+                                    "X...X..X...X..XXXXX..XXXXX...XXX."};
+    image = QImage(500, 220, QImage::Format_RGB32);
+    image.fill(Qt::white);
+    QPainter painter(&image);
+    for (int y = 0; y < 7; ++y) {
+      for (int x = 0; rows[y][x]; ++x) {
+        if (rows[y][x] == 'X') {
+          painter.fillRect(100 + x * 8, 70 + y * 8, 8, 8, Qt::black);
+        }
       }
     }
+    painter.end();
   }
-  painter.end();
   NullTaskStatus status;
   document_ocr::OcrModelResult result;
   QString error;
@@ -189,6 +234,9 @@ TEST_CASE("Document OCR runs the configured local docTR helper", "[document-ocr-
   REQUIRE(recognized);
   REQUIRE_FALSE(result.paragraphs.isEmpty());
   CHECK_FALSE(result.paragraphs.first().lines.first().words.isEmpty());
+  if (!sampleImagePath.isEmpty()) {
+    CHECK(result.paragraphs.size() > 1);
+  }
 }
 
 TEST_CASE("Document OCR preserves reading order, block identity and crop geometry") {

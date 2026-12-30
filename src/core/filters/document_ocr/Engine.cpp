@@ -127,6 +127,52 @@ QRect doctrBox(const QJsonValue& value, const QSize& size) {
   return {x, y, x2 - x, y2 - y};
 }
 
+void appendDoctrParagraphs(const Paragraph& block, QList<Paragraph>& paragraphs) {
+  if (block.lines.size() < 2) {
+    paragraphs.append(block);
+    return;
+  }
+
+  std::vector<int> lineHeights;
+  lineHeights.reserve(size_t(block.lines.size()));
+  for (const Line& line : block.lines) {
+    lineHeights.push_back(line.box.height());
+  }
+  std::sort(lineHeights.begin(), lineHeights.end());
+  const size_t middle = lineHeights.size() / 2;
+  const double medianLineHeight
+      = lineHeights.size() % 2 == 0 ? (lineHeights[middle - 1] + lineHeights[middle]) / 2.0 : lineHeights[middle];
+  // docTR blocks are layout regions, so large vertical line gaps approximate paragraph boundaries.
+  const double paragraphGapThreshold = medianLineHeight * 0.5;
+
+  QList<Paragraph> splitParagraphs;
+  Paragraph paragraph = block;
+  paragraph.lines.clear();
+  paragraph.box = {};
+  for (const Line& line : block.lines) {
+    if (!paragraph.lines.isEmpty()) {
+      const Line& previousLine = paragraph.lines.last();
+      const int verticalGap = line.box.y() - previousLine.box.y() - previousLine.box.height();
+      if (verticalGap > paragraphGapThreshold) {
+        splitParagraphs.append(std::move(paragraph));
+        paragraph = block;
+        paragraph.lines.clear();
+        paragraph.box = {};
+      }
+    }
+    paragraph.lines.append(line);
+    paragraph.box = paragraph.box.isEmpty() ? line.box : paragraph.box.united(line.box);
+  }
+
+  if (splitParagraphs.isEmpty()) {
+    paragraph.box = block.box;
+  }
+  splitParagraphs.append(std::move(paragraph));
+  for (Paragraph& splitParagraph : splitParagraphs) {
+    paragraphs.append(std::move(splitParagraph));
+  }
+}
+
 bool parseNormalizedJson(const QByteArray& json,
                          const QSize& rasterSize,
                          const QString& modelName,
@@ -230,7 +276,11 @@ bool parseNormalizedJson(const QByteArray& json,
       }
     }
     if (!paragraph.lines.isEmpty()) {
-      parsed.paragraphs.append(std::move(paragraph));
+      if (parsed.model == QStringLiteral("doctr")) {
+        appendDoctrParagraphs(paragraph, parsed.paragraphs);
+      } else {
+        parsed.paragraphs.append(std::move(paragraph));
+      }
     }
   }
   result = std::move(parsed);
