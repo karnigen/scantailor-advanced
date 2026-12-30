@@ -1649,6 +1649,8 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   auto page = stored();
   QVERIFY(page);
   QVERIFY(!page->paragraphs.isEmpty());
+  QCOMPARE(document_ocr::modelAttemptStatus(*page, QStringLiteral("tesseract")),
+           document_ocr::OcrAttemptStatus::TextFound);
   const auto tesseract = page->modelResults.find(QStringLiteral("tesseract"));
   QVERIFY(tesseract != page->modelResults.end());
   QCOMPARE(tesseract->second.paragraphs.first().lines.first().words.first().text, QString("tesseract"));
@@ -1748,6 +1750,8 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(original->second.paragraphs.first().lines.first().words.first().text, QString("tesseract"));
   const auto alternative = withDoctr->modelResults.find(QStringLiteral("doctr"));
   QVERIFY(alternative != withDoctr->modelResults.end());
+  QCOMPARE(document_ocr::modelAttemptStatus(*withDoctr, QStringLiteral("doctr")),
+           document_ocr::OcrAttemptStatus::TextFound);
   QCOMPARE(alternative->second.geometryKey, withDoctr->geometryKey);
   QCOMPARE(alternative->second.paragraphs.first().lines.first().words.first().text, QString("alternativa"));
   editor()->setActiveModel(QStringLiteral("doctr"));
@@ -1779,6 +1783,33 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
       afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
       QString("alternativa"));
   QCOMPARE(afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.size(), 2);
+  const QByteArray noTextDoctrJson
+      = QStringLiteral(R"({"doctr_info":{"version":"test","detection_model":"det","recognition_model":"cs"},)"
+                       R"("pages":[{"dimensions":[%1,%2],"blocks":[]}]})")
+            .arg(afterDoctrBatch->rasterSize.height())
+            .arg(afterDoctrBatch->rasterSize.width())
+            .toUtf8();
+  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nprintf '%s' '" + noTextDoctrJson + "' > \"$3\"\n"));
+  window.requestDocumentOcrRecognition({ocrPageId}, document_ocr::OutputModel::DocTR, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  const auto afterEmptyDoctr = stored();
+  QVERIFY(afterEmptyDoctr);
+  QCOMPARE(document_ocr::modelAttemptStatus(*afterEmptyDoctr, QStringLiteral("doctr")),
+           document_ocr::OcrAttemptStatus::NoText);
+  QCOMPARE(afterEmptyDoctr->modelResults.at(QStringLiteral("doctr")).paragraphs.size(), 2);
+
+  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nexit 1\n"));
+  window.requestDocumentOcrRecognition({ocrPageId}, document_ocr::OutputModel::DocTR, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 1);
+  const auto afterFailedDoctr = stored();
+  QVERIFY(afterFailedDoctr);
+  QCOMPARE(document_ocr::modelAttemptStatus(*afterFailedDoctr, QStringLiteral("doctr")),
+           document_ocr::OcrAttemptStatus::Failed);
+  QCOMPARE(afterFailedDoctr->modelResults.at(QStringLiteral("doctr")).paragraphs.size(), 2);
+  QVERIFY(writeExecutable(tools.doctr, "#!/bin/sh\nprintf '%s' '" + json.toUtf8() + "' > \"$3\"\n"));
 
   const QByteArray peroJson
       = QStringLiteral(R"({"pero_info":{"version":"test"},"pages":[{"dimensions":[%1,%2],"blocks":[)"
@@ -1801,6 +1832,8 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(invocationCount(peroInvocationLog), qint64(1));
   const auto withPero = stored();
   QVERIFY(withPero);
+  QCOMPARE(document_ocr::modelAttemptStatus(*withPero, QStringLiteral("pero")),
+           document_ocr::OcrAttemptStatus::TextFound);
   QCOMPARE(withPero->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
   QCOMPARE(withPero->modelResults.at(QStringLiteral("pero")).model, QStringLiteral("pero"));
   QCOMPARE(withPero->modelResults.at(QStringLiteral("pero")).paragraphs.first().lines.first().words.first().text,
@@ -1841,6 +1874,8 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(noTesseractPage);
   QVERIFY(noTesseractPage->paragraphs.isEmpty());
   QCOMPARE(noTesseractPage->lastOcrAttempt, document_ocr::OcrAttemptStatus::NoText);
+  QCOMPARE(document_ocr::modelAttemptStatus(*noTesseractPage, QStringLiteral("tesseract")),
+           document_ocr::OcrAttemptStatus::NoText);
 
   updatesBeforeNavigation = pageContextUpdateCount;
   old = editor();
@@ -1867,6 +1902,8 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   const auto doctrOnlyPage = window.m_stages->documentOcrFilter()->pageData(secondOcrPageId);
   QVERIFY(doctrOnlyPage);
   QCOMPARE(doctrOnlyPage->lastOcrAttempt, document_ocr::OcrAttemptStatus::NoText);
+  QCOMPARE(document_ocr::modelAttemptStatus(*doctrOnlyPage, QStringLiteral("doctr")),
+           document_ocr::OcrAttemptStatus::TextFound);
   QVERIFY(doctrOnlyPage->paragraphs.isEmpty());
   QVERIFY(doctrOnlyPage->modelResults.find(QStringLiteral("doctr")) != doctrOnlyPage->modelResults.end());
   QVERIFY(!doctrOnlyPage->outputModel);
@@ -1915,8 +1952,10 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   auto* outputStatistics = window.findChild<QLabel*>(QStringLiteral("documentOcrConfirmationStats"));
   QVERIFY(outputStatistics);
   const QString outputStatisticsHtml = outputStatistics->text();
-  QVERIFY(outputStatisticsHtml.contains(QStringLiteral("Output: Tesseract")));
+  QVERIFY(outputStatisticsHtml.contains(QStringLiteral("<th align=\"right\">Tesseract</th>")));
   QVERIFY(outputStatisticsHtml.contains(QStringLiteral("<a href=\"output-doctr\"")));
+  QVERIFY(outputStatisticsHtml.contains(QStringLiteral("href=\"text-tesseract\"")));
+  QVERIFY(outputStatisticsHtml.contains(QStringLiteral("href=\"text-doctr\"")));
   QVERIFY(outputStatisticsHtml.contains(QStringLiteral(">2</a>")));
   const auto appliedDoctr = stored();
   QVERIFY(appliedDoctr && appliedDoctr->outputModel);

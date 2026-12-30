@@ -1926,10 +1926,13 @@ void MainWindow::refreshFilterStatuses() {
   const auto documentOcrFilter = m_stages->documentOcrFilter();
   for (const PageInfo& page : pages) {
     const auto pageData = documentOcrFilter->pageData(page.id());
-    if (pageData && pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::Failed) {
+    const QString outputModel = pageData ? document_ocr::outputModelId(document_ocr::outputModelForPage(*pageData))
+                                         : QStringLiteral("tesseract");
+    if (pageData
+        && document_ocr::modelAttemptStatus(*pageData, outputModel) == document_ocr::OcrAttemptStatus::Failed) {
       statuses.record(FilterStatusCollector::Stage::DocumentOcr, page.id(), FilterStatusCollector::Level::Error,
                       filterStatusText("Document OCR failed."));
-    } else if (!pageData || pageData->paragraphs.isEmpty() || !pageData->confirmed || pageData->stale) {
+    } else if (!pageData || !document_ocr::hasCurrentOutputText(*pageData) || !pageData->confirmed) {
       statuses.record(FilterStatusCollector::Stage::DocumentOcr, page.id(), FilterStatusCollector::Level::Attention,
                       filterStatusText("Current OCR text is missing or unconfirmed."));
     } else {
@@ -2701,6 +2704,7 @@ void MainWindow::updateDocumentOcrConfirmationStats() {
   document_ocr::ProjectStatistics statistics;
   statistics.totalPages = static_cast<std::size_t>(pages.numPages());
   const auto filter = m_stages->documentOcrFilter();
+  const QStringList modelIds{QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")};
   std::size_t pageNumber = 0;
   for (const PageInfo& page : pages) {
     const document_ocr::StatisticsPage statisticsPage{page.id(), ++pageNumber};
@@ -2714,26 +2718,29 @@ void MainWindow::updateDocumentOcrConfirmationStats() {
     } else {
       statistics.pagesUsingTesseractOutput.push_back(statisticsPage);
     }
-    if (pageData && !pageData->paragraphs.isEmpty()) {
-      statistics.pagesWithText.push_back(statisticsPage);
+    for (const QString& model : modelIds) {
+      auto& modelStats = statistics.modelStatistics[model];
+      const bool hasText = pageData && document_ocr::hasModelText(*pageData, model);
+      if (hasText) {
+        modelStats.pagesWithText.push_back(statisticsPage);
+      } else {
+        modelStats.pagesWithoutText.push_back(statisticsPage);
+      }
+      const document_ocr::OcrAttemptStatus attempt = pageData ? document_ocr::modelAttemptStatus(*pageData, model)
+                                                              : document_ocr::OcrAttemptStatus::NotAttempted;
+      if (!hasText && attempt == document_ocr::OcrAttemptStatus::NotAttempted) {
+        modelStats.pagesNotRun.push_back(statisticsPage);
+      } else if (attempt == document_ocr::OcrAttemptStatus::NoText) {
+        (hasText ? modelStats.noTextAttemptsWithText : modelStats.pagesFoundNoText).push_back(statisticsPage);
+      } else if (attempt == document_ocr::OcrAttemptStatus::Failed) {
+        (hasText ? modelStats.failedAttemptsWithText : modelStats.failedPagesWithoutText).push_back(statisticsPage);
+      }
+    }
+    if (pageData && !document_ocr::outputParagraphs(*pageData).isEmpty()) {
       if (pageData->confirmed) {
         statistics.confirmedPages.push_back(statisticsPage);
       } else {
         statistics.pagesAwaitingReview.push_back(statisticsPage);
-      }
-      if (pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NoText) {
-        statistics.noTextAttemptsWithText.push_back(statisticsPage);
-      } else if (pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::Failed) {
-        statistics.failedAttemptsWithText.push_back(statisticsPage);
-      }
-    } else {
-      statistics.pagesWithoutTesseractText.push_back(statisticsPage);
-      if (!pageData || pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NotAttempted) {
-        statistics.pagesNotRun.push_back(statisticsPage);
-      } else if (pageData->lastOcrAttempt == document_ocr::OcrAttemptStatus::NoText) {
-        statistics.pagesWithoutText.push_back(statisticsPage);
-      } else {
-        statistics.failedPagesWithoutText.push_back(statisticsPage);
       }
     }
   }

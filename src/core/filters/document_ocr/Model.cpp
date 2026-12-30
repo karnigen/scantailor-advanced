@@ -307,6 +307,36 @@ bool readModelResult(const QDomElement& element, OcrModelResult& result) {
   }
   return true;
 }
+
+QString attemptStatusName(const OcrAttemptStatus status) {
+  switch (status) {
+    case OcrAttemptStatus::NotAttempted:
+      return QStringLiteral("not-attempted");
+    case OcrAttemptStatus::TextFound:
+      return QStringLiteral("text-found");
+    case OcrAttemptStatus::NoText:
+      return QStringLiteral("no-text");
+    case OcrAttemptStatus::Failed:
+      return QStringLiteral("failed");
+  }
+  return {};
+}
+
+std::optional<OcrAttemptStatus> parseAttemptStatus(const QString& value) {
+  if (value == QStringLiteral("not-attempted")) {
+    return OcrAttemptStatus::NotAttempted;
+  }
+  if (value == QStringLiteral("text-found")) {
+    return OcrAttemptStatus::TextFound;
+  }
+  if (value == QStringLiteral("no-text")) {
+    return OcrAttemptStatus::NoText;
+  }
+  if (value == QStringLiteral("failed")) {
+    return OcrAttemptStatus::Failed;
+  }
+  return std::nullopt;
+}
 }  // namespace
 
 void preserveCurrentModelResult(Page& page) {
@@ -340,6 +370,46 @@ void preserveCurrentModelResult(Page& page) {
 
 bool hasOcrResult(const Page& page) {
   return !page.paragraphs.isEmpty() || !page.modelResults.empty();
+}
+
+bool hasModelText(const Page& page, const QString& model) {
+  if (model == QStringLiteral("tesseract")) {
+    if (!page.paragraphs.isEmpty()) {
+      return true;
+    }
+    for (const auto& entry : page.modelResults) {
+      if (entry.first.startsWith(model) && !entry.second.paragraphs.isEmpty()) {
+        return true;
+      }
+    }
+    return false;
+  }
+  const auto result = page.modelResults.find(model);
+  return result != page.modelResults.end() && !result->second.paragraphs.isEmpty();
+}
+
+OcrAttemptStatus modelAttemptStatus(const Page& page, const QString& model) {
+  if (model == QStringLiteral("tesseract")) {
+    if (page.lastOcrAttempt != OcrAttemptStatus::NotAttempted) {
+      return page.lastOcrAttempt;
+    }
+  } else {
+    const auto attempt = page.modelAttempts.find(model);
+    if (attempt != page.modelAttempts.end()) {
+      return attempt->second;
+    }
+  }
+  return hasModelText(page, model) ? OcrAttemptStatus::TextFound : OcrAttemptStatus::NotAttempted;
+}
+
+void setModelAttemptStatus(Page& page, const QString& model, const OcrAttemptStatus status) {
+  if (model == QStringLiteral("tesseract")) {
+    page.lastOcrAttempt = status;
+  } else if (status == OcrAttemptStatus::NotAttempted) {
+    page.modelAttempts.erase(model);
+  } else {
+    page.modelAttempts.insert_or_assign(model, status);
+  }
 }
 
 QString outputModelId(const OutputModel model) {
@@ -533,6 +603,16 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
   } else if (page.lastOcrAttempt == OcrAttemptStatus::Failed) {
     root.setAttribute("last-ocr-attempt", QStringLiteral("failed"));
   }
+  if (!page.modelAttempts.empty()) {
+    auto attempts = doc.createElement("ocr-attempts");
+    for (const auto& entry : page.modelAttempts) {
+      auto attempt = doc.createElement("attempt");
+      attempt.setAttribute("model", entry.first);
+      attempt.setAttribute("status", attemptStatusName(entry.second));
+      attempts.appendChild(attempt);
+    }
+    root.appendChild(attempts);
+  }
   if (!page.rasterSize.isEmpty()) {
     root.setAttribute("raster-width", page.rasterSize.width());
     root.setAttribute("raster-height", page.rasterSize.height());
@@ -599,6 +679,17 @@ std::optional<Page> fromXml(const QDomElement& root) {
   } else if (!lastOcrAttempt.isEmpty()) {
     return std::nullopt;
   }
+  const auto attempts = root.firstChildElement("ocr-attempts");
+  for (auto attempt = attempts.firstChildElement("attempt"); !attempt.isNull();
+       attempt = attempt.nextSiblingElement("attempt")) {
+    const QString model = attempt.attribute("model");
+    const auto status = parseAttemptStatus(attempt.attribute("status"));
+    if ((model != QStringLiteral("doctr") && model != QStringLiteral("pero")) || !status
+        || page.modelAttempts.find(model) != page.modelAttempts.end()) {
+      return std::nullopt;
+    }
+    page.modelAttempts.emplace(model, *status);
+  }
   if (!readParagraphs(root, page.paragraphs)) {
     return std::nullopt;
   }
@@ -629,8 +720,13 @@ std::optional<Page> fromXml(const QDomElement& root) {
     }
     page.modelResults.emplace(result.model, std::move(result));
   }
-  if (page.lastOcrAttempt == OcrAttemptStatus::TextFound && page.paragraphs.isEmpty()) {
+  if (page.lastOcrAttempt == OcrAttemptStatus::TextFound && !hasModelText(page, QStringLiteral("tesseract"))) {
     return std::nullopt;
+  }
+  for (const auto& entry : page.modelAttempts) {
+    if (entry.second == OcrAttemptStatus::TextFound && !hasModelText(page, entry.first)) {
+      return std::nullopt;
+    }
   }
   if (page.geometryKey.isEmpty() && hasOcrResult(page)) {
     return std::nullopt;

@@ -7,6 +7,7 @@
 #include <QStringList>
 
 #include <cstddef>
+#include <map>
 #include <vector>
 
 #include "FilterOptionsWidget.h"
@@ -26,20 +27,24 @@ struct StatisticsPage {
   std::size_t pageNumber = 0;
 };
 
+struct ModelStatistics {
+  std::vector<StatisticsPage> pagesWithText;
+  std::vector<StatisticsPage> pagesWithoutText;
+  std::vector<StatisticsPage> pagesNotRun;
+  std::vector<StatisticsPage> pagesFoundNoText;
+  std::vector<StatisticsPage> failedPagesWithoutText;
+  std::vector<StatisticsPage> noTextAttemptsWithText;
+  std::vector<StatisticsPage> failedAttemptsWithText;
+};
+
 struct ProjectStatistics {
   std::size_t totalPages = 0;
   std::vector<StatisticsPage> pagesUsingTesseractOutput;
   std::vector<StatisticsPage> pagesUsingDoctrOutput;
   std::vector<StatisticsPage> pagesUsingPeroOutput;
-  std::vector<StatisticsPage> pagesWithText;
   std::vector<StatisticsPage> confirmedPages;
   std::vector<StatisticsPage> pagesAwaitingReview;
-  std::vector<StatisticsPage> pagesWithoutTesseractText;
-  std::vector<StatisticsPage> pagesNotRun;
-  std::vector<StatisticsPage> pagesWithoutText;
-  std::vector<StatisticsPage> failedPagesWithoutText;
-  std::vector<StatisticsPage> noTextAttemptsWithText;
-  std::vector<StatisticsPage> failedAttemptsWithText;
+  std::map<QString, ModelStatistics> modelStatistics;
 };
 
 class OptionsWidget : public FilterOptionsWidget {

@@ -115,6 +115,8 @@ TEST_CASE("Document OCR persists independent raw results and editable correction
   pero.paragraphs = tesseract.paragraphs;
   pero.paragraphs.first().lines.first().words.first().text = QStringLiteral("PERO");
   page.modelResults.emplace(pero.model, pero);
+  setModelAttemptStatus(page, QStringLiteral("doctr"), OcrAttemptStatus::NoText);
+  setModelAttemptStatus(page, QStringLiteral("pero"), OcrAttemptStatus::Failed);
 
   QDomDocument doc;
   doc.appendChild(toXml(page, doc));
@@ -125,6 +127,10 @@ TEST_CASE("Document OCR persists independent raw results and editable correction
   CHECK(*restored->outputModel == OutputModel::DocTR);
   CHECK(outputParagraphs(*restored).first().lines.first().words.first().text == QStringLiteral("číslo"));
   CHECK(hasCurrentOutputText(*restored));
+  CHECK(hasModelText(*restored, QStringLiteral("tesseract")));
+  CHECK(modelAttemptStatus(*restored, QStringLiteral("tesseract")) == OcrAttemptStatus::TextFound);
+  CHECK(modelAttemptStatus(*restored, QStringLiteral("doctr")) == OcrAttemptStatus::NoText);
+  CHECK(modelAttemptStatus(*restored, QStringLiteral("pero")) == OcrAttemptStatus::Failed);
   const auto& original = restored->modelResults.at(QStringLiteral("tesseract"));
   CHECK(original.paragraphs.first().lines.first().words.first().text == QStringLiteral("číslo"));
   const auto& alternative = restored->modelResults.at(QStringLiteral("doctr"));
@@ -135,6 +141,13 @@ TEST_CASE("Document OCR persists independent raw results and editable correction
   CHECK(*alternative.paragraphs.first().lines.first().words.first().confidence == 0.91);
   CHECK(restored->modelResults.at(QStringLiteral("pero")).paragraphs.first().lines.first().words.first().text
         == QStringLiteral("PERO"));
+  QDomDocument invalidAttempts;
+  invalidAttempts.appendChild(toXml(page, invalidAttempts));
+  invalidAttempts.documentElement()
+      .firstChildElement("ocr-attempts")
+      .firstChildElement("attempt")
+      .setAttribute("status", QStringLiteral("unknown"));
+  CHECK_FALSE(fromXml(invalidAttempts.documentElement()));
   Page tesseractOutput = *restored;
   tesseractOutput.outputModel = OutputModel::Tesseract;
   CHECK(outputParagraphs(tesseractOutput).first().lines.first().words.first().text == QStringLiteral("opraveno"));

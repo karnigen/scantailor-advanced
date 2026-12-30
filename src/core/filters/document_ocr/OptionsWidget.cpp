@@ -43,6 +43,38 @@ int wordBoxCount(const OcrModelResult& result) {
   }
   return count;
 }
+
+const std::vector<StatisticsPage>* modelStatisticsPages(const ProjectStatistics& statistics,
+                                                        const QString& model,
+                                                        const QString& category) {
+  const auto engine = statistics.modelStatistics.find(model);
+  if (engine == statistics.modelStatistics.end()) {
+    return nullptr;
+  }
+  const ModelStatistics& values = engine->second;
+  if (category == QStringLiteral("text")) {
+    return &values.pagesWithText;
+  }
+  if (category == QStringLiteral("no-text")) {
+    return &values.pagesWithoutText;
+  }
+  if (category == QStringLiteral("not-run")) {
+    return &values.pagesNotRun;
+  }
+  if (category == QStringLiteral("no-text-found")) {
+    return &values.pagesFoundNoText;
+  }
+  if (category == QStringLiteral("failed")) {
+    return &values.failedPagesWithoutText;
+  }
+  if (category == QStringLiteral("no-text-retained")) {
+    return &values.noTextAttemptsWithText;
+  }
+  if (category == QStringLiteral("failed-retained")) {
+    return &values.failedAttemptsWithText;
+  }
+  return nullptr;
+}
 }  // namespace
 
 OptionsWidget::OptionsWidget()
@@ -174,8 +206,9 @@ OptionsWidget::OptionsWidget()
   m_confirmationStats->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
   m_confirmationStats->setWordWrap(true);
   m_confirmationStats->setToolTip(
-      tr("Pages without saved Tesseract text are split into not run, no text found, and failed.\n"
-         "A failed rerun can leave previous Tesseract text available.\n"
+      tr("For each engine, saved text and the latest attempt status are shown separately.\n"
+         "A no-text or failed rerun can leave previous text available.\n"
+         "Confirmation and review counts apply to the selected output.\n"
          "Click a category or count to choose a page."));
   statisticsLayout->addWidget(m_confirmationStats);
   m_statisticsGroup->hide();
@@ -276,44 +309,58 @@ void OptionsWidget::setProjectStatistics(ProjectStatistics statistics) {
   m_projectStatistics = std::move(statistics);
   const ProjectStatistics& stats = m_projectStatistics;
   const QString linkColor = QApplication::palette().color(QPalette::Link).name();
-  const auto statisticsRow = [&](const QString& label, const std::vector<StatisticsPage>& pages,
-                                 const QString& category, const bool prominent = false) {
-    QString labelHtml = label.toHtmlEscaped();
-    QString countHtml = QString::number(static_cast<qulonglong>(pages.size())).toHtmlEscaped();
-    if (prominent) {
-      labelHtml = QStringLiteral("<b><big>%1</big></b>").arg(labelHtml);
-      countHtml = QStringLiteral("<b><big>%1</big></b>").arg(countHtml);
+  const QStringList modelIds{QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")};
+  const QStringList modelNames{tr("Tesseract"), tr("docTR"), tr("PERO")};
+  const auto outputPages = [&stats](const QString& model) -> const std::vector<StatisticsPage>& {
+    if (model == QStringLiteral("tesseract")) {
+      return stats.pagesUsingTesseractOutput;
     }
+    if (model == QStringLiteral("doctr")) {
+      return stats.pagesUsingDoctrOutput;
+    }
+    return stats.pagesUsingPeroOutput;
+  };
+  const auto linkedCount = [&linkColor](const std::vector<StatisticsPage>& pages, const QString& category) {
+    QString count = QString::number(static_cast<qulonglong>(pages.size())).toHtmlEscaped();
     if (!pages.empty()) {
-      labelHtml = QStringLiteral("<a href=\"%1\" style=\"color:%2;\">%3</a>").arg(category, linkColor, labelHtml);
-      countHtml = QStringLiteral("<a href=\"%1\" style=\"color:%2;\">%3</a>").arg(category, linkColor, countHtml);
+      count = QStringLiteral("<a href=\"%1\" style=\"color:%2;\">%3</a>").arg(category, linkColor, count);
     }
-    return QStringLiteral("<tr><td>%1</td><td align=\"right\">%2</td></tr>").arg(labelHtml, countHtml);
+    return count;
+  };
+  const auto modelRow = [&](const QString& label, const QString& category) {
+    QStringList cells{QStringLiteral("<td>%1</td>").arg(label.toHtmlEscaped())};
+    for (const QString& model : modelIds) {
+      const auto* pages
+          = category == QStringLiteral("output") ? &outputPages(model) : modelStatisticsPages(stats, model, category);
+      const std::vector<StatisticsPage> empty;
+      cells.append(QStringLiteral("<td align=\"right\">%1</td>")
+                       .arg(linkedCount(pages ? *pages : empty, category == QStringLiteral("output")
+                                                                    ? QStringLiteral("output-%1").arg(model)
+                                                                    : QStringLiteral("%1-%2").arg(category, model))));
+    }
+    return QStringLiteral("<tr>%1</tr>").arg(cells.join(QString()));
+  };
+  const auto sharedRow = [&](const QString& label, const std::vector<StatisticsPage>& pages, const QString& category) {
+    return QStringLiteral("<tr><td>%1</td><td colspan=\"3\" align=\"right\">%2</td></tr>")
+        .arg(label.toHtmlEscaped(), linkedCount(pages, category));
   };
 
-  QStringList rows{
-      statisticsRow(tr("Output: Tesseract"), stats.pagesUsingTesseractOutput, QStringLiteral("output-tesseract")),
-      statisticsRow(tr("Output: docTR"), stats.pagesUsingDoctrOutput, QStringLiteral("output-doctr")),
-      statisticsRow(tr("Output: PERO"), stats.pagesUsingPeroOutput, QStringLiteral("output-pero")),
-      statisticsRow(tr("Tesseract text"), stats.pagesWithText, QStringLiteral("text"), true),
-      statisticsRow(tr("Confirmed"), stats.confirmedPages, QStringLiteral("confirmed")),
-      statisticsRow(tr("To review"), stats.pagesAwaitingReview, QStringLiteral("review")),
-      statisticsRow(tr("No Tesseract text"), stats.pagesWithoutTesseractText, QStringLiteral("no-text"), true),
-      statisticsRow(tr("Not run"), stats.pagesNotRun, QStringLiteral("not-run")),
-      statisticsRow(tr("Found none"), stats.pagesWithoutText, QStringLiteral("no-text-found")),
-      statisticsRow(tr("Failed"), stats.failedPagesWithoutText, QStringLiteral("failed"))};
-  if (!stats.noTextAttemptsWithText.empty()) {
-    rows.push_back(statisticsRow(tr("No-text rerun; earlier text retained"), stats.noTextAttemptsWithText,
-                                 QStringLiteral("no-text-retained")));
-  }
-  if (!stats.failedAttemptsWithText.empty()) {
-    rows.push_back(statisticsRow(tr("Failed rerun; earlier text retained"), stats.failedAttemptsWithText,
-                                 QStringLiteral("failed-retained")));
-  }
-  const QString tableHeader = QStringLiteral("<tr><th align=\"left\">%1</th><th align=\"right\">%2</th></tr>")
-                                  .arg(tr("Category").toHtmlEscaped(), tr("Count").toHtmlEscaped());
-  m_confirmationStats->setText(QStringLiteral("<table width=\"100%\" cellspacing=\"0\" cellpadding=\"1\">%1%2</table>")
-                                   .arg(tableHeader, rows.join(QString())));
+  QStringList rows{QStringLiteral("<tr><th align=\"left\">%1</th><th align=\"right\">%2</th>"
+                                  "<th align=\"right\">%3</th><th align=\"right\">%4</th></tr>")
+                       .arg(tr("Metric").toHtmlEscaped(), modelNames[0].toHtmlEscaped(), modelNames[1].toHtmlEscaped(),
+                            modelNames[2].toHtmlEscaped()),
+                   modelRow(tr("Output"), QStringLiteral("output")),
+                   modelRow(tr("Text"), QStringLiteral("text")),
+                   modelRow(tr("No text"), QStringLiteral("no-text")),
+                   modelRow(tr("Not run"), QStringLiteral("not-run")),
+                   modelRow(tr("Found none"), QStringLiteral("no-text-found")),
+                   modelRow(tr("Failed"), QStringLiteral("failed")),
+                   modelRow(tr("No-text rerun; earlier text retained"), QStringLiteral("no-text-retained")),
+                   modelRow(tr("Failed rerun; earlier text retained"), QStringLiteral("failed-retained")),
+                   sharedRow(tr("Confirmed"), stats.confirmedPages, QStringLiteral("confirmed")),
+                   sharedRow(tr("To review"), stats.pagesAwaitingReview, QStringLiteral("review"))};
+  m_confirmationStats->setText(
+      QStringLiteral("<table width=\"100%\" cellspacing=\"0\" cellpadding=\"1\">%1</table>").arg(rows.join(QString())));
   m_statisticsGroup->setVisible(stats.totalPages > 0);
 }
 
@@ -325,27 +372,27 @@ void OptionsWidget::showStatisticsPages(const QString& category) {
     pages = &m_projectStatistics.pagesUsingDoctrOutput;
   } else if (category == QStringLiteral("output-pero")) {
     pages = &m_projectStatistics.pagesUsingPeroOutput;
-  } else if (category == QStringLiteral("text")) {
-    pages = &m_projectStatistics.pagesWithText;
   } else if (category == QStringLiteral("confirmed")) {
     pages = &m_projectStatistics.confirmedPages;
   } else if (category == QStringLiteral("review")) {
     pages = &m_projectStatistics.pagesAwaitingReview;
-  } else if (category == QStringLiteral("no-text")) {
-    pages = &m_projectStatistics.pagesWithoutTesseractText;
-  } else if (category == QStringLiteral("not-run")) {
-    pages = &m_projectStatistics.pagesNotRun;
-  } else if (category == QStringLiteral("no-text-found")) {
-    pages = &m_projectStatistics.pagesWithoutText;
-  } else if (category == QStringLiteral("failed")) {
-    pages = &m_projectStatistics.failedPagesWithoutText;
-  } else if (category == QStringLiteral("no-text-retained")) {
-    pages = &m_projectStatistics.noTextAttemptsWithText;
-  } else if (category == QStringLiteral("failed-retained")) {
-    pages = &m_projectStatistics.failedAttemptsWithText;
   } else {
-    qWarning("Unknown Document OCR statistics category");
-    return;
+    const QStringList modelIds{QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")};
+    bool recognized = false;
+    for (const QString& model : modelIds) {
+      const QString suffix = QStringLiteral("-") + model;
+      if (!category.endsWith(suffix)) {
+        continue;
+      }
+      const QString metric = category.left(category.size() - suffix.size());
+      pages = modelStatisticsPages(m_projectStatistics, model, metric);
+      recognized = pages != nullptr;
+      break;
+    }
+    if (!recognized) {
+      qWarning("Unknown Document OCR statistics category");
+      return;
+    }
   }
   if (pages->empty()) {
     return;

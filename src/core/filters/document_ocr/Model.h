@@ -109,6 +109,7 @@ struct Page {
   int rasterDpiY = 0;
   RecognitionStatistics recognitionStatistics;
   std::map<QString, OcrModelResult> modelResults;
+  std::map<QString, OcrAttemptStatus> modelAttempts;
   std::optional<OutputModel> outputModel;
   OcrAttemptStatus lastOcrAttempt = OcrAttemptStatus::NotAttempted;
   bool confirmed = false;
@@ -118,6 +119,9 @@ struct Page {
 
 void preserveCurrentModelResult(Page& page);
 bool hasOcrResult(const Page& page);
+bool hasModelText(const Page& page, const QString& model);
+OcrAttemptStatus modelAttemptStatus(const Page& page, const QString& model);
+void setModelAttemptStatus(Page& page, const QString& model, OcrAttemptStatus status);
 OutputModel outputModelForPage(const Page& page);
 const QList<Paragraph>& outputParagraphs(const Page& page);
 bool hasCurrentOutputText(const Page& page);

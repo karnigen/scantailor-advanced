@@ -1079,29 +1079,39 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   statistics.pagesUsingTesseractOutput = {{notRunPage, 3}};
   statistics.pagesUsingDoctrOutput = {{noTextPage, 4}};
   statistics.pagesUsingPeroOutput = {{retainedTextPage, 5}};
-  statistics.pagesWithText = {{confirmedPage, 1}, {reviewPage, 2}, {retainedTextPage, 5}};
   statistics.confirmedPages = {{confirmedPage, 1}};
   statistics.pagesAwaitingReview = {{reviewPage, 2}, {retainedTextPage, 5}};
-  statistics.pagesWithoutTesseractText = {{notRunPage, 3}, {noTextPage, 4}};
-  statistics.pagesNotRun = {{notRunPage, 3}};
-  statistics.pagesWithoutText = {{noTextPage, 4}};
-  statistics.noTextAttemptsWithText = {{retainedTextPage, 5}};
+  auto& tesseractStats = statistics.modelStatistics[QStringLiteral("tesseract")];
+  tesseractStats.pagesWithText = {{confirmedPage, 1}, {reviewPage, 2}, {retainedTextPage, 5}};
+  tesseractStats.pagesWithoutText = {{notRunPage, 3}, {noTextPage, 4}};
+  tesseractStats.pagesNotRun = {{notRunPage, 3}};
+  tesseractStats.pagesFoundNoText = {{noTextPage, 4}};
+  tesseractStats.noTextAttemptsWithText = {{retainedTextPage, 5}};
+  auto& doctrStats = statistics.modelStatistics[QStringLiteral("doctr")];
+  doctrStats.pagesWithText = {{reviewPage, 2}};
+  doctrStats.pagesWithoutText = {{confirmedPage, 1}, {notRunPage, 3}, {noTextPage, 4}, {retainedTextPage, 5}};
+  doctrStats.pagesNotRun = {{confirmedPage, 1}, {notRunPage, 3}, {noTextPage, 4}, {retainedTextPage, 5}};
+  auto& peroStats = statistics.modelStatistics[QStringLiteral("pero")];
+  peroStats.pagesWithText = {{retainedTextPage, 5}};
+  peroStats.pagesWithoutText = {{confirmedPage, 1}, {reviewPage, 2}, {notRunPage, 3}, {noTextPage, 4}};
+  peroStats.pagesNotRun = peroStats.pagesWithoutText;
   options.setProjectStatistics(statistics);
   QVERIFY(!statisticsGroup->isHidden());
   const QString statisticsHtml = confirmationStats->text();
   QVERIFY(statisticsHtml.startsWith(QStringLiteral("<table")));
-  QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"left\">Category</th>")));
-  QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"right\">Count</th>")));
-  QVERIFY(statisticsHtml.contains(QStringLiteral("Output: Tesseract")));
-  QVERIFY(statisticsHtml.contains(QStringLiteral("Output: docTR")));
-  QVERIFY(statisticsHtml.contains(QStringLiteral("Output: PERO")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"left\">Metric</th>")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"right\">Tesseract</th>")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"right\">docTR</th>")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"right\">PERO</th>")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral(">Text</td>")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"review\"")));
-  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"no-text\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"no-text-tesseract\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"text-doctr\"")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"output-tesseract\"")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"output-doctr\"")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"output-pero\"")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("No-text rerun; earlier text retained")));
-  QVERIFY(!statisticsHtml.contains(QStringLiteral("href=\"failed\"")));
+  QVERIFY(!statisticsHtml.contains(QStringLiteral("href=\"failed-tesseract\"")));
 
   std::vector<PageId> navigatedPages;
   connect(&options, &FilterOptionsWidget::goToPage, &options,
@@ -1136,6 +1146,14 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   menu->actions().front()->trigger();
   QCOMPARE(navigatedPages.size(), std::size_t(3));
   QVERIFY(navigatedPages.back() == notRunPage);
+  delete menu;
+
+  menu = openCategory("text-doctr");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 1);
+  menu->actions().front()->trigger();
+  QCOMPARE(navigatedPages.size(), std::size_t(4));
+  QVERIFY(navigatedPages.back() == reviewPage);
   delete menu;
 
   checkbox->setChecked(true);

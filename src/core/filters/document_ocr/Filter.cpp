@@ -565,17 +565,17 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   status.throwIfCancelled();
   const bool forcedRecognition = m_forcedModel.has_value();
   const OutputModel model = m_forcedModel.value_or(m_request ? m_request->model : OutputModel::Tesseract);
+  const QString modelId = outputModelId(model);
   auto result = std::make_shared<Result>(m_filter, m_id, forcedRecognition);
   result->rasterExport = !m_rasterExportPath.isEmpty();
   if (m_batch && !forcedRecognition && !result->rasterExport) {
     return result;
   }
   result->page = m_page;
-  const bool fullPageAttempt
-      = model == OutputModel::Tesseract && (forcedRecognition || (m_request && m_request->paragraph < 0));
+  const bool fullPageAttempt = forcedRecognition || (m_request && m_request->paragraph < 0);
   const auto recordAttemptFailure = [&] {
     if (fullPageAttempt) {
-      result->page.lastOcrAttempt = OcrAttemptStatus::Failed;
+      setModelAttemptStatus(result->page, modelId, OcrAttemptStatus::Failed);
       result->changed = true;
     }
   };
@@ -695,11 +695,16 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           if (!recognizeDoctr(result->image.copy(region), executable, recognized, error, status)) {
             result->message = error;
             result->failed = true;
+            recordAttemptFailure();
           } else if (recognized.paragraphs.isEmpty()) {
             result->message = index < 0
                                   ? Filter::tr("docTR found no text. Existing results were kept.")
                                   : Filter::tr("docTR found no text in this paragraph. Existing results were kept.");
             result->skipped = forcedRecognition;
+            if (fullPageAttempt) {
+              setModelAttemptStatus(page, modelId, OcrAttemptStatus::NoText);
+              result->changed = true;
+            }
           } else {
             const Dpi dpi(Dpm(result->image));
             recognized.geometryKey = result->key;
@@ -710,6 +715,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
             if (index < 0) {
               preserveCurrentModelResult(page);
               results.insert_or_assign(outputModelId(model), std::move(recognized));
+              setModelAttemptStatus(page, modelId, OcrAttemptStatus::TextFound);
               page.geometryKey = result->key;
               page.rasterSize = result->image.size();
               page.rasterDpiX = dpi.horizontal();
@@ -759,9 +765,14 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
                            status)) {
           result->message = error;
           result->failed = true;
+          recordAttemptFailure();
         } else if (recognized.paragraphs.isEmpty()) {
           result->message = Filter::tr("PERO found no text. Existing results were kept.");
           result->skipped = forcedRecognition;
+          if (fullPageAttempt) {
+            setModelAttemptStatus(page, modelId, OcrAttemptStatus::NoText);
+            result->changed = true;
+          }
         } else {
           const bool selectPeroByDefault = !page.outputModel && !hasCurrentOutputText(page);
           const Dpi dpi(Dpm(result->image));
@@ -772,6 +783,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           recognized.elapsedMilliseconds = timer.elapsed();
           preserveCurrentModelResult(page);
           page.modelResults.insert_or_assign(outputModelId(model), std::move(recognized));
+          setModelAttemptStatus(page, modelId, OcrAttemptStatus::TextFound);
           if (selectPeroByDefault) {
             page.outputModel = OutputModel::Pero;
           }
@@ -802,7 +814,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         if (recognized.isEmpty()) {
           result->message = Filter::tr("No text was found. Existing text was kept.");
           if (index < 0) {
-            page.lastOcrAttempt = OcrAttemptStatus::NoText;
+            setModelAttemptStatus(page, modelId, OcrAttemptStatus::NoText);
             if (!page.paragraphs.isEmpty()) {
               preserveCurrentModelResult(page);
             }
@@ -837,7 +849,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
             page.model = QStringLiteral("tesseract");
             page.recognitionStatistics = statistics;
             page.hasRecognitionStatistics = true;
-            page.lastOcrAttempt = OcrAttemptStatus::TextFound;
+            setModelAttemptStatus(page, modelId, OcrAttemptStatus::TextFound);
             statisticsPersisted = true;
           } else {
             auto& target = page.paragraphs[index];
