@@ -33,13 +33,13 @@ OptionsWidget::OptionsWidget()
       m_paragraphGroup(new CollapsibleGroupBox(tr("Paragraph OCR"), this)),
       m_reviewGroup(new CollapsibleGroupBox(tr("Confirmation and export"), this)),
       m_statisticsGroup(new CollapsibleGroupBox(tr("Statistics"), this)),
-      m_recognize(new QPushButton(tr("Tesseract pages…"), this)),
-      m_recognizeDoctrPages(new QPushButton(tr("docTR pages…"), this)),
-      m_recognizePeroPages(new QPushButton(tr("PERO pages…"), this)),
+      m_recognize(new QPushButton(tr("Tesseract"), this)),
+      m_recognizeDoctrPages(new QPushButton(tr("docTR"), this)),
+      m_recognizePeroPages(new QPushButton(tr("PERO"), this)),
       m_projectLanguagesButton(new QPushButton(this)),
-      m_recognizePage(new QPushButton(tr("Tesseract this page"), this)),
-      m_recognizeDoctr(new QPushButton(tr("docTR this page"), this)),
-      m_recognizePero(new QPushButton(tr("PERO this page"), this)),
+      m_recognizePage(new QPushButton(tr("Tesseract"), this)),
+      m_recognizeDoctr(new QPushButton(tr("docTR"), this)),
+      m_recognizePero(new QPushButton(tr("PERO"), this)),
       m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
       m_exportRasters(new QPushButton(tr("Export PNG…"), this)),
@@ -59,9 +59,9 @@ OptionsWidget::OptionsWidget()
   auto* layout = new QVBoxLayout(this);
 
   m_pageGroup->setObjectName(QStringLiteral("documentOcrPageGroup"));
-  m_pageGroup->setToolTip(tr("Run full-page OCR or manage the language settings used for recognition."));
+  m_pageGroup->setToolTip(tr("Run full-page OCR with Tesseract, docTR, or PERO, or manage Tesseract languages."));
   auto* pageLayout = new QVBoxLayout(m_pageGroup);
-  auto* hint = new QLabel(tr("Document OCR runs one local Tesseract pass using Otsu thresholding."));
+  auto* hint = new QLabel(tr("Tesseract OCR uses one local pass with Otsu thresholding."));
   hint->setWordWrap(true);
   hint->setToolTip(tr("OCR is run locally; confirmed pages are skipped by the batch action."));
   pageLayout->addWidget(hint);
@@ -100,21 +100,27 @@ OptionsWidget::OptionsWidget()
   m_runStats->setMinimumHeight(3 * m_runStats->fontMetrics().lineSpacing() + 4);
   m_runStats->setToolTip(tr("Statistics from the latest full-page OCR run."));
   pageLayout->addWidget(m_projectLanguagesButton);
+  auto* currentPageLabel = new QLabel(tr("This page:"), m_pageGroup);
+  currentPageLabel->setObjectName(QStringLiteral("documentOcrThisPageLabel"));
+  pageLayout->addWidget(currentPageLabel);
   auto* pageRecognitionButtons = new QGridLayout;
   pageRecognitionButtons->setObjectName(QStringLiteral("documentOcrPageRecognitionButtons"));
   pageRecognitionButtons->setContentsMargins(0, 0, 0, 0);
   pageRecognitionButtons->setSpacing(6);
   pageRecognitionButtons->addWidget(m_recognizePage, 0, 0);
   pageRecognitionButtons->addWidget(m_recognizeDoctr, 0, 1);
-  pageRecognitionButtons->addWidget(m_recognizePero, 1, 0, 1, 2);
+  pageRecognitionButtons->addWidget(m_recognizePero, 0, 2);
   pageLayout->addLayout(pageRecognitionButtons);
+  auto* batchPagesLabel = new QLabel(tr("Choose pages:"), m_pageGroup);
+  batchPagesLabel->setObjectName(QStringLiteral("documentOcrBatchPagesLabel"));
+  pageLayout->addWidget(batchPagesLabel);
   auto* pageBatchRecognitionButtons = new QGridLayout;
   pageBatchRecognitionButtons->setObjectName(QStringLiteral("documentOcrBatchRecognitionButtons"));
   pageBatchRecognitionButtons->setContentsMargins(0, 0, 0, 0);
   pageBatchRecognitionButtons->setSpacing(6);
   pageBatchRecognitionButtons->addWidget(m_recognize, 0, 0);
   pageBatchRecognitionButtons->addWidget(m_recognizeDoctrPages, 0, 1);
-  pageBatchRecognitionButtons->addWidget(m_recognizePeroPages, 1, 0, 1, 2);
+  pageBatchRecognitionButtons->addWidget(m_recognizePeroPages, 0, 2);
   pageLayout->addLayout(pageBatchRecognitionButtons);
   pageLayout->addWidget(m_status);
   pageLayout->addWidget(m_review);
@@ -395,7 +401,7 @@ void OptionsWidget::setSelectedParagraph(const int selectedParagraph, QString se
 
 void OptionsWidget::refreshPageControls() {
   m_projectLanguagesButton->setText(
-      tr("Project OCR languages: %1…").arg(m_projectLanguages.isEmpty() ? tr("not set") : m_projectLanguages));
+      tr("Tesseract languages: %1…").arg(m_projectLanguages.isEmpty() ? tr("not set") : m_projectLanguages));
   m_projectLanguagesButton->setEnabled(m_hasPageContext && !m_recognitionActive && !m_installedLanguages.isEmpty());
   const bool locked = m_hasPageContext && m_page.confirmed;
   const OutputModel outputModel = m_hasPageContext ? outputModelForPage(m_page) : OutputModel::Tesseract;
