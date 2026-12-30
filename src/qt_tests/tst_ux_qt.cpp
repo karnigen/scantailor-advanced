@@ -652,6 +652,44 @@ void TestUxQt::testDocumentOcrControls() {
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrGptButton")));
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareButton")));
   QVERIFY(!editor.findChild<QCheckBox*>(QStringLiteral("documentOcrCompareOverlay")));
+
+  document_ocr::Page statisticsPage;
+  statisticsPage.geometryKey = QByteArrayLiteral("current-input");
+  statisticsPage.hasRecognitionStatistics = true;
+  statisticsPage.recognitionStatistics.otsuAttempted = true;
+  statisticsPage.recognitionStatistics.otsuBoxes = 2;
+  statisticsPage.recognitionStatistics.totalMilliseconds = 4700;
+  document_ocr::Paragraph tesseractParagraph;
+  tesseractParagraph.lines.append(document_ocr::Line{
+      QRect(0, 0, 20, 10),
+      0,
+      0,
+      {{QStringLiteral("one"), QRect(0, 0, 10, 10)}, {QStringLiteral("two"), QRect(10, 0, 10, 10)}}});
+  statisticsPage.paragraphs.append(tesseractParagraph);
+  const auto addModelResult = [&statisticsPage](const QString& model, const int wordCount, const qint64 elapsed) {
+    document_ocr::OcrModelResult result;
+    result.model = model;
+    result.geometryKey = statisticsPage.geometryKey;
+    result.elapsedMilliseconds = elapsed;
+    document_ocr::Paragraph paragraph;
+    document_ocr::Line line;
+    for (int i = 0; i < wordCount; ++i) {
+      line.words.append({QStringLiteral("word"), QRect(i * 10, 0, 10, 10)});
+    }
+    paragraph.lines.append(line);
+    result.paragraphs.append(paragraph);
+    statisticsPage.modelResults.emplace(model, std::move(result));
+  };
+  addModelResult(QStringLiteral("doctr"), 2, 1234);
+  addModelResult(QStringLiteral("pero"), 1, 46);
+  auto* runStatistics = options.findChild<QLabel*>(QStringLiteral("documentOcrRunStatistics"));
+  QVERIFY(runStatistics);
+  options.setPageContext(statisticsPage, QStringLiteral("ces"), {QStringLiteral("ces")}, -1,
+                         QStringLiteral("tesseract"), true, {});
+  QCOMPARE(runStatistics->text(),
+           QStringLiteral("Tesseract: 2 word boxes; 4.7 s.\n"
+                          "docTR: 2 word boxes; 1.2 s; a separate result is saved; Tesseract text was not changed.\n"
+                          "PERO: 1 word box; 46 ms; a separate result is saved; Tesseract text was not changed."));
 }
 
 void TestUxQt::testDocumentOcrComparisonIsReadOnly() {
