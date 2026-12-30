@@ -1150,7 +1150,7 @@ void TestMainWindowAsync::thumbnailContextMenuCopiesInputAndOutputPaths() {
         actionTriggered = true;
         action->trigger();
       }
-      if (QMenu* menu = window.findChild<QMenu*>(QStringLiteral("thumbnailContextMenu"))) {
+      for (QMenu* menu : window.findChildren<QMenu*>()) {
         menu->close();
       }
     });
@@ -1176,17 +1176,14 @@ void TestMainWindowAsync::thumbnailContextMenuCopiesInputAndOutputPaths() {
   QVERIFY(window.m_thumbSequence->setSelection(page.id()));
   QVERIFY(window.m_thumbSequence->setSelection(secondPage.id(), ThumbnailSequence::KEEP_SELECTION));
   QCOMPARE(window.m_thumbSequence->selectedItems().size(), std::size_t(2));
-  bool multiInsertBeforeExists = true;
-  bool multiInsertAfterExists = true;
-  QTimer::singleShot(0, &window, [&] {
-    if (QMenu* menu = window.findChild<QMenu*>(QStringLiteral("thumbnailContextMenu"))) {
-      multiInsertBeforeExists = menu->findChild<QAction*>(QStringLiteral("thumbnailInsertBefore")) != nullptr;
-      multiInsertAfterExists = menu->findChild<QAction*>(QStringLiteral("thumbnailInsertAfter")) != nullptr;
-      menu->close();
-    }
-  });
-  window.pageContextMenuRequested(page, QPoint(0, 0), true);
-  QVERIFY(!multiInsertBeforeExists && !multiInsertAfterExists);
+
+  const QString expectedInputPaths
+      = QStringList{QFileInfo(inputPath).absoluteFilePath(), QFileInfo(secondInputPath).absoluteFilePath()}.join(
+          QLatin1Char('\n'));
+  const auto [multiInputAbsoluteTriggered, multiInputAbsolute]
+      = copyPath(QStringLiteral("thumbnailCopyInputPathAbsolute"));
+  QVERIFY(multiInputAbsoluteTriggered);
+  QCOMPARE(multiInputAbsolute, expectedInputPaths);
 }
 
 void TestMainWindowAsync::keyboardShortcutsShowConciseStageNames() {

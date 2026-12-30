@@ -1540,6 +1540,18 @@ void MainWindow::pageContextMenuRequested(const PageInfo& pageInfo_, const QPoin
     goToPage(pageInfo.id());
   }
 
+  const std::set<PageId> selectedPageIds = m_thumbSequence->selectedItems();
+  std::vector<PageInfo> selectedPages;
+  const PageSequence projectPages = allPages();
+  for (const PageInfo& page : projectPages) {
+    if (selectedPageIds.find(page.id()) != selectedPageIds.end()) {
+      selectedPages.push_back(page);
+    }
+  }
+  if (selectedPages.empty()) {
+    selectedPages.push_back(pageInfo);
+  }
+
   // Parent widget helps correct multi-monitor placement (issue #75).
   QMenu menu(thumbView);
   menu.setObjectName(QStringLiteral("thumbnailContextMenu"));
@@ -1547,7 +1559,7 @@ void MainWindow::pageContextMenuRequested(const PageInfo& pageInfo_, const QPoin
   auto& iconProvider = IconProvider::getInstance();
   QAction* insBefore = nullptr;
   QAction* insAfter = nullptr;
-  if (m_thumbSequence->selectedItems().size() == 1) {
+  if (selectedPages.size() == 1) {
     const QString targetLabel = insertTargetLabel(pageInfo);
     QString escapedTargetLabel = targetLabel;
     escapedTargetLabel.replace(QLatin1Char('&'), QStringLiteral("&&"));
@@ -1560,35 +1572,61 @@ void MainWindow::pageContextMenuRequested(const PageInfo& pageInfo_, const QPoin
     menu.addSeparator();
   }
 
-  const QString inputPath = QFileInfo(core::toQString(pageInfo.imageId().filePath())).absoluteFilePath();
-  const QString outputPath = core::toQString(m_outFileNameGen.filePathFor(pageInfo.id()));
   const bool hasProjectFile = !m_projectFile.empty();
   const QString projectDirectory
       = hasProjectFile ? QFileInfo(core::toQString(m_projectFile)).absolutePath() : QString();
   const QDir projectDir(projectDirectory);
+  const bool multiplePagesSelected = selectedPages.size() > 1;
   const auto addPathActions
-      = [this, &menu, &projectDir, hasProjectFile](const QString& title, const QString& menuName, const QString& path,
-                                                   const QString& actionPrefix) {
+      = [this, &menu, &projectDir, &selectedPages, hasProjectFile, multiplePagesSelected](
+            const QString& title, const QString& menuName, const QString& actionPrefix, bool outputPath) {
+          QStringList paths;
+          for (const PageInfo& page : selectedPages) {
+            const QString path
+                = outputPath ? QFileInfo(core::toQString(m_outFileNameGen.filePathFor(page.id()))).absoluteFilePath()
+                             : QFileInfo(core::toQString(page.imageId().filePath())).absoluteFilePath();
+            paths.push_back(path);
+          }
+          paths.removeDuplicates();
+
           QMenu* pathMenu = menu.addMenu(title);
           pathMenu->setObjectName(menuName);
-          QAction* absolute = pathMenu->addAction(tr("Copy absolute path"));
+          const QString absoluteActionText
+              = multiplePagesSelected ? tr("Copy absolute paths for selected pages") : tr("Copy absolute path");
+          QAction* absolute = pathMenu->addAction(absoluteActionText);
           absolute->setObjectName(actionPrefix + QStringLiteral("Absolute"));
-          connect(absolute, &QAction::triggered, this, [path] { QApplication::clipboard()->setText(path); });
-          QAction* relative = pathMenu->addAction(tr("Copy path relative to project file"));
+          if (multiplePagesSelected) {
+            absolute->setToolTip(tr("Copies selected file paths, one per line. Duplicate paths are omitted."));
+          }
+          const QString absolutePaths = paths.join(QLatin1Char('\n'));
+          connect(absolute, &QAction::triggered, this,
+                  [absolutePaths] { QApplication::clipboard()->setText(absolutePaths); });
+
+          const QString relativeActionText = multiplePagesSelected
+                                                 ? tr("Copy paths relative to project file for selected pages")
+                                                 : tr("Copy path relative to project file");
+          QAction* relative = pathMenu->addAction(relativeActionText);
           relative->setObjectName(actionPrefix + QStringLiteral("ProjectRelative"));
           relative->setEnabled(hasProjectFile);
-          relative->setToolTip(hasProjectFile ? tr("Relative to the directory containing the .ScanTailor file.")
-                                              : tr("Save the project to enable project-relative paths."));
           if (hasProjectFile) {
-            const QString relativePath = projectDir.relativeFilePath(path);
+            QStringList relativePaths;
+            for (const QString& path : paths) {
+              relativePaths.push_back(projectDir.relativeFilePath(path));
+            }
+            const QString relativePathList = relativePaths.join(QLatin1Char('\n'));
             connect(relative, &QAction::triggered, this,
-                    [relativePath] { QApplication::clipboard()->setText(relativePath); });
+                    [relativePathList] { QApplication::clipboard()->setText(relativePathList); });
+            relative->setToolTip(multiplePagesSelected
+                                     ? tr("Copies selected file paths, one per line. Duplicate paths are omitted.")
+                                     : tr("Relative to the directory containing the .ScanTailor file."));
+          } else {
+            relative->setToolTip(tr("Save the project to enable project-relative paths."));
           }
         };
-  addPathActions(tr("Input file path"), QStringLiteral("thumbnailInputPathMenu"), inputPath,
-                 QStringLiteral("thumbnailCopyInputPath"));
-  addPathActions(tr("Output file path"), QStringLiteral("thumbnailOutputPathMenu"), outputPath,
-                 QStringLiteral("thumbnailCopyOutputPath"));
+  addPathActions(tr("Input file path"), QStringLiteral("thumbnailInputPathMenu"),
+                 QStringLiteral("thumbnailCopyInputPath"), false);
+  addPathActions(tr("Output file path"), QStringLiteral("thumbnailOutputPathMenu"),
+                 QStringLiteral("thumbnailCopyOutputPath"), true);
 
   menu.addSeparator();
 
