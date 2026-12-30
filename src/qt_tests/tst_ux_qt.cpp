@@ -686,10 +686,9 @@ void TestUxQt::testDocumentOcrControls() {
   QVERIFY(runStatistics);
   options.setPageContext(statisticsPage, QStringLiteral("ces"), {QStringLiteral("ces")}, -1,
                          QStringLiteral("tesseract"), true, {});
-  QCOMPARE(runStatistics->text(),
-           QStringLiteral("Tesseract: 2 word boxes; 4.7 s.\n"
-                          "docTR: 2 word boxes; 1.2 s; a separate result is saved; Tesseract text was not changed.\n"
-                          "PERO: 1 word box; 46 ms; a separate result is saved; Tesseract text was not changed."));
+  QCOMPARE(runStatistics->text(), QStringLiteral("Tesseract: 2 word boxes; 4.7 s.\n"
+                                                 "docTR: 2 word boxes; 1.2 s.\n"
+                                                 "PERO: 1 word box; 46 ms."));
 }
 
 void TestUxQt::testDocumentOcrComparisonIsReadOnly() {

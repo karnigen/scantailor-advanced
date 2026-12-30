@@ -746,7 +746,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
               page.rasterSize = result->image.size();
             }
             updateOcrStaleness(page, result->key);
-            result->message = index < 0 ? Filter::tr("docTR result saved separately. Tesseract text was not changed.")
+            result->message = index < 0 ? Filter::tr("docTR recognition completed.")
                                         : Filter::tr("Selected docTR paragraph updated.");
             result->changed = true;
           }
@@ -793,7 +793,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           page.rasterDpiY = dpi.vertical();
           page.confirmed = false;
           updateOcrStaleness(page, result->key);
-          result->message = Filter::tr("PERO result saved separately. Tesseract text was not changed.");
+          result->message = Filter::tr("PERO recognition completed.");
           result->changed = true;
         }
       }

@@ -519,22 +519,22 @@ void OptionsWidget::refreshPageControls() {
     const OcrModelResult& result = doctr->second;
     const int boxes = wordBoxCount(result);
     const QString boxLabel = boxes == 1 ? tr("word box") : tr("word boxes");
-    const QString savedMessage = result.geometryKey != m_page.geometryKey
-                                     ? tr("saved result is from a different OCR input")
-                                     : tr("a separate result is saved; Tesseract text was not changed");
-    statistics.append(
-        tr("docTR: %1 %2; %3; %4.").arg(boxes).arg(boxLabel, formatDuration(result.elapsedMilliseconds), savedMessage));
+    QString line = tr("docTR: %1 %2; %3.").arg(boxes).arg(boxLabel, formatDuration(result.elapsedMilliseconds));
+    if (result.geometryKey != m_page.geometryKey) {
+      line += tr(" (saved for a different OCR input)");
+    }
+    statistics.append(line);
   }
   const auto pero = m_page.modelResults.find(QStringLiteral("pero"));
   if (m_hasPageContext && pero != m_page.modelResults.end()) {
     const OcrModelResult& result = pero->second;
     const int boxes = wordBoxCount(result);
     const QString boxLabel = boxes == 1 ? tr("word box") : tr("word boxes");
-    const QString savedMessage = result.geometryKey != m_page.geometryKey
-                                     ? tr("saved result is from a different OCR input")
-                                     : tr("a separate result is saved; Tesseract text was not changed");
-    statistics.append(
-        tr("PERO: %1 %2; %3; %4.").arg(boxes).arg(boxLabel, formatDuration(result.elapsedMilliseconds), savedMessage));
+    QString line = tr("PERO: %1 %2; %3.").arg(boxes).arg(boxLabel, formatDuration(result.elapsedMilliseconds));
+    if (result.geometryKey != m_page.geometryKey) {
+      line += tr(" (saved for a different OCR input)");
+    }
+    statistics.append(line);
   }
   const QString runStatistics = statistics.join(QLatin1Char('\n'));
   m_runStats->setText(runStatistics);
