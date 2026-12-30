@@ -30,6 +30,7 @@ class Editor : public QWidget {
   void setActiveModel(const QString& model);
   void recognizePageFromOptions();
   void recognizeDoctrFromOptions();
+  void recognizePeroFromOptions();
   void editSelectedParagraphLanguages();
   void recognizeSelectedParagraph();
   void setPageConfirmed(bool confirmed);
@@ -37,6 +38,7 @@ class Editor : public QWidget {
  signals:
   void recognizePage(QString languages);
   void recognizeDoctr();
+  void recognizePero();
   void recognizeParagraph(int index, QString languages);
   void recognizeDoctrParagraph(int index);
   void edited(document_ocr::Page page);

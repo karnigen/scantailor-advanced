@@ -24,7 +24,7 @@ class ApplyDialog : public QDialog {
 
  public:
   enum class Purpose { Recognition, ApplyParameters, RasterExport };
-  enum class RecognitionMethod { Tesseract, DocTR };
+  enum class RecognitionMethod { Tesseract, DocTR, Pero };
 
   ApplyDialog(QWidget* parent,
               const PageId& currentPage,

@@ -11,6 +11,7 @@
 #include "ui_SettingsDialog.h"
 
 class QLabel;
+class QComboBox;
 class QLineEdit;
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -62,9 +63,12 @@ class SettingsDialog : public QDialog {
   QWidget* m_externalToolsTab = nullptr;
   ToolWidgets m_tesseractWidgets;
   ToolWidgets m_doctrWidgets;
+  ToolWidgets m_peroWidgets;
   ToolWidgets m_pdfImagesWidgets;
   ToolWidgets m_pdfToCairoWidgets;
   QLineEdit* m_tessdataEdit = nullptr;
+  QLineEdit* m_peroConfigEdit = nullptr;
+  QComboBox* m_peroDevice = nullptr;
   QPushButton* m_doctrStop = nullptr;
   ExternalToolSettings m_originalToolSettings;
   bool m_externalToolsChecked = false;

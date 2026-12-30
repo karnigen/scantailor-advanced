@@ -11,6 +11,7 @@
 #include <tiff.h>
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QFileDialog>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -274,6 +275,44 @@ void SettingsDialog::setupExternalTools() {
   m_doctrStop->setToolTip(tr("Stop the server if no other ScanTailor instance or OCR request is using it."));
   m_doctrWidgets.check->parentWidget()->layout()->addWidget(m_doctrStop);
   connect(m_doctrStop, &QPushButton::clicked, this, &SettingsDialog::stopDoctrServer);
+  addTool(tr("PERO OCR (optional)"), QStringLiteral("pero"), ExternalToolCheck::Tool::Pero, m_peroWidgets);
+  m_peroWidgets.executable->setPlaceholderText(tr("Path to the PERO launcher"));
+  m_peroWidgets.executable->setToolTip(tr("Path to the external PERO OCR launcher (for example, pero.sh)."));
+  m_peroWidgets.check->setText(tr("Test OCR"));
+  m_peroWidgets.check->setToolTip(tr("Run PERO OCR on a test image using the selected model and device."));
+  auto* peroGroup = m_peroWidgets.check->parentWidget();
+  auto* peroLayout = qobject_cast<QVBoxLayout*>(peroGroup->layout());
+  auto* configLayout = new QHBoxLayout;
+  auto* configLabel = new QLabel(tr("Model config:"), peroGroup);
+  m_peroConfigEdit = new QLineEdit(peroGroup);
+  m_peroConfigEdit->setObjectName(QStringLiteral("peroConfigEdit"));
+  m_peroConfigEdit->setPlaceholderText(tr("Select the PERO config.ini file"));
+  setPlaceholderPalette(m_peroConfigEdit);
+  configLabel->setBuddy(m_peroConfigEdit);
+  auto* configBrowse = new QPushButton(tr("Browse…"), peroGroup);
+  configLayout->addWidget(configLabel);
+  configLayout->addWidget(m_peroConfigEdit, 1);
+  configLayout->addWidget(configBrowse);
+  peroLayout->addLayout(configLayout);
+  connect(configBrowse, &QPushButton::clicked, this, [this]() {
+    const QString path
+        = QFileDialog::getOpenFileName(this, tr("Select PERO model configuration"), m_peroConfigEdit->text(),
+                                       tr("Configuration files (*.ini);;All files (*)"));
+    if (!path.isEmpty()) {
+      m_peroConfigEdit->setText(path);
+    }
+  });
+  auto* deviceLayout = new QHBoxLayout;
+  auto* deviceLabel = new QLabel(tr("Device:"), peroGroup);
+  m_peroDevice = new QComboBox(peroGroup);
+  m_peroDevice->setObjectName(QStringLiteral("peroDeviceCombo"));
+  m_peroDevice->addItem(tr("CPU"), QStringLiteral("cpu"));
+  m_peroDevice->addItem(tr("GPU"), QStringLiteral("gpu"));
+  deviceLabel->setBuddy(m_peroDevice);
+  deviceLayout->addWidget(deviceLabel);
+  deviceLayout->addWidget(m_peroDevice);
+  deviceLayout->addStretch();
+  peroLayout->addLayout(deviceLayout);
   addTool(tr("PDF image extraction (pdfimages)"), QStringLiteral("pdfImages"), ExternalToolCheck::Tool::PdfImages,
           m_pdfImagesWidgets);
   addTool(tr("PDF page rendering (pdftocairo)"), QStringLiteral("pdfToCairo"), ExternalToolCheck::Tool::PdfToCairo,
@@ -283,6 +322,9 @@ void SettingsDialog::setupExternalTools() {
 
   m_tesseractWidgets.executable->setText(m_originalToolSettings.tesseract);
   m_doctrWidgets.executable->setText(m_originalToolSettings.doctr);
+  m_peroWidgets.executable->setText(m_originalToolSettings.pero);
+  m_peroConfigEdit->setText(m_originalToolSettings.peroConfig);
+  m_peroDevice->setCurrentIndex(qMax(0, m_peroDevice->findData(m_originalToolSettings.peroDevice)));
   connect(m_doctrWidgets.executable, &QLineEdit::textChanged, this, [this] { checkDoctrLauncher(); });
   checkDoctrLauncher();
   m_tessdataEdit->setText(m_originalToolSettings.tessdata);
@@ -291,6 +333,10 @@ void SettingsDialog::setupExternalTools() {
   connect(m_tessdataEdit, &QLineEdit::textChanged, this, [this]() {
     setExternalToolStatus(m_tesseractWidgets, tr("Settings changed; check again."), ToolStatus::Neutral);
   });
+  const auto markPeroSettingsChanged
+      = [this]() { setExternalToolStatus(m_peroWidgets, tr("Settings changed; check again."), ToolStatus::Neutral); };
+  connect(m_peroConfigEdit, &QLineEdit::textChanged, this, markPeroSettingsChanged);
+  connect(m_peroDevice, QOverload<int>::of(&QComboBox::currentIndexChanged), this, markPeroSettingsChanged);
   connect(ui.tabWidget, &QTabWidget::currentChanged, this, [this](int index) {
     if (ui.tabWidget->widget(index) == m_externalToolsTab && !m_externalToolsChecked) {
       m_externalToolsChecked = true;
@@ -302,9 +348,14 @@ void SettingsDialog::setupExternalTools() {
 }
 
 ExternalToolSettings SettingsDialog::externalToolSettings() const {
-  return {m_tesseractWidgets.executable->text().trimmed(), m_tessdataEdit->text().trimmed(),
-          m_pdfImagesWidgets.executable->text().trimmed(), m_pdfToCairoWidgets.executable->text().trimmed(),
-          m_doctrWidgets.executable->text().trimmed()};
+  return {m_tesseractWidgets.executable->text().trimmed(),
+          m_tessdataEdit->text().trimmed(),
+          m_pdfImagesWidgets.executable->text().trimmed(),
+          m_pdfToCairoWidgets.executable->text().trimmed(),
+          m_doctrWidgets.executable->text().trimmed(),
+          m_peroWidgets.executable->text().trimmed(),
+          m_peroConfigEdit->text().trimmed(),
+          m_peroDevice->currentData().toString()};
 }
 
 void SettingsDialog::checkDoctrLauncher() {
@@ -373,6 +424,7 @@ void SettingsDialog::setExternalToolStatus(ToolWidgets& widgets, const QString& 
 void SettingsDialog::checkExternalTool(ExternalToolCheck::Tool tool) {
   ToolWidgets* widgets = tool == ExternalToolCheck::Tool::Tesseract   ? &m_tesseractWidgets
                          : tool == ExternalToolCheck::Tool::Doctr     ? &m_doctrWidgets
+                         : tool == ExternalToolCheck::Tool::Pero      ? &m_peroWidgets
                          : tool == ExternalToolCheck::Tool::PdfImages ? &m_pdfImagesWidgets
                                                                       : &m_pdfToCairoWidgets;
   if (!widgets->check->isEnabled()) {
@@ -388,7 +440,10 @@ void SettingsDialog::checkExternalTool(ExternalToolCheck::Tool tool) {
         const ExternalToolSettings current = externalToolSettings();
         const bool changed = tool == ExternalToolCheck::Tool::Tesseract
                                  ? current.tesseract != checked.tesseract || current.tessdata != checked.tessdata
-                             : tool == ExternalToolCheck::Tool::Doctr     ? current.doctr != checked.doctr
+                             : tool == ExternalToolCheck::Tool::Doctr ? current.doctr != checked.doctr
+                             : tool == ExternalToolCheck::Tool::Pero
+                                 ? current.pero != checked.pero || current.peroConfig != checked.peroConfig
+                                       || current.peroDevice != checked.peroDevice
                              : tool == ExternalToolCheck::Tool::PdfImages ? current.pdfImages != checked.pdfImages
                                                                           : current.pdfToCairo != checked.pdfToCairo;
         if (changed) {

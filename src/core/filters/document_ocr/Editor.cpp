@@ -456,6 +456,7 @@ class Editor::Impl {
         tr("Choose which saved OCR result to display. This does not change the page's selected output result."));
     modelSelector->addItem(tr("Tesseract"), QStringLiteral("tesseract"));
     modelSelector->addItem(tr("docTR"), QStringLiteral("doctr"));
+    modelSelector->addItem(tr("PERO"), QStringLiteral("pero"));
     section->addWidget(paragraphs);
     paragraphs->setObjectName(QStringLiteral("documentOcrParagraphs"));
     paragraphs->setAccessibleName(tr("Selected paragraph"));
@@ -476,19 +477,24 @@ class Editor::Impl {
     splitParagraph->setObjectName(QStringLiteral("documentOcrSplitParagraph"));
     splitParagraph->setVisible(manualEditingEnabled);
     compare = button(section, tr("Compare OCR results…"),
-                     tr("Compare the saved Tesseract and docTR results with the current page text."),
+                     tr("Compare the saved Tesseract and selected OCR results with the current page text."),
                      [this] { compareResults(); });
     compare->setObjectName(QStringLiteral("documentOcrCompareResults"));
     controls->addStretch();
     connect(modelSelector, &QComboBox::currentIndexChanged, &owner, [this](const int index) {
-      if (index == 1 && page.modelResults.find(QStringLiteral("doctr")) == page.modelResults.end()
-          && page.lastOcrAttempt != OcrAttemptStatus::NoText
-          && (!page.outputModel || *page.outputModel != OutputModel::DocTR)) {
+      if (index < 0) {
+        return;
+      }
+      const QString model = modelSelector->itemData(index).toString();
+      const bool hasResult = page.modelResults.find(model) != page.modelResults.end();
+      const bool selectedForOutput = page.outputModel && outputModelId(*page.outputModel) == model;
+      if (model != QStringLiteral("tesseract") && !hasResult && page.lastOcrAttempt != OcrAttemptStatus::NoText
+          && !selectedForOutput) {
         return;
       }
       const QRect previousBox = selectedParagraphBox();
       const int previousIndex = view->paragraph;
-      doctrActive = index == 1;
+      activeModel = model;
       const QList<Paragraph>& visible = activeParagraphs();
       int corresponding = correspondingParagraph(previousBox, visible);
       if (corresponding < 0 && !visible.isEmpty()) {
@@ -541,9 +547,10 @@ class Editor::Impl {
     hasImage = !image.isNull();
     page = data;
     if (page.outputModel) {
-      doctrActive = *page.outputModel == OutputModel::DocTR;
-    } else if (doctrActive && page.modelResults.find(QStringLiteral("doctr")) == page.modelResults.end()) {
-      doctrActive = false;
+      activeModel = outputModelId(*page.outputModel);
+    } else if (activeModel != QStringLiteral("tesseract")
+               && page.modelResults.find(activeModel) == page.modelResults.end()) {
+      activeModel = QStringLiteral("tesseract");
     }
     project = langs;
     installed = available;
@@ -597,8 +604,15 @@ class Editor::Impl {
     }
   }
 
+  void recognizePeroFromOptions() {
+    if (!page.confirmed) {
+      emit owner.recognizePero();
+    }
+  }
+
   void editSelectedParagraphLanguages() {
-    if (page.confirmed || view->paragraph < 0 || view->paragraph >= page.paragraphs.size()) {
+    if (page.confirmed || activeModel != QStringLiteral("tesseract") || view->paragraph < 0
+        || view->paragraph >= page.paragraphs.size()) {
       return;
     }
     open(languageDialog(&owner, installed, page.paragraphs[view->paragraph].languageOverride, true,
@@ -618,13 +632,16 @@ class Editor::Impl {
     if (page.confirmed || view->paragraph < 0 || view->paragraph >= activeParagraphs().size()) {
       return;
     }
-    if (doctrActive) {
+    if (activeModel == QStringLiteral("doctr")) {
       overwrite(tr("Rerunning docTR replaces its saved result for this paragraph. The Tesseract result is kept."),
                 [this] {
                   if (!page.confirmed && view->paragraph >= 0 && view->paragraph < activeParagraphs().size()) {
                     emit owner.recognizeDoctrParagraph(view->paragraph);
                   }
                 });
+      return;
+    }
+    if (activeModel != QStringLiteral("tesseract")) {
       return;
     }
     overwrite(tr("Rerunning Tesseract replaces this paragraph. Other paragraphs are kept."), [this] {
@@ -646,10 +663,10 @@ class Editor::Impl {
 
  private:
   const QList<Paragraph>& activeParagraphs() const {
-    if (!doctrActive) {
+    if (activeModel == QStringLiteral("tesseract")) {
       return page.paragraphs;
     }
-    const auto result = page.modelResults.find(QStringLiteral("doctr"));
+    const auto result = page.modelResults.find(activeModel);
     return result == page.modelResults.end() ? emptyParagraphs : result->second.paragraphs;
   }
 
@@ -659,37 +676,39 @@ class Editor::Impl {
   }
 
   void refreshModelSelector() {
-    const auto result = page.modelResults.find(QStringLiteral("doctr"));
-    const bool hasDoctr = result != page.modelResults.end() && !result->second.paragraphs.isEmpty();
     const bool tesseractFoundNoText = page.paragraphs.isEmpty() && page.lastOcrAttempt == OcrAttemptStatus::NoText;
     if (auto* model = qobject_cast<QStandardItemModel*>(modelSelector->model())) {
-      if (auto* item = model->item(1)) {
-        item->setEnabled(hasDoctr || tesseractFoundNoText
-                         || (page.outputModel && *page.outputModel == OutputModel::DocTR));
-        item->setToolTip(hasDoctr ? tr("Display the saved docTR result.")
-                                  : tr("Display docTR text after running docTR recognition."));
+      for (int index = 1; index < modelSelector->count(); ++index) {
+        const QString modelId = modelSelector->itemData(index).toString();
+        const auto result = page.modelResults.find(modelId);
+        const bool hasResult = result != page.modelResults.end() && !result->second.paragraphs.isEmpty();
+        const bool selectedForOutput = page.outputModel && outputModelId(*page.outputModel) == modelId;
+        if (auto* item = model->item(index)) {
+          item->setEnabled(hasResult || tesseractFoundNoText || selectedForOutput);
+          item->setToolTip(hasResult
+                               ? tr("Display the saved %1 result.").arg(modelSelector->itemText(index))
+                               : tr("Display %1 text after running recognition.").arg(modelSelector->itemText(index)));
+        }
       }
     }
     modelSelector->setEnabled(true);
     const QSignalBlocker guard(modelSelector);
-    modelSelector->setCurrentIndex(doctrActive ? 1 : 0);
+    modelSelector->setCurrentIndex(qMax(0, modelSelector->findData(activeModel)));
   }
 
   void rebuild(int index) {
     refreshModelSelector();
     const QList<Paragraph>& visible = activeParagraphs();
-    const auto modelResult = page.modelResults.find(QStringLiteral("doctr"));
-    const auto tesseractResult = page.modelResults.find(QStringLiteral("tesseract"));
-    const QSize rasterSize
-        = doctrActive && modelResult != page.modelResults.end() && !modelResult->second.rasterSize.isEmpty()
-              ? modelResult->second.rasterSize
-              : page.rasterSize;
+    const auto modelResult = page.modelResults.find(activeModel);
+    const QSize rasterSize = modelResult != page.modelResults.end() && !modelResult->second.rasterSize.isEmpty()
+                                 ? modelResult->second.rasterSize
+                                 : page.rasterSize;
     bool stale = false;
-    if (doctrActive && modelResult != page.modelResults.end()) {
+    if (activeModel != QStringLiteral("tesseract") && modelResult != page.modelResults.end()) {
       stale = modelResult->second.geometryKey != geometryKey;
-    } else if (!doctrActive && tesseractResult != page.modelResults.end()) {
-      stale = tesseractResult->second.geometryKey != geometryKey;
-    } else if (!doctrActive && !page.paragraphs.isEmpty()) {
+    } else if (activeModel == QStringLiteral("tesseract") && modelResult != page.modelResults.end()) {
+      stale = modelResult->second.geometryKey != geometryKey;
+    } else if (activeModel == QStringLiteral("tesseract") && !page.paragraphs.isEmpty()) {
       stale = page.geometryKey != geometryKey;
     }
     view->setParagraphs(&visible, rasterSize, stale);
@@ -723,7 +742,7 @@ class Editor::Impl {
   }
 
   QString effective() const {
-    if (doctrActive) {
+    if (activeModel != QStringLiteral("tesseract")) {
       return {};
     }
     if (view->paragraph >= 0 && !page.paragraphs[view->paragraph].languageOverride.isEmpty()) {
@@ -736,18 +755,17 @@ class Editor::Impl {
     const QList<Paragraph>& visible = activeParagraphs();
     const bool selected = view->paragraph >= 0 && view->paragraph < visible.size();
     paragraphs->setEnabled(selected);
-    editWord->setEnabled(manualEditingEnabled && !doctrActive && !page.confirmed && view->word >= 0);
-    splitParagraph->setEnabled(manualEditingEnabled && !doctrActive && !page.confirmed
+    editWord->setEnabled(manualEditingEnabled && activeModel == QStringLiteral("tesseract") && !page.confirmed
+                         && view->word >= 0);
+    splitParagraph->setEnabled(manualEditingEnabled && activeModel == QStringLiteral("tesseract") && !page.confirmed
                                && (view->line > 0 || view->word > 0));
     compare->setEnabled(!page.paragraphs.isEmpty() || !activeParagraphs().isEmpty());
-    emit owner.selectionChanged(view->paragraph, doctrActive ? QStringLiteral("doctr") : QStringLiteral("tesseract"));
+    emit owner.selectionChanged(view->paragraph, activeModel);
     view->viewport()->update();
   }
 
   void publishPageContext() {
-    emit owner.pageControlsChanged(page, project, installed, view->paragraph,
-                                   doctrActive ? QStringLiteral("doctr") : QStringLiteral("tesseract"), hasImage,
-                                   statusMessage);
+    emit owner.pageControlsChanged(page, project, installed, view->paragraph, activeModel, hasImage, statusMessage);
   }
 
   void open(QDialog* dialog) {
@@ -786,7 +804,7 @@ class Editor::Impl {
   }
 
   void correctWord() {
-    if (!manualEditingEnabled || doctrActive || page.confirmed || view->word < 0) {
+    if (!manualEditingEnabled || activeModel != QStringLiteral("tesseract") || page.confirmed || view->word < 0) {
       return;
     }
     input(tr("Correct word"), tr("Text:"), page.paragraphs[view->paragraph].lines[view->line].words[view->word].text,
@@ -794,8 +812,8 @@ class Editor::Impl {
   }
 
   void replaceSelectedWord(const QString& value) {
-    if (!manualEditingEnabled || doctrActive || page.confirmed || view->paragraph < 0 || view->line < 0
-        || view->word < 0) {
+    if (!manualEditingEnabled || activeModel != QStringLiteral("tesseract") || page.confirmed || view->paragraph < 0
+        || view->line < 0 || view->word < 0) {
       return;
     }
     replaceWordAt(view->paragraph, view->line, view->word, value);
@@ -811,7 +829,7 @@ class Editor::Impl {
     QString& old = line.words[wordIndex].text;
     if (old != value) {
       old = value;
-      if (!doctrActive && paragraph == view->paragraph && lineIndex == view->line) {
+      if (activeModel == QStringLiteral("tesseract") && paragraph == view->paragraph && lineIndex == view->line) {
         auto* row = words->topLevelItem(lineIndex);
         if (row && row->child(wordIndex)) {
           row->child(wordIndex)->setText(0, value);
@@ -839,7 +857,7 @@ class Editor::Impl {
         || view->word >= visible[view->paragraph].lines[view->line].words.size()) {
       return std::nullopt;
     }
-    if (!doctrActive) {
+    if (activeModel == QStringLiteral("tesseract")) {
       return WordPosition{view->paragraph, view->line, view->word};
     }
 
@@ -895,7 +913,19 @@ class Editor::Impl {
     };
 
     const auto original = page.modelResults.find(QStringLiteral("tesseract"));
-    const auto alternative = page.modelResults.find(QStringLiteral("doctr"));
+    QString alternativeModelId = activeModel;
+    if (alternativeModelId == QStringLiteral("tesseract")) {
+      const auto doctr = page.modelResults.find(QStringLiteral("doctr"));
+      const auto pero = page.modelResults.find(QStringLiteral("pero"));
+      alternativeModelId
+          = doctr != page.modelResults.end() && !doctr->second.paragraphs.isEmpty() ? QStringLiteral("doctr")
+            : pero != page.modelResults.end() && !pero->second.paragraphs.isEmpty() ? QStringLiteral("pero")
+                                                                                    : QStringLiteral("doctr");
+    }
+    const auto alternative = page.modelResults.find(alternativeModelId);
+    const QString alternativeModelName = alternativeModelId == QStringLiteral("pero")
+                                             ? outputModelName(OutputModel::Pero)
+                                             : outputModelName(OutputModel::DocTR);
     const bool originalAvailable = original != page.modelResults.end() && !original->second.paragraphs.isEmpty();
     const bool alternativeAvailable
         = alternative != page.modelResults.end() && !alternative->second.paragraphs.isEmpty();
@@ -910,10 +940,14 @@ class Editor::Impl {
         originalAvailable ? (originalCurrent ? tr("Tesseract original") : tr("Tesseract original (outdated)"))
                           : tr("Tesseract original not available"),
         QStringLiteral("documentOcrCompareTesseract"), originalText);
-    auto* alternativeView
-        = addColumn(alternativeAvailable ? (alternativeCurrent ? tr("docTR original") : tr("docTR original (outdated)"))
-                                         : tr("docTR original not available"),
-                    QStringLiteral("documentOcrCompareDoctr"), alternativeText);
+    const QString alternativeTitle = alternativeAvailable
+                                         ? (alternativeCurrent ? tr("%1 original").arg(alternativeModelName)
+                                                               : tr("%1 original (outdated)").arg(alternativeModelName))
+                                         : tr("%1 original not available").arg(alternativeModelName);
+    const QString alternativeObjectName = alternativeModelId == QStringLiteral("pero")
+                                              ? QStringLiteral("documentOcrComparePero")
+                                              : QStringLiteral("documentOcrCompareDoctr");
+    auto* alternativeView = addColumn(alternativeTitle, alternativeObjectName, alternativeText);
     auto* editedView
         = addColumn(tr("Current page text (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
 
@@ -957,9 +991,10 @@ class Editor::Impl {
                                                    .words[editableSelection->word]
                                                    .text
                                              : QString();
-    auto* targetLabel = new QLabel(editableSelection ? tr("Selected editable word: %1").arg(target)
-                                                     : tr("Select a Tesseract word to compare it with docTR."),
-                                   dialog);
+    auto* targetLabel
+        = new QLabel(editableSelection ? tr("Selected editable word: %1").arg(target)
+                                       : tr("Select a Tesseract word to compare it with %1.").arg(alternativeModelName),
+                     dialog);
     targetLabel->setObjectName(QStringLiteral("documentOcrComparisonTarget"));
     targetLabel->setTextFormat(Qt::PlainText);
     targetLabel->setWordWrap(true);
@@ -967,8 +1002,9 @@ class Editor::Impl {
     layout->addWidget(targetLabel);
     auto* actions = new QHBoxLayout;
     layout->addLayout(actions);
-    auto* apply = new QPushButton(tr("Replace selected word with docTR selection"), dialog);
-    apply->setObjectName(QStringLiteral("documentOcrApplyDoctrWord"));
+    auto* apply = new QPushButton(tr("Replace selected word with %1 selection").arg(alternativeModelName), dialog);
+    apply->setObjectName(alternativeModelId == QStringLiteral("pero") ? QStringLiteral("documentOcrApplyPeroWord")
+                                                                      : QStringLiteral("documentOcrApplyDoctrWord"));
     apply->setVisible(manualEditingEnabled);
     actions->addWidget(apply);
     auto* close = new QPushButton(tr("Close"), dialog);
@@ -994,7 +1030,7 @@ class Editor::Impl {
   }
 
   void splitAtSelection() {
-    if (!manualEditingEnabled || doctrActive || page.confirmed) {
+    if (!manualEditingEnabled || activeModel != QStringLiteral("tesseract") || page.confirmed) {
       return;
     }
     const int p = view->paragraph;
@@ -1046,7 +1082,7 @@ class Editor::Impl {
   QPushButton* editWord;
   QPushButton* splitParagraph;
   QPushButton* compare;
-  bool doctrActive = false;
+  QString activeModel{QStringLiteral("tesseract")};
   static constexpr bool manualEditingEnabled = false;
 };
 
@@ -1076,6 +1112,10 @@ void Editor::recognizePageFromOptions() {
 
 void Editor::recognizeDoctrFromOptions() {
   m_impl->recognizeDoctrFromOptions();
+}
+
+void Editor::recognizePeroFromOptions() {
+  m_impl->recognizePeroFromOptions();
 }
 
 void Editor::editSelectedParagraphLanguages() {

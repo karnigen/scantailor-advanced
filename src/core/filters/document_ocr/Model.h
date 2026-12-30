@@ -63,7 +63,11 @@ enum class OcrAttemptStatus {
 enum class OutputModel {
   Tesseract,
   DocTR,
+  Pero,
 };
+
+QString outputModelId(OutputModel model);
+QString outputModelName(OutputModel model);
 
 struct UncertainReading {
   QString bestReading;

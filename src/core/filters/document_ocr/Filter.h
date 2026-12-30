@@ -57,10 +57,9 @@ class Filter final : public AbstractFilter {
   void loadDefaultSettings(const PageInfo&) override {}
   std::shared_ptr<Task> createTask(const PageId& id,
                                    bool batch,
-                                   bool forceRecognition = false,
+                                   std::optional<OutputModel> forcedModel = std::nullopt,
                                    QString outputRasterPath = {},
                                    QString rasterExportPath = {},
-                                   bool forceDoctrRecognition = false,
                                    bool skipExistingResults = false);
   static QByteArray outputRasterFileSignature(const QString& path);
   FilterResultPtr cachedSkipResult(const PageId& id,
@@ -84,7 +83,7 @@ class Filter final : public AbstractFilter {
     QByteArray geometry;
     RecognitionProgressCallback progress;
     std::shared_ptr<std::atomic_bool> progressActive;
-    bool doctr = false;
+    OutputModel model = OutputModel::Tesseract;
   };
   std::map<PageId, Page> m_pages;
   std::map<PageId, std::pair<QByteArray, QByteArray>> m_outputRasterFileSignatures;
@@ -113,8 +112,7 @@ class Task {
   std::optional<Filter::Request> m_request;
   QString m_forceLanguages;
   bool m_batch = false;
-  bool m_forceRecognition = false;
-  bool m_forceDoctrRecognition = false;
+  std::optional<OutputModel> m_forcedModel;
   bool m_skipExistingResults = false;
 };
 }  // namespace document_ocr

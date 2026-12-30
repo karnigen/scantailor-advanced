@@ -39,9 +39,19 @@ bool parseHocr(const QByteArray& hocr,
 
 bool parseDoctrJson(const QByteArray& json, const QSize& rasterSize, OcrModelResult& result, QString& error);
 
+bool parsePeroJson(const QByteArray& json, const QSize& rasterSize, OcrModelResult& result, QString& error);
+
 bool recognizeDoctr(const QImage& page,
                     const QString& executable,
                     OcrModelResult& result,
                     QString& error,
                     const TaskStatus& status);
+
+bool recognizePero(const QImage& page,
+                   const QString& executable,
+                   const QString& configPath,
+                   const QString& device,
+                   OcrModelResult& result,
+                   QString& error,
+                   const TaskStatus& status);
 }  // namespace document_ocr

@@ -127,6 +127,177 @@ QRect doctrBox(const QJsonValue& value, const QSize& size) {
   return {x, y, x2 - x, y2 - y};
 }
 
+bool parseNormalizedJson(const QByteArray& json,
+                         const QSize& rasterSize,
+                         const QString& modelName,
+                         const bool confidenceRequired,
+                         OcrModelResult& result,
+                         QString& error) {
+  result = {};
+  error.clear();
+  QJsonParseError parseError;
+  const QJsonDocument document = QJsonDocument::fromJson(json, &parseError);
+  if (parseError.error != QJsonParseError::NoError) {
+    error = QStringLiteral("Invalid %1 JSON: %2").arg(modelName, parseError.errorString());
+    return false;
+  }
+  if (!document.isObject() || rasterSize.isEmpty()) {
+    error = QStringLiteral("%1 JSON must be an object and the input raster must not be empty.").arg(modelName);
+    return false;
+  }
+  const QJsonValue pagesValue = document.object().value(QStringLiteral("pages"));
+  const QJsonArray pages = pagesValue.toArray();
+  if (!pagesValue.isArray() || pages.size() != 1 || !pages.first().isObject()) {
+    error = QStringLiteral("%1 must return exactly one page.").arg(modelName);
+    return false;
+  }
+  const QJsonObject page = pages.first().toObject();
+  const QJsonArray dimensions = page.value(QStringLiteral("dimensions")).toArray();
+  const QJsonValue blocksValue = page.value(QStringLiteral("blocks"));
+  if (dimensions.size() != 2 || !dimensions[0].isDouble() || !dimensions[1].isDouble()
+      || dimensions[0].toDouble() != rasterSize.height() || dimensions[1].toDouble() != rasterSize.width()
+      || !blocksValue.isArray()) {
+    error = QStringLiteral("%1 page dimensions or blocks do not match the OCR input.").arg(modelName);
+    return false;
+  }
+
+  OcrModelResult parsed;
+  parsed.model = modelName.toLower();
+  const QJsonValue infoValue = document.object().value(parsed.model + QStringLiteral("_info"));
+  if (!infoValue.isUndefined()) {
+    const QJsonObject info = infoValue.toObject();
+    const QJsonValue version = info.value(QStringLiteral("version"));
+    if (!infoValue.isObject() || !version.isString()) {
+      error = QStringLiteral("Invalid %1 model metadata.").arg(modelName);
+      return false;
+    }
+    parsed.engineVersion = version.toString();
+    if (parsed.model == QStringLiteral("doctr")) {
+      const QJsonValue detection = info.value(QStringLiteral("detection_model"));
+      const QJsonValue recognition = info.value(QStringLiteral("recognition_model"));
+      if (!detection.isString() || !recognition.isString()) {
+        error = QStringLiteral("Invalid %1 model metadata.").arg(modelName);
+        return false;
+      }
+      parsed.detectionModel = detection.toString();
+      parsed.recognitionModel = recognition.toString();
+    }
+  }
+
+  int blockIndex = 0;
+  for (const QJsonValue& blockValue : blocksValue.toArray()) {
+    const QJsonObject block = blockValue.toObject();
+    const QJsonValue linesValue = block.value(QStringLiteral("lines"));
+    Paragraph paragraph;
+    paragraph.block = blockIndex++;
+    paragraph.recognizedWith = parsed.model;
+    paragraph.box = doctrBox(block.value(QStringLiteral("geometry")), rasterSize);
+    if (!blockValue.isObject() || paragraph.box.isEmpty() || !linesValue.isArray()) {
+      error = QStringLiteral("Invalid %1 block geometry or lines.").arg(modelName);
+      return false;
+    }
+    for (const QJsonValue& lineValue : linesValue.toArray()) {
+      const QJsonObject lineObject = lineValue.toObject();
+      const QJsonValue wordsValue = lineObject.value(QStringLiteral("words"));
+      Line line;
+      line.box = doctrBox(lineObject.value(QStringLiteral("geometry")), rasterSize);
+      if (!lineValue.isObject() || line.box.isEmpty() || !wordsValue.isArray()) {
+        error = QStringLiteral("Invalid %1 line geometry or words.").arg(modelName);
+        return false;
+      }
+      for (const QJsonValue& wordValue : wordsValue.toArray()) {
+        const QJsonObject wordObject = wordValue.toObject();
+        const QJsonValue text = wordObject.value(QStringLiteral("value"));
+        const QJsonValue confidence = wordObject.value(QStringLiteral("confidence"));
+        Word word;
+        word.box = doctrBox(wordObject.value(QStringLiteral("geometry")), rasterSize);
+        if (!wordValue.isObject() || word.box.isEmpty() || !text.isString() || text.toString().isEmpty()
+            || (confidenceRequired && !confidence.isDouble())
+            || (!confidence.isUndefined()
+                && (!confidence.isDouble() || !std::isfinite(confidence.toDouble()) || confidence.toDouble() < 0
+                    || confidence.toDouble() > 1))) {
+          error = QStringLiteral("Invalid %1 word, geometry or confidence.").arg(modelName);
+          return false;
+        }
+        word.text = text.toString();
+        if (confidence.isDouble()) {
+          word.confidence = confidence.toDouble();
+        }
+        line.words.append(std::move(word));
+      }
+      if (!line.words.isEmpty()) {
+        paragraph.lines.append(std::move(line));
+      }
+    }
+    if (!paragraph.lines.isEmpty()) {
+      parsed.paragraphs.append(std::move(paragraph));
+    }
+  }
+  result = std::move(parsed);
+  return true;
+}
+
+bool runJsonOcr(const QImage& page,
+                const QString& executable,
+                const QStringList& engineArguments,
+                const QString& engineName,
+                OcrModelResult& result,
+                QString& error,
+                const TaskStatus& status,
+                bool (*parseResult)(const QByteArray&, const QSize&, OcrModelResult&, QString&)) {
+  result = {};
+  error.clear();
+  status.throwIfCancelled();
+  QTemporaryDir directory;
+  if (!directory.isValid()) {
+    error = QStringLiteral("Could not create temporary files for %1.").arg(engineName);
+    return false;
+  }
+  const QString imagePath = directory.filePath(QStringLiteral("page.png"));
+  const QString outputPath = directory.filePath(QStringLiteral("result.json"));
+  if (page.isNull() || !page.save(imagePath, "PNG")) {
+    error = QStringLiteral("Could not write the temporary %1 input image.").arg(engineName);
+    return false;
+  }
+  status.throwIfCancelled();
+  QProcess process;
+  ProcessCleanup cleanup(process);
+  QStringList arguments{imagePath};
+  arguments.append(engineArguments);
+  arguments << QStringLiteral("--output") << outputPath;
+  process.start(executable, arguments);
+  if (!process.waitForStarted(5000)) {
+    error = QStringLiteral("Could not start %1 (%2): %3").arg(engineName, executable, process.errorString());
+    return false;
+  }
+  QElapsedTimer timer;
+  timer.start();
+  while (process.state() != QProcess::NotRunning) {
+    status.throwIfCancelled();
+    if (timer.elapsed() > 1800000) {
+      error = QStringLiteral("%1 timed out after 30 minutes.").arg(engineName);
+      return false;
+    }
+    process.waitForFinished(50);
+  }
+  if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+    error = QString::fromUtf8(process.readAllStandardError()).trimmed();
+    if (error.isEmpty()) {
+      error = QStringLiteral("%1 failed (exit code %2): %3")
+                  .arg(engineName)
+                  .arg(process.exitCode())
+                  .arg(process.errorString());
+    }
+    return false;
+  }
+  QFile output(outputPath);
+  if (!output.open(QIODevice::ReadOnly)) {
+    error = QStringLiteral("Could not read the %1 result: %2").arg(engineName, output.errorString());
+    return false;
+  }
+  return parseResult(output.readAll(), page.size(), result, error);
+}
+
 bool runTesseractHocr(const QByteArray& imageData,
                       const QRect& region,
                       const QString& languages,
@@ -187,95 +358,11 @@ QStringList installedLanguages(QString& error) {
 }
 
 bool parseDoctrJson(const QByteArray& json, const QSize& rasterSize, OcrModelResult& result, QString& error) {
-  result = {};
-  error.clear();
-  QJsonParseError parseError;
-  const QJsonDocument document = QJsonDocument::fromJson(json, &parseError);
-  if (parseError.error != QJsonParseError::NoError) {
-    error = QStringLiteral("Invalid docTR JSON: %1").arg(parseError.errorString());
-    return false;
-  }
-  if (!document.isObject() || rasterSize.isEmpty()) {
-    error = QStringLiteral("docTR JSON must be an object and the input raster must not be empty.");
-    return false;
-  }
-  const QJsonValue pagesValue = document.object().value(QStringLiteral("pages"));
-  const QJsonArray pages = pagesValue.toArray();
-  if (!pagesValue.isArray() || pages.size() != 1 || !pages.first().isObject()) {
-    error = QStringLiteral("docTR must return exactly one page.");
-    return false;
-  }
-  const QJsonObject page = pages.first().toObject();
-  const QJsonArray dimensions = page.value(QStringLiteral("dimensions")).toArray();
-  const QJsonValue blocksValue = page.value(QStringLiteral("blocks"));
-  if (dimensions.size() != 2 || !dimensions[0].isDouble() || !dimensions[1].isDouble()
-      || dimensions[0].toDouble() != rasterSize.height() || dimensions[1].toDouble() != rasterSize.width()
-      || !blocksValue.isArray()) {
-    error = QStringLiteral("docTR page dimensions or blocks do not match the OCR input.");
-    return false;
-  }
-  OcrModelResult parsed;
-  parsed.model = QStringLiteral("doctr");
-  const QJsonValue infoValue = document.object().value(QStringLiteral("doctr_info"));
-  if (!infoValue.isUndefined()) {
-    const QJsonObject info = infoValue.toObject();
-    const QJsonValue version = info.value(QStringLiteral("version"));
-    const QJsonValue detection = info.value(QStringLiteral("detection_model"));
-    const QJsonValue recognition = info.value(QStringLiteral("recognition_model"));
-    if (!infoValue.isObject() || !version.isString() || !detection.isString() || !recognition.isString()) {
-      error = QStringLiteral("Invalid docTR model metadata.");
-      return false;
-    }
-    parsed.engineVersion = version.toString();
-    parsed.detectionModel = detection.toString();
-    parsed.recognitionModel = recognition.toString();
-  }
-  int blockIndex = 0;
-  for (const QJsonValue& blockValue : blocksValue.toArray()) {
-    const QJsonObject block = blockValue.toObject();
-    const QJsonValue linesValue = block.value(QStringLiteral("lines"));
-    Paragraph paragraph;
-    paragraph.block = blockIndex++;
-    paragraph.recognizedWith = QStringLiteral("doctr");
-    paragraph.box = doctrBox(block.value(QStringLiteral("geometry")), rasterSize);
-    if (!blockValue.isObject() || paragraph.box.isEmpty() || !linesValue.isArray()) {
-      error = QStringLiteral("Invalid docTR block geometry or lines.");
-      return false;
-    }
-    for (const QJsonValue& lineValue : linesValue.toArray()) {
-      const QJsonObject lineObject = lineValue.toObject();
-      const QJsonValue wordsValue = lineObject.value(QStringLiteral("words"));
-      Line line;
-      line.box = doctrBox(lineObject.value(QStringLiteral("geometry")), rasterSize);
-      if (!lineValue.isObject() || line.box.isEmpty() || !wordsValue.isArray()) {
-        error = QStringLiteral("Invalid docTR line geometry or words.");
-        return false;
-      }
-      for (const QJsonValue& wordValue : wordsValue.toArray()) {
-        const QJsonObject wordObject = wordValue.toObject();
-        const QJsonValue text = wordObject.value(QStringLiteral("value"));
-        const QJsonValue confidence = wordObject.value(QStringLiteral("confidence"));
-        Word word;
-        word.box = doctrBox(wordObject.value(QStringLiteral("geometry")), rasterSize);
-        if (!wordValue.isObject() || word.box.isEmpty() || !text.isString() || text.toString().isEmpty()
-            || !confidence.isDouble() || confidence.toDouble() < 0 || confidence.toDouble() > 1) {
-          error = QStringLiteral("Invalid docTR word, geometry or confidence.");
-          return false;
-        }
-        word.text = text.toString();
-        word.confidence = confidence.toDouble();
-        line.words.append(std::move(word));
-      }
-      if (!line.words.isEmpty()) {
-        paragraph.lines.append(std::move(line));
-      }
-    }
-    if (!paragraph.lines.isEmpty()) {
-      parsed.paragraphs.append(std::move(paragraph));
-    }
-  }
-  result = std::move(parsed);
-  return true;
+  return parseNormalizedJson(json, rasterSize, QStringLiteral("docTR"), true, result, error);
+}
+
+bool parsePeroJson(const QByteArray& json, const QSize& rasterSize, OcrModelResult& result, QString& error) {
+  return parseNormalizedJson(json, rasterSize, QStringLiteral("PERO"), false, result, error);
 }
 
 bool recognizeDoctr(const QImage& page,
@@ -283,51 +370,28 @@ bool recognizeDoctr(const QImage& page,
                     OcrModelResult& result,
                     QString& error,
                     const TaskStatus& status) {
-  result = {};
-  error.clear();
-  status.throwIfCancelled();
-  QTemporaryDir directory;
-  if (!directory.isValid()) {
-    error = QStringLiteral("Could not create temporary files for docTR.");
+  return runJsonOcr(page, executable, {}, QStringLiteral("docTR"), result, error, status, &parseDoctrJson);
+}
+
+bool recognizePero(const QImage& page,
+                   const QString& executable,
+                   const QString& configPath,
+                   const QString& device,
+                   OcrModelResult& result,
+                   QString& error,
+                   const TaskStatus& status) {
+  if (configPath.trimmed().isEmpty()) {
+    result = {};
+    error = QStringLiteral("PERO model configuration path is empty.");
     return false;
   }
-  const QString imagePath = directory.filePath(QStringLiteral("page.png"));
-  const QString outputPath = directory.filePath(QStringLiteral("result.json"));
-  if (page.isNull() || !page.save(imagePath, "PNG")) {
-    error = QStringLiteral("Could not write the temporary docTR input image.");
+  if (device != QStringLiteral("cpu") && device != QStringLiteral("gpu")) {
+    result = {};
+    error = QStringLiteral("PERO device must be either cpu or gpu.");
     return false;
   }
-  status.throwIfCancelled();
-  QProcess process;
-  ProcessCleanup cleanup(process);
-  process.start(executable, {imagePath, QStringLiteral("--output"), outputPath});
-  if (!process.waitForStarted(5000)) {
-    error = QStringLiteral("Could not start docTR (%1): %2").arg(executable, process.errorString());
-    return false;
-  }
-  QElapsedTimer timer;
-  timer.start();
-  while (process.state() != QProcess::NotRunning) {
-    status.throwIfCancelled();
-    if (timer.elapsed() > 1800000) {
-      error = QStringLiteral("docTR timed out after 30 minutes.");
-      return false;
-    }
-    process.waitForFinished(50);
-  }
-  if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-    error = QString::fromUtf8(process.readAllStandardError()).trimmed();
-    if (error.isEmpty()) {
-      error = QStringLiteral("docTR failed (exit code %1): %2").arg(process.exitCode()).arg(process.errorString());
-    }
-    return false;
-  }
-  QFile output(outputPath);
-  if (!output.open(QIODevice::ReadOnly)) {
-    error = QStringLiteral("Could not read the docTR result: %1").arg(output.errorString());
-    return false;
-  }
-  return parseDoctrJson(output.readAll(), page.size(), result, error);
+  return runJsonOcr(page, executable, {QStringLiteral("--config"), configPath, QStringLiteral("--device"), device},
+                    QStringLiteral("PERO"), result, error, status, &parsePeroJson);
 }
 
 bool parseHocr(const QByteArray& hocr,

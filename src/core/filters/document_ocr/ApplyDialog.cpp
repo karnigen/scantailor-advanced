@@ -117,7 +117,9 @@ ApplyDialog::ApplyDialog(QWidget* parent,
   }
 
   if (recognition) {
-    const QString method = recognitionMethod == RecognitionMethod::DocTR ? tr("docTR") : tr("Tesseract");
+    const QString method = recognitionMethod == RecognitionMethod::DocTR  ? tr("docTR")
+                           : recognitionMethod == RecognitionMethod::Pero ? tr("PERO")
+                                                                          : tr("Tesseract");
     m_skipExistingOcrResults = new QCheckBox(tr("Skip pages with an existing current %1 result").arg(method), this);
     m_skipExistingOcrResults->setObjectName(QStringLiteral("documentOcrSkipExistingResults"));
     m_skipExistingOcrResults->setChecked(true);
@@ -134,7 +136,7 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     m_applyOutputModel = new QCheckBox(tr("OCR output selection"), applyParametersBox);
     m_applyOutputModel->setObjectName(QStringLiteral("documentOcrApplyOutputModel"));
     m_applyOutputModel->setChecked(true);
-    m_applyOutputModel->setToolTip(tr("Copy this page's Tesseract or docTR output choice to the target pages."));
+    m_applyOutputModel->setToolTip(tr("Copy this page's OCR output choice to the target pages."));
     applyParametersLayout->addWidget(m_applyOutputModel);
 
     m_applyConfirmationState = new QCheckBox(tr("Confirmed state"), applyParametersBox);

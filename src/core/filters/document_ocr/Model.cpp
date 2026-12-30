@@ -342,6 +342,30 @@ bool hasOcrResult(const Page& page) {
   return !page.paragraphs.isEmpty() || !page.modelResults.empty();
 }
 
+QString outputModelId(const OutputModel model) {
+  switch (model) {
+    case OutputModel::Tesseract:
+      return QStringLiteral("tesseract");
+    case OutputModel::DocTR:
+      return QStringLiteral("doctr");
+    case OutputModel::Pero:
+      return QStringLiteral("pero");
+  }
+  return {};
+}
+
+QString outputModelName(const OutputModel model) {
+  switch (model) {
+    case OutputModel::Tesseract:
+      return QStringLiteral("Tesseract");
+    case OutputModel::DocTR:
+      return QStringLiteral("docTR");
+    case OutputModel::Pero:
+      return QStringLiteral("PERO");
+  }
+  return {};
+}
+
 OutputModel outputModelForPage(const Page& page) {
   if (page.outputModel) {
     return *page.outputModel;
@@ -349,13 +373,32 @@ OutputModel outputModelForPage(const Page& page) {
   if (page.confirmed && page.model.startsWith(QStringLiteral("doctr"))) {
     return OutputModel::DocTR;
   }
+  if (page.confirmed && page.model.startsWith(QStringLiteral("pero"))) {
+    return OutputModel::Pero;
+  }
   const auto doctr = page.modelResults.find(QStringLiteral("doctr"));
   const bool hasDoctrText = doctr != page.modelResults.end() && !doctr->second.paragraphs.isEmpty();
+  const auto pero = page.modelResults.find(QStringLiteral("pero"));
+  const bool hasPeroText = pero != page.modelResults.end() && !pero->second.paragraphs.isEmpty();
   const auto tesseract = page.modelResults.find(QStringLiteral("tesseract"));
   const bool hasTesseractText
       = !page.paragraphs.isEmpty() || (tesseract != page.modelResults.end() && !tesseract->second.paragraphs.isEmpty());
-  if (!hasTesseractText && (page.lastOcrAttempt == OcrAttemptStatus::NoText || hasDoctrText)) {
-    return OutputModel::DocTR;
+  if (!hasTesseractText) {
+    if (page.model.startsWith(QStringLiteral("pero")) && hasPeroText) {
+      return OutputModel::Pero;
+    }
+    if (page.model.startsWith(QStringLiteral("doctr")) && hasDoctrText) {
+      return OutputModel::DocTR;
+    }
+    if (hasDoctrText) {
+      return OutputModel::DocTR;
+    }
+    if (hasPeroText) {
+      return OutputModel::Pero;
+    }
+    if (page.lastOcrAttempt == OcrAttemptStatus::NoText) {
+      return OutputModel::DocTR;
+    }
   }
   return OutputModel::Tesseract;
 }
@@ -363,8 +406,8 @@ OutputModel outputModelForPage(const Page& page) {
 const QList<Paragraph>& outputParagraphs(const Page& page) {
   static const QList<Paragraph> empty;
   const OutputModel outputModel = outputModelForPage(page);
-  if (outputModel == OutputModel::DocTR) {
-    const auto result = page.modelResults.find(QStringLiteral("doctr"));
+  if (outputModel != OutputModel::Tesseract) {
+    const auto result = page.modelResults.find(outputModelId(outputModel));
     return result == page.modelResults.end() ? empty : result->second.paragraphs;
   }
   if (!page.outputModel) {
@@ -387,8 +430,8 @@ const QList<Paragraph>& outputParagraphs(const Page& page) {
 namespace {
 QByteArray outputGeometryKey(const Page& page) {
   const OutputModel outputModel = outputModelForPage(page);
-  if (outputModel == OutputModel::DocTR) {
-    const auto result = page.modelResults.find(QStringLiteral("doctr"));
+  if (outputModel != OutputModel::Tesseract) {
+    const auto result = page.modelResults.find(outputModelId(outputModel));
     return result == page.modelResults.end() ? QByteArray() : result->second.geometryKey;
   }
   if (!page.outputModel) {
@@ -480,8 +523,7 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
   root.setAttribute("geometry", QString::fromLatin1(page.geometryKey));
   root.setAttribute("model", page.model);
   if (page.outputModel) {
-    root.setAttribute("output-model",
-                      *page.outputModel == OutputModel::DocTR ? QStringLiteral("doctr") : QStringLiteral("tesseract"));
+    root.setAttribute("output-model", outputModelId(*page.outputModel));
   }
   root.setAttribute("confirmed", page.confirmed ? 1 : 0);
   if (page.lastOcrAttempt == OcrAttemptStatus::TextFound) {
@@ -526,6 +568,8 @@ std::optional<Page> fromXml(const QDomElement& root) {
       page.outputModel = OutputModel::Tesseract;
     } else if (outputModel == QStringLiteral("doctr")) {
       page.outputModel = OutputModel::DocTR;
+    } else if (outputModel == QStringLiteral("pero")) {
+      page.outputModel = OutputModel::Pero;
     } else {
       return std::nullopt;
     }

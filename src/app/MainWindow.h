@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -37,6 +38,8 @@
 #include "StatusBarPanel.h"
 #include "ThumbnailSequence.h"
 #include "ui_MainWindow.h"
+
+#include <core/filters/document_ocr/Model.h>
 
 class AbstractFilter;
 class AbstractRelinker;
@@ -72,9 +75,6 @@ class TabbedDebugImages;
 class ProcessingTaskQueue;
 class FixDpiDialog;
 class OutOfMemoryDialog;
-namespace document_ocr {
-enum class OutputModel;
-}
 class QLineF;
 class QProcess;
 class QProgressDialog;
@@ -189,7 +189,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void showDocumentOcrRecognitionDialog();
   void showDocumentOcrDoctrRecognitionDialog();
-  void showDocumentOcrRecognitionDialogFor(bool doctr);
+  void showDocumentOcrPeroRecognitionDialog();
+  void showDocumentOcrRecognitionDialogFor(document_ocr::OutputModel model);
 
   void showDocumentOcrApplyDialog();
   void setDocumentOcrOutputModel(document_ocr::OutputModel model);
@@ -199,7 +200,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   QString documentOcrRasterExportDisplayPath(const QString& outputDirectory) const;
 
   void requestDocumentOcrRecognition(const std::set<PageId>& pages,
-                                     bool doctr = false,
+                                     document_ocr::OutputModel model = document_ocr::OutputModel::Tesseract,
                                      bool skipExistingResults = true);
 
   void requestDocumentOcrRasterExport(const std::set<PageId>& pages, bool clearExistingPngs = false);
@@ -434,9 +435,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
                                         bool debug,
                                         QString pageNumberRegionOutputPath = {},
                                         bool forcePageNumberRecognition = false,
-                                        bool forceDocumentOcrRecognition = false,
                                         QString documentOcrRasterOutputPath = {},
-                                        bool forceDocumentOcrDoctrRecognition = false,
+                                        std::optional<document_ocr::OutputModel> forceDocumentOcrModel = std::nullopt,
                                         bool skipExistingDocumentOcrResults = false);
 
   std::shared_ptr<CompositeCacheDrivenTask> createCompositeCacheDrivenTask(int lastFilterIdx);
@@ -495,7 +495,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   std::set<PageId> m_documentOcrRecognitionPages;
   int m_documentOcrRecognitionTotal = 0;
   int m_documentOcrRecognitionCompleted = 0;
-  bool m_documentOcrDoctrRecognition = false;
+  document_ocr::OutputModel m_documentOcrRecognitionModel = document_ocr::OutputModel::Tesseract;
   bool m_documentOcrSkipExistingResults = true;
   int m_documentOcrRecognitionSkipped = 0;
   int m_documentOcrRecognitionFailed = 0;

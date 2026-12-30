@@ -14,7 +14,7 @@
 
 class ExternalToolCheck : public QObject {
  public:
-  enum class Tool { Tesseract, Doctr, DoctrStop, PdfImages, PdfToCairo };
+  enum class Tool { Tesseract, Doctr, DoctrStop, Pero, PdfImages, PdfToCairo };
   using Callback = std::function<void(bool, const QString&)>;
 
   ExternalToolCheck(Tool tool, const ExternalToolSettings& settings, Callback callback, QObject* parent);
@@ -34,6 +34,8 @@ class ExternalToolCheck : public QObject {
   QProcess m_process;
   QTimer m_timer;
   QString m_program;
+  QString m_modelConfig;
+  QString m_device;
   QString m_version;
   QString m_language;
   Stage m_stage = Stage::Version;

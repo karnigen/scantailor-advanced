@@ -10,6 +10,7 @@
 #include <QCursor>
 #include <QDebug>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
@@ -34,9 +35,11 @@ OptionsWidget::OptionsWidget()
       m_statisticsGroup(new CollapsibleGroupBox(tr("Statistics"), this)),
       m_recognize(new QPushButton(tr("Tesseract pages…"), this)),
       m_recognizeDoctrPages(new QPushButton(tr("docTR pages…"), this)),
+      m_recognizePeroPages(new QPushButton(tr("PERO pages…"), this)),
       m_projectLanguagesButton(new QPushButton(this)),
       m_recognizePage(new QPushButton(tr("Tesseract this page"), this)),
       m_recognizeDoctr(new QPushButton(tr("docTR this page"), this)),
+      m_recognizePero(new QPushButton(tr("PERO this page"), this)),
       m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
       m_exportRasters(new QPushButton(tr("Export PNG…"), this)),
@@ -44,6 +47,7 @@ OptionsWidget::OptionsWidget()
       m_outputModelGroup(new QButtonGroup(this)),
       m_outputModelTesseract(new QRadioButton(tr("Tesseract"), this)),
       m_outputModelDoctr(new QRadioButton(tr("docTR"), this)),
+      m_outputModelPero(new QRadioButton(tr("PERO"), this)),
       m_confirm(new QCheckBox(tr("Confirmed page"), this)),
       m_applyParameters(new QPushButton(tr("Apply…"), this)),
       m_status(new QLabel(this)),
@@ -68,6 +72,9 @@ OptionsWidget::OptionsWidget()
   m_recognizeDoctrPages->setObjectName(QStringLiteral("documentOcrBatchRecognizeDoctr"));
   m_recognizeDoctrPages->setToolTip(
       tr("Choose pages for docTR. Confirmed pages and pages with current docTR results are skipped by default."));
+  m_recognizePeroPages->setObjectName(QStringLiteral("documentOcrBatchRecognizePero"));
+  m_recognizePeroPages->setToolTip(
+      tr("Choose pages for PERO. Confirmed pages and pages with current PERO results are skipped by default."));
   m_status->setObjectName(QStringLiteral("documentOcrStatus"));
   m_status->setTextFormat(Qt::PlainText);
   m_status->setWordWrap(true);
@@ -84,6 +91,8 @@ OptionsWidget::OptionsWidget()
   m_recognizePage->setToolTip(tr("Run full-page OCR on this page."));
   m_recognizeDoctr->setObjectName(QStringLiteral("documentOcrRecognizeDoctr"));
   m_recognizeDoctr->setToolTip(tr("Run full-page docTR OCR independently of Tesseract."));
+  m_recognizePero->setObjectName(QStringLiteral("documentOcrRecognizePero"));
+  m_recognizePero->setToolTip(tr("Run full-page PERO OCR independently of Tesseract."));
   m_runStats->setObjectName(QStringLiteral("documentOcrRunStatistics"));
   m_runStats->setAccessibleName(tr("OCR run statistics"));
   m_runStats->setTextFormat(Qt::PlainText);
@@ -91,19 +100,21 @@ OptionsWidget::OptionsWidget()
   m_runStats->setMinimumHeight(3 * m_runStats->fontMetrics().lineSpacing() + 4);
   m_runStats->setToolTip(tr("Statistics from the latest full-page OCR run."));
   pageLayout->addWidget(m_projectLanguagesButton);
-  auto* pageRecognitionButtons = new QHBoxLayout;
+  auto* pageRecognitionButtons = new QGridLayout;
   pageRecognitionButtons->setObjectName(QStringLiteral("documentOcrPageRecognitionButtons"));
   pageRecognitionButtons->setContentsMargins(0, 0, 0, 0);
   pageRecognitionButtons->setSpacing(6);
-  pageRecognitionButtons->addWidget(m_recognizePage, 1);
-  pageRecognitionButtons->addWidget(m_recognizeDoctr, 1);
+  pageRecognitionButtons->addWidget(m_recognizePage, 0, 0);
+  pageRecognitionButtons->addWidget(m_recognizeDoctr, 0, 1);
+  pageRecognitionButtons->addWidget(m_recognizePero, 1, 0, 1, 2);
   pageLayout->addLayout(pageRecognitionButtons);
-  auto* pageBatchRecognitionButtons = new QHBoxLayout;
+  auto* pageBatchRecognitionButtons = new QGridLayout;
   pageBatchRecognitionButtons->setObjectName(QStringLiteral("documentOcrBatchRecognitionButtons"));
   pageBatchRecognitionButtons->setContentsMargins(0, 0, 0, 0);
   pageBatchRecognitionButtons->setSpacing(6);
-  pageBatchRecognitionButtons->addWidget(m_recognize, 1);
-  pageBatchRecognitionButtons->addWidget(m_recognizeDoctrPages, 1);
+  pageBatchRecognitionButtons->addWidget(m_recognize, 0, 0);
+  pageBatchRecognitionButtons->addWidget(m_recognizeDoctrPages, 0, 1);
+  pageBatchRecognitionButtons->addWidget(m_recognizePeroPages, 1, 0, 1, 2);
   pageLayout->addLayout(pageBatchRecognitionButtons);
   pageLayout->addWidget(m_status);
   pageLayout->addWidget(m_review);
@@ -149,15 +160,19 @@ OptionsWidget::OptionsWidget()
   m_outputModelGroup->setObjectName(QStringLiteral("documentOcrOutputModelGroup"));
   m_outputModelGroup->addButton(m_outputModelTesseract, 0);
   m_outputModelGroup->addButton(m_outputModelDoctr, 1);
+  m_outputModelGroup->addButton(m_outputModelPero, 2);
   m_outputModelTesseract->setObjectName(QStringLiteral("documentOcrOutputTesseract"));
   m_outputModelTesseract->setToolTip(tr("Use the Tesseract OCR result as this page's default for the PDF text layer."));
   m_outputModelDoctr->setObjectName(QStringLiteral("documentOcrOutputDoctr"));
   m_outputModelDoctr->setToolTip(tr("Use the docTR OCR result as this page's default for the PDF text layer."));
+  m_outputModelPero->setObjectName(QStringLiteral("documentOcrOutputPero"));
+  m_outputModelPero->setToolTip(tr("Use the PERO OCR result as this page's default for the PDF text layer."));
   auto* outputModelLayout = new QHBoxLayout;
   outputModelLayout->setObjectName(QStringLiteral("documentOcrOutputModelButtons"));
   outputModelLayout->setContentsMargins(0, 0, 0, 0);
   outputModelLayout->addWidget(m_outputModelTesseract, 1);
   outputModelLayout->addWidget(m_outputModelDoctr, 1);
+  outputModelLayout->addWidget(m_outputModelPero, 1);
   reviewLayout->addLayout(outputModelLayout);
 
   m_confirm->setObjectName(QStringLiteral("documentOcrConfirmed"));
@@ -190,15 +205,17 @@ OptionsWidget::OptionsWidget()
 
   connect(m_recognize, &QPushButton::clicked, this, &OptionsWidget::recognitionDialogRequested);
   connect(m_recognizeDoctrPages, &QPushButton::clicked, this, &OptionsWidget::doctrBatchRecognitionRequested);
+  connect(m_recognizePeroPages, &QPushButton::clicked, this, &OptionsWidget::peroBatchRecognitionRequested);
   connect(m_applyParameters, &QPushButton::clicked, this, &OptionsWidget::applyDialogRequested);
   connect(m_outputModelGroup, &QButtonGroup::idToggled, this, [this](const int id, const bool checked) {
     if (checked) {
-      emit outputModelChanged(id == 1 ? OutputModel::DocTR : OutputModel::Tesseract);
+      emit outputModelChanged(id == 1 ? OutputModel::DocTR : id == 2 ? OutputModel::Pero : OutputModel::Tesseract);
     }
   });
   connect(m_projectLanguagesButton, &QPushButton::clicked, this, &OptionsWidget::projectLanguagesRequested);
   connect(m_recognizePage, &QPushButton::clicked, this, &OptionsWidget::pageRecognitionRequested);
   connect(m_recognizeDoctr, &QPushButton::clicked, this, &OptionsWidget::doctrRecognitionRequested);
+  connect(m_recognizePero, &QPushButton::clicked, this, &OptionsWidget::peroRecognitionRequested);
   connect(m_paragraphLanguages, &QPushButton::clicked, this, &OptionsWidget::paragraphLanguagesRequested);
   connect(m_recognizeParagraph, &QPushButton::clicked, this, &OptionsWidget::paragraphRecognitionRequested);
   connect(m_confirm, &QCheckBox::toggled, this, &OptionsWidget::confirmationChanged);
@@ -211,6 +228,7 @@ void OptionsWidget::setRecognitionActive(const bool active) {
   m_recognitionActive = active;
   m_recognize->setEnabled(!active);
   m_recognizeDoctrPages->setEnabled(!active);
+  m_recognizePeroPages->setEnabled(!active);
   m_exportRasters->setEnabled(!active);
   refreshPageControls();
 }
@@ -253,6 +271,7 @@ void OptionsWidget::setProjectStatistics(ProjectStatistics statistics) {
   QStringList rows{
       statisticsRow(tr("Output: Tesseract"), stats.pagesUsingTesseractOutput, QStringLiteral("output-tesseract")),
       statisticsRow(tr("Output: docTR"), stats.pagesUsingDoctrOutput, QStringLiteral("output-doctr")),
+      statisticsRow(tr("Output: PERO"), stats.pagesUsingPeroOutput, QStringLiteral("output-pero")),
       statisticsRow(tr("Tesseract text"), stats.pagesWithText, QStringLiteral("text"), true),
       statisticsRow(tr("Confirmed"), stats.confirmedPages, QStringLiteral("confirmed")),
       statisticsRow(tr("To review"), stats.pagesAwaitingReview, QStringLiteral("review")),
@@ -281,6 +300,8 @@ void OptionsWidget::showStatisticsPages(const QString& category) {
     pages = &m_projectStatistics.pagesUsingTesseractOutput;
   } else if (category == QStringLiteral("output-doctr")) {
     pages = &m_projectStatistics.pagesUsingDoctrOutput;
+  } else if (category == QStringLiteral("output-pero")) {
+    pages = &m_projectStatistics.pagesUsingPeroOutput;
   } else if (category == QStringLiteral("text")) {
     pages = &m_projectStatistics.pagesWithText;
   } else if (category == QStringLiteral("confirmed")) {
@@ -380,10 +401,11 @@ void OptionsWidget::refreshPageControls() {
   const OutputModel outputModel = m_hasPageContext ? outputModelForPage(m_page) : OutputModel::Tesseract;
   {
     const QSignalBlocker blocker(m_outputModelGroup);
-    m_outputModelGroup->button(outputModel == OutputModel::DocTR ? 1 : 0)->setChecked(true);
+    m_outputModelGroup->button(static_cast<int>(outputModel))->setChecked(true);
   }
   m_outputModelTesseract->setEnabled(m_hasPageContext && !locked && !m_recognitionActive);
   m_outputModelDoctr->setEnabled(m_hasPageContext && !locked && !m_recognitionActive);
+  m_outputModelPero->setEnabled(m_hasPageContext && !locked && !m_recognitionActive);
   m_applyParameters->setEnabled(m_hasPageContext && !m_recognitionActive);
   m_recognizePage->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive
                               && available(m_projectLanguages));
@@ -393,6 +415,9 @@ void OptionsWidget::refreshPageControls() {
   m_recognizeDoctr->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive);
   m_recognizeDoctr->setToolTip(locked ? tr("Unconfirm this page before running docTR.")
                                       : tr("Run full-page docTR OCR independently of Tesseract."));
+  m_recognizePero->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive);
+  m_recognizePero->setToolTip(locked ? tr("Unconfirm this page before running PERO.")
+                                     : tr("Run full-page PERO OCR independently of Tesseract."));
   m_confirm->setEnabled(m_hasPageContext && m_hasImage && !m_recognitionActive
                         && (locked || hasCurrentOutputText(m_page)));
   {
@@ -428,6 +453,12 @@ void OptionsWidget::refreshPageControls() {
                           ? tr("docTR: saved result is from a different OCR input.")
                           : tr("docTR: a separate result is saved; Tesseract text was not changed."));
   }
+  const auto pero = m_page.modelResults.find(QStringLiteral("pero"));
+  if (m_hasPageContext && pero != m_page.modelResults.end()) {
+    statistics.append(pero->second.geometryKey != m_page.geometryKey
+                          ? tr("PERO: saved result is from a different OCR input.")
+                          : tr("PERO: a separate result is saved; Tesseract text was not changed."));
+  }
   const QString runStatistics = statistics.join(QLatin1Char('\n'));
   m_runStats->setText(runStatistics);
   m_runStats->setVisible(!runStatistics.isEmpty());
@@ -436,31 +467,38 @@ void OptionsWidget::refreshPageControls() {
 }
 
 void OptionsWidget::refreshParagraphControls() {
-  const bool doctrSelected = m_selectedModel == QStringLiteral("doctr");
-  const auto doctrResult = m_page.modelResults.find(QStringLiteral("doctr"));
-  const bool doctrCurrent = doctrResult != m_page.modelResults.end()
-                            && doctrResult->second.geometryKey == m_page.geometryKey && !m_page.stale
-                            && !doctrResult->second.paragraphs.isEmpty();
+  const bool tesseractSelected = m_selectedModel == QStringLiteral("tesseract");
+  const auto selectedResult = m_page.modelResults.find(m_selectedModel);
+  const bool alternateCurrent = selectedResult != m_page.modelResults.end()
+                                && selectedResult->second.geometryKey == m_page.geometryKey && !m_page.stale
+                                && !selectedResult->second.paragraphs.isEmpty();
   const int paragraphCount
-      = doctrSelected ? (doctrResult == m_page.modelResults.end() ? 0 : doctrResult->second.paragraphs.size())
-                      : m_page.paragraphs.size();
+      = tesseractSelected
+            ? m_page.paragraphs.size()
+            : (selectedResult == m_page.modelResults.end() ? 0 : selectedResult->second.paragraphs.size());
   const bool selected = m_hasPageContext && m_selectedParagraph >= 0 && m_selectedParagraph < paragraphCount;
   const QString languages
-      = selected && !doctrSelected && !m_page.paragraphs[m_selectedParagraph].languageOverride.isEmpty()
+      = selected && tesseractSelected && !m_page.paragraphs[m_selectedParagraph].languageOverride.isEmpty()
             ? m_page.paragraphs[m_selectedParagraph].languageOverride
             : m_projectLanguages;
   const bool locked = m_hasPageContext && m_page.confirmed;
-  m_paragraphLanguages->setEnabled(selected && !doctrSelected && !locked && !m_recognitionActive);
-  m_recognizeParagraph->setText(doctrSelected ? tr("Recognize docTR paragraph") : tr("Recognize Tesseract paragraph"));
-  m_recognizeParagraph->setEnabled(
-      selected && m_hasImage && !m_page.stale && !m_recognitionActive && !locked
-      && (doctrSelected ? doctrCurrent : m_page.model == QStringLiteral("tesseract") && available(languages)));
-  m_recognizeParagraph->setToolTip(locked          ? tr("Unconfirm this page before rerunning OCR.")
-                                   : doctrSelected ? tr("Run docTR on the selected docTR paragraph.")
-                                                   : tr("Rerun Tesseract on the selected paragraph."));
+  m_paragraphLanguages->setEnabled(selected && tesseractSelected && !locked && !m_recognitionActive);
+  m_recognizeParagraph->setText(tesseractSelected                            ? tr("Recognize Tesseract paragraph")
+                                : m_selectedModel == QStringLiteral("doctr") ? tr("Recognize docTR paragraph")
+                                                                             : tr("PERO paragraph OCR unavailable"));
+  m_recognizeParagraph->setEnabled(selected && m_hasImage && !m_page.stale && !m_recognitionActive && !locked
+                                   && (tesseractSelected
+                                           ? m_page.model == QStringLiteral("tesseract") && available(languages)
+                                           : m_selectedModel == QStringLiteral("doctr") && alternateCurrent));
+  m_recognizeParagraph->setToolTip(locked              ? tr("Unconfirm this page before rerunning OCR.")
+                                   : tesseractSelected ? tr("Rerun Tesseract on the selected paragraph.")
+                                   : m_selectedModel == QStringLiteral("doctr")
+                                       ? tr("Run docTR on the selected docTR paragraph.")
+                                       : tr("PERO supports full-page recognition only."));
   if (selected) {
-    if (doctrSelected) {
-      m_paragraphInfo->setText(tr("docTR paragraph %1.").arg(m_selectedParagraph + 1));
+    if (!tesseractSelected) {
+      const QString modelName = m_selectedModel == QStringLiteral("doctr") ? tr("docTR") : tr("PERO");
+      m_paragraphInfo->setText(tr("%1 paragraph %2.").arg(modelName).arg(m_selectedParagraph + 1));
     } else {
       const Paragraph& paragraph = m_page.paragraphs[m_selectedParagraph];
       m_paragraphInfo->setText(

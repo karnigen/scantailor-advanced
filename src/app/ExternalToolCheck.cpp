@@ -26,6 +26,10 @@ ExternalToolCheck::ExternalToolCheck(Tool tool,
     m_process.setProcessEnvironment(settings.tesseractEnvironment());
   } else if (tool == Tool::Doctr || tool == Tool::DoctrStop) {
     m_program = settings.doctrExecutable();
+  } else if (tool == Tool::Pero) {
+    m_program = settings.peroExecutable();
+    m_modelConfig = settings.peroConfig;
+    m_device = settings.peroDevice;
   } else {
     const QProcessEnvironment environment = settings.pdfEnvironment();
     const QString key = tool == Tool::PdfImages ? QStringLiteral("PDFIMAGES") : QStringLiteral("PDFTOCAIRO");
@@ -70,6 +74,13 @@ void ExternalToolCheck::start() {
          m_directory.filePath(QStringLiteral("result.json"))});
     return;
   }
+  if (m_tool == Tool::Pero) {
+    m_stage = Stage::Functional;
+    run({m_directory.filePath(QStringLiteral("sample.png")), QStringLiteral("--config"), m_modelConfig,
+         QStringLiteral("--device"), m_device, QStringLiteral("--output"),
+         m_directory.filePath(QStringLiteral("result.json"))});
+    return;
+  }
   run({m_tool == Tool::Tesseract ? QStringLiteral("--version") : QStringLiteral("-v")});
 }
 
@@ -87,7 +98,7 @@ bool ExternalToolCheck::createSample() {
   if (!image.save(m_directory.filePath(QStringLiteral("sample.png")), "PNG")) {
     return false;
   }
-  if (m_tool == Tool::Tesseract || m_tool == Tool::Doctr) {
+  if (m_tool == Tool::Tesseract || m_tool == Tool::Doctr || m_tool == Tool::Pero) {
     return true;
   }
   QPdfWriter pdf(m_directory.filePath(QStringLiteral("sample.pdf")));
@@ -102,7 +113,7 @@ bool ExternalToolCheck::createSample() {
 
 void ExternalToolCheck::run(const QStringList& arguments) {
   m_process.start(m_program, arguments);
-  m_timer.start(m_tool == Tool::Doctr ? 180000 : 10000);
+  m_timer.start(m_tool == Tool::Pero ? 1800000 : m_tool == Tool::Doctr ? 180000 : 10000);
 }
 
 void ExternalToolCheck::processFinished(int exitCode, QProcess::ExitStatus exitStatus) {
@@ -172,24 +183,29 @@ void ExternalToolCheck::processFinished(int exitCode, QProcess::ExitStatus exitS
       finish(false, tr("Tesseract did not produce valid TSV output."));
       return;
     }
-  } else if (m_tool == Tool::Doctr) {
+  } else if (m_tool == Tool::Doctr || m_tool == Tool::Pero) {
     QFile file(m_directory.filePath(QStringLiteral("result.json")));
     if (!file.open(QIODevice::ReadOnly)) {
-      finish(false, tr("Could not read the docTR test result: %1").arg(file.errorString()));
+      finish(false, tr("Could not read the OCR test result: %1").arg(file.errorString()));
       return;
     }
     document_ocr::OcrModelResult result;
     QString error;
-    if (!document_ocr::parseDoctrJson(file.readAll(), QSize(480, 160), result, error)) {
+    const bool parsed = m_tool == Tool::Doctr
+                            ? document_ocr::parseDoctrJson(file.readAll(), QSize(480, 160), result, error)
+                            : document_ocr::parsePeroJson(file.readAll(), QSize(480, 160), result, error);
+    if (!parsed) {
       finish(false, error);
       return;
     }
     if (result.paragraphs.isEmpty()) {
-      finish(false, tr("docTR did not recognize text in the test image."));
+      finish(false, tr("%1 did not recognize text in the test image.")
+                        .arg(m_tool == Tool::Doctr ? QStringLiteral("docTR") : QStringLiteral("PERO")));
       return;
     }
-    finish(true, tr("docTR OCR test succeeded%1.")
-                     .arg(result.engineVersion.isEmpty() ? QString() : tr(" (version %1)").arg(result.engineVersion)));
+    finish(true, tr("%1 OCR test succeeded%2.")
+                     .arg(m_tool == Tool::Doctr ? QStringLiteral("docTR") : QStringLiteral("PERO"),
+                          result.engineVersion.isEmpty() ? QString() : tr(" (version %1)").arg(result.engineVersion)));
     return;
   } else if (m_tool == Tool::PdfImages) {
     const QStringList images = QDir(m_directory.path()).entryList({QStringLiteral("result-*")}, QDir::Files);

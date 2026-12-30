@@ -93,6 +93,10 @@ QString ExternalToolSettings::doctrExecutable() const {
   return doctr.isEmpty() ? QStringLiteral("doctr") : doctr;
 }
 
+QString ExternalToolSettings::peroExecutable() const {
+  return pero;
+}
+
 QProcessEnvironment ExternalToolSettings::tesseractEnvironment() const {
   QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
   if (!tessdata.isEmpty()) {
@@ -114,10 +118,14 @@ QProcessEnvironment ExternalToolSettings::pdfEnvironment() const {
 
 ExternalToolSettings ApplicationSettings::getExternalToolSettings() const {
   SettingsStore settings;
-  ExternalToolSettings tools{
-      settings.stringValue(getKey("tesseract_executable")), settings.stringValue(getKey("tesseract_data_directory")),
-      settings.stringValue(getKey("pdfimages_executable")), settings.stringValue(getKey("pdftocairo_executable")),
-      settings.stringValue(getKey("doctr_executable"))};
+  ExternalToolSettings tools{settings.stringValue(getKey("tesseract_executable")),
+                             settings.stringValue(getKey("tesseract_data_directory")),
+                             settings.stringValue(getKey("pdfimages_executable")),
+                             settings.stringValue(getKey("pdftocairo_executable")),
+                             settings.stringValue(getKey("doctr_executable")),
+                             settings.stringValue(getKey("pero_executable")),
+                             settings.stringValue(getKey("pero_config")),
+                             settings.stringValue(getKey("pero_device"), QStringLiteral("cpu"))};
   if (settings.hasError()) {
     qWarning() << "Unable to read external tool settings.";
   }
@@ -131,6 +139,10 @@ bool ApplicationSettings::setExternalToolSettings(const ExternalToolSettings& to
   settings.setValue(getKey("pdfimages_executable"), tools.pdfImages.trimmed());
   settings.setValue(getKey("pdftocairo_executable"), tools.pdfToCairo.trimmed());
   settings.setValue(getKey("doctr_executable"), tools.doctr.trimmed());
+  settings.setValue(getKey("pero_executable"), tools.pero.trimmed());
+  settings.setValue(getKey("pero_config"), tools.peroConfig.trimmed());
+  settings.setValue(getKey("pero_device"),
+                    tools.peroDevice == QStringLiteral("gpu") ? QStringLiteral("gpu") : QStringLiteral("cpu"));
   settings.sync();
   if (settings.hasError()) {
     qWarning() << "Unable to save external tool settings.";

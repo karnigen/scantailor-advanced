@@ -21,13 +21,16 @@ class ThumbnailLoadResult;
 struct ThumbnailStatus {
   bool tesseract = false;
   bool doctr = false;
+  bool pero = false;
   bool otherOcr = false;
   bool confirmed = false;
   bool tesseractSelectedForOutput = false;
   bool doctrSelectedForOutput = false;
+  bool peroSelectedForOutput = false;
 
   bool hasAny() const {
-    return tesseract || doctr || otherOcr || confirmed || tesseractSelectedForOutput || doctrSelectedForOutput;
+    return tesseract || doctr || pero || otherOcr || confirmed || tesseractSelectedForOutput || doctrSelectedForOutput
+           || peroSelectedForOutput;
   }
 };
 

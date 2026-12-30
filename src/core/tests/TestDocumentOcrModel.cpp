@@ -9,10 +9,20 @@ TEST_CASE("Document OCR chooses a stable output default per page", "[document-oc
   using namespace document_ocr;
   Page defaultPage;
   CHECK(outputModelForPage(defaultPage) == OutputModel::Tesseract);
+  CHECK(outputModelId(OutputModel::Pero) == QStringLiteral("pero"));
+  CHECK(outputModelName(OutputModel::Pero) == QStringLiteral("PERO"));
   defaultPage.lastOcrAttempt = OcrAttemptStatus::NoText;
   CHECK(outputModelForPage(defaultPage) == OutputModel::DocTR);
   defaultPage.outputModel = OutputModel::Tesseract;
   CHECK(outputModelForPage(defaultPage) == OutputModel::Tesseract);
+
+  Page peroOnly;
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  pero.paragraphs.append(Paragraph{});
+  peroOnly.modelResults.emplace(pero.model, pero);
+  CHECK(outputModelForPage(peroOnly) == OutputModel::Pero);
+  CHECK(outputParagraphs(peroOnly).size() == 1);
 }
 
 TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific results", "[document-ocr]") {
@@ -98,6 +108,13 @@ TEST_CASE("Document OCR persists independent raw results and editable correction
   doctr.paragraphs = tesseract.paragraphs;
   doctr.paragraphs.first().lines.first().words.first().confidence = 0.91;
   page.modelResults.emplace(doctr.model, doctr);
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  pero.geometryKey = page.geometryKey;
+  pero.rasterSize = page.rasterSize;
+  pero.paragraphs = tesseract.paragraphs;
+  pero.paragraphs.first().lines.first().words.first().text = QStringLiteral("PERO");
+  page.modelResults.emplace(pero.model, pero);
 
   QDomDocument doc;
   doc.appendChild(toXml(page, doc));
@@ -116,9 +133,14 @@ TEST_CASE("Document OCR persists independent raw results and editable correction
   CHECK(alternative.recognitionModel == "multilingual");
   REQUIRE(alternative.paragraphs.first().lines.first().words.first().confidence);
   CHECK(*alternative.paragraphs.first().lines.first().words.first().confidence == 0.91);
+  CHECK(restored->modelResults.at(QStringLiteral("pero")).paragraphs.first().lines.first().words.first().text
+        == QStringLiteral("PERO"));
   Page tesseractOutput = *restored;
   tesseractOutput.outputModel = OutputModel::Tesseract;
   CHECK(outputParagraphs(tesseractOutput).first().lines.first().words.first().text == QStringLiteral("opraveno"));
+  Page peroOutput = *restored;
+  peroOutput.outputModel = OutputModel::Pero;
+  CHECK(outputParagraphs(peroOutput).first().lines.first().words.first().text == QStringLiteral("PERO"));
   Page doctrOnly;
   doctrOnly.geometryKey = "same-image";
   doctrOnly.model = QStringLiteral("doctr");

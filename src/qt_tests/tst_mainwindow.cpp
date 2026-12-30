@@ -1463,6 +1463,12 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   };
   const QString tesseractPath = directory.filePath(QStringLiteral("fake-tesseract"));
   const QString tesseractInvocationLog = directory.filePath(QStringLiteral("tesseract-invocations"));
+  const QString peroPath = directory.filePath(QStringLiteral("fake-pero"));
+  const QString peroConfig = directory.filePath(QStringLiteral("pero-config.ini"));
+  const QString peroInvocationLog = directory.filePath(QStringLiteral("pero-invocations"));
+  QFile peroConfigFile(peroConfig);
+  QVERIFY(peroConfigFile.open(QIODevice::WriteOnly));
+  peroConfigFile.close();
   const QByteArray tesseractScript
       = "#!/bin/sh\n"
         "if [ \"$1\" = --list-langs ]; then printf 'List of available languages (1):\\nces\\n'; exit 0; fi\n"
@@ -1481,6 +1487,9 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   ExternalToolSettings tools = originalTools;
   tools.tesseract = tesseractPath;
   tools.doctr = directory.filePath(QStringLiteral("fake-doctr"));
+  tools.pero = peroPath;
+  tools.peroConfig = peroConfig;
+  tools.peroDevice = QStringLiteral("gpu");
   QVERIFY(ApplicationSettings::getInstance().setExternalToolSettings(tools));
 
   QImage scan(800, 600, QImage::Format_RGB32);
@@ -1534,7 +1543,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(!page->outputModel);
   const qint64 tesseractInvocationsBeforeSkip = invocationCount(tesseractInvocationLog);
   QVERIFY(tesseractInvocationsBeforeSkip > 0);
-  window.requestDocumentOcrRecognition({ocrPageId}, false);
+  window.requestDocumentOcrRecognition({ocrPageId}, document_ocr::OutputModel::Tesseract);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
   QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
   QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
@@ -1549,7 +1558,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(replacementSource.open(QIODevice::WriteOnly | QIODevice::Truncate));
   QCOMPARE(replacementSource.write(QByteArray(sourceImageContents.size(), 'x')), qint64(sourceImageContents.size()));
   replacementSource.close();
-  window.requestDocumentOcrRecognition({ocrPageId}, false);
+  window.requestDocumentOcrRecognition({ocrPageId}, document_ocr::OutputModel::Tesseract);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
   QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
   QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
@@ -1640,13 +1649,13 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
 
   const qint64 doctrInvocationsBeforeSkip = invocationCount(doctrInvocationLog);
   QVERIFY(doctrInvocationsBeforeSkip > 0);
-  window.requestDocumentOcrRecognition({ocrPageId}, true, true);
+  window.requestDocumentOcrRecognition({ocrPageId}, document_ocr::OutputModel::DocTR, true);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
   QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
   QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
   QCOMPARE(invocationCount(doctrInvocationLog), doctrInvocationsBeforeSkip);
 
-  window.requestDocumentOcrRecognition({ocrPageId}, true, false);
+  window.requestDocumentOcrRecognition({ocrPageId}, document_ocr::OutputModel::DocTR, false);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
   QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
   QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
@@ -1658,6 +1667,43 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
       afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().text,
       QString("alternativa"));
   QCOMPARE(afterDoctrBatch->modelResults.at(QStringLiteral("doctr")).paragraphs.size(), 2);
+
+  const QByteArray peroJson
+      = QStringLiteral(R"({"pero_info":{"version":"test"},"pages":[{"dimensions":[%1,%2],"blocks":[)"
+                       R"({"geometry":[[0,0],[1,1]],"lines":[{"geometry":[[0,0],[1,1]],)"
+                       R"("words":[{"value":"pero-result","geometry":[[0,0],[1,1]]}]}]}]}]})")
+            .arg(withDoctr->rasterSize.height())
+            .arg(withDoctr->rasterSize.width())
+            .toUtf8();
+  const QByteArray peroScript
+      = "#!/bin/sh\n"
+        "test -f \"$1\" && test \"$2\" = --config && test \"$3\" = '" + peroConfig.toUtf8()
+        + "' && test \"$4\" = --device && test \"$5\" = gpu && test \"$6\" = --output || exit 3\n"
+          "printf x >> '" + peroInvocationLog.toUtf8()
+        + "'\nprintf '%s' '" + peroJson + "' > \"$7\"\n";
+  QVERIFY(writeExecutable(peroPath, peroScript));
+  window.requestDocumentOcrRecognition({ocrPageId}, document_ocr::OutputModel::Pero, false);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
+  QVERIFY2(window.m_documentOcrRecognitionFailed == 0, qPrintable(window.QMainWindow::statusBar()->currentMessage()));
+  QCOMPARE(invocationCount(peroInvocationLog), qint64(1));
+  const auto withPero = stored();
+  QVERIFY(withPero);
+  QCOMPARE(withPero->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+  QCOMPARE(withPero->modelResults.at(QStringLiteral("pero")).model, QStringLiteral("pero"));
+  QCOMPARE(withPero->modelResults.at(QStringLiteral("pero")).paragraphs.first().lines.first().words.first().text,
+           QStringLiteral("pero-result"));
+  QVERIFY(!withPero->modelResults.at(QStringLiteral("pero")).paragraphs.first().lines.first().words.first().confidence);
+  QVERIFY(!withPero->outputModel);
+  QCOMPARE(document_ocr::outputModelForPage(*withPero), document_ocr::OutputModel::Tesseract);
+  editor()->setActiveModel(QStringLiteral("pero"));
+  auto* peroModelSelector = editor()->findChild<QComboBox*>(QStringLiteral("documentOcrModelSelector"));
+  QVERIFY(peroModelSelector);
+  QCOMPARE(peroModelSelector->currentData().toString(), QStringLiteral("pero"));
+  window.requestDocumentOcrRecognition({ocrPageId}, document_ocr::OutputModel::Pero, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
+  QCOMPARE(invocationCount(peroInvocationLog), qint64(1));
 
   const PageId secondOcrPageId = window.allPages().pageAt(1).id();
   window.m_projectModifiedTimer.stop();
@@ -1675,7 +1721,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
         "cat >/dev/null\n"
         "printf '%s' '<html><body><div class=\"ocr_page\"></div></body></html>'\n";
   QVERIFY(writeExecutable(tesseractPath, noTextTesseractScript));
-  window.requestDocumentOcrRecognition({secondOcrPageId}, false, false);
+  window.requestDocumentOcrRecognition({secondOcrPageId}, document_ocr::OutputModel::Tesseract, false);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
   QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
   QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
@@ -1702,7 +1748,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(noTextStatus && recognizeDoctr);
   QVERIFY(noTextStatus->text().contains(QStringLiteral("Tesseract found no text")));
   QVERIFY(recognizeDoctr->isEnabled());
-  window.requestDocumentOcrRecognition({secondOcrPageId}, true, false);
+  window.requestDocumentOcrRecognition({secondOcrPageId}, document_ocr::OutputModel::DocTR, false);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
   QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
   QCOMPARE(window.m_documentOcrRecognitionFailed, 0);

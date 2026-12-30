@@ -626,7 +626,7 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
   m_activeDocumentOcrRecognitionTask.reset();
   m_documentOcrRecognitionTotal = 0;
   m_documentOcrRecognitionCompleted = 0;
-  m_documentOcrDoctrRecognition = false;
+  m_documentOcrRecognitionModel = document_ocr::OutputModel::Tesseract;
   m_documentOcrRecognitionSkipped = 0;
   m_documentOcrRecognitionFailed = 0;
   m_documentOcrRasterExportDirectory.clear();
@@ -1097,6 +1097,8 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
             &MainWindow::showDocumentOcrRecognitionDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::doctrBatchRecognitionRequested, this,
             &MainWindow::showDocumentOcrDoctrRecognitionDialog);
+    connect(documentOcrOptions, &document_ocr::OptionsWidget::peroBatchRecognitionRequested, this,
+            &MainWindow::showDocumentOcrPeroRecognitionDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::applyDialogRequested, this,
             &MainWindow::showDocumentOcrApplyDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::outputModelChanged, this,
@@ -2013,14 +2015,18 @@ void MainWindow::cancelPageNumberRecognitionQueue() {
 }
 
 void MainWindow::showDocumentOcrRecognitionDialog() {
-  showDocumentOcrRecognitionDialogFor(false);
+  showDocumentOcrRecognitionDialogFor(document_ocr::OutputModel::Tesseract);
 }
 
 void MainWindow::showDocumentOcrDoctrRecognitionDialog() {
-  showDocumentOcrRecognitionDialogFor(true);
+  showDocumentOcrRecognitionDialogFor(document_ocr::OutputModel::DocTR);
 }
 
-void MainWindow::showDocumentOcrRecognitionDialogFor(const bool doctr) {
+void MainWindow::showDocumentOcrPeroRecognitionDialog() {
+  showDocumentOcrRecognitionDialogFor(document_ocr::OutputModel::Pero);
+}
+
+void MainWindow::showDocumentOcrRecognitionDialogFor(const document_ocr::OutputModel model) {
   if (!isProjectLoaded() || isBatchProcessingInProgress() || !m_documentOcrRecognitionPages.empty()) {
     return;
   }
@@ -2029,12 +2035,13 @@ void MainWindow::showDocumentOcrRecognitionDialogFor(const bool doctr) {
     return;
   }
   const PageSelectionAccessor selection(newPageSelectionAccessor());
-  document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::Recognition,
-                                   false, {},
-                                   doctr ? document_ocr::ApplyDialog::RecognitionMethod::DocTR
-                                         : document_ocr::ApplyDialog::RecognitionMethod::Tesseract);
+  document_ocr::ApplyDialog dialog(
+      this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::Recognition, false, {},
+      model == document_ocr::OutputModel::DocTR  ? document_ocr::ApplyDialog::RecognitionMethod::DocTR
+      : model == document_ocr::OutputModel::Pero ? document_ocr::ApplyDialog::RecognitionMethod::Pero
+                                                 : document_ocr::ApplyDialog::RecognitionMethod::Tesseract);
   if (dialog.exec() == QDialog::Accepted) {
-    requestDocumentOcrRecognition(dialog.selectedPages(), doctr, dialog.skipExistingOcrResults());
+    requestDocumentOcrRecognition(dialog.selectedPages(), model, dialog.skipExistingOcrResults());
   }
 }
 
@@ -2091,7 +2098,7 @@ void MainWindow::showDocumentOcrApplyDialog() {
                         .arg(static_cast<qulonglong>(outputModelUpdate.skippedConfirmed)));
   }
   if (outputModelUpdate.pagesWithoutSelectedResult > 0) {
-    const QString modelName = dialog.outputModel() == document_ocr::OutputModel::DocTR ? tr("docTR") : tr("Tesseract");
+    const QString modelName = document_ocr::outputModelName(dialog.outputModel());
     warnings.append(
         tr("%1 page(s) have no current %2 result. Their PDF text layer will remain empty until that OCR engine runs.")
             .arg(static_cast<qulonglong>(outputModelUpdate.pagesWithoutSelectedResult))
@@ -2160,7 +2167,7 @@ QString MainWindow::projectDirectoryPath() const {
 }
 
 void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requestedPages,
-                                               const bool doctr,
+                                               const document_ocr::OutputModel model,
                                                const bool skipExistingResults) {
   if (!isProjectLoaded() || isBatchProcessingInProgress() || requestedPages.empty()
       || !m_documentOcrRecognitionPages.empty()) {
@@ -2168,7 +2175,7 @@ void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requested
   }
 
   m_documentOcrRasterExportInProgress = false;
-  m_documentOcrDoctrRecognition = doctr;
+  m_documentOcrRecognitionModel = model;
   m_documentOcrSkipExistingResults = skipExistingResults;
   m_documentOcrRecognitionSkipped = 0;
   m_documentOcrRecognitionFailed = 0;
@@ -2182,7 +2189,7 @@ void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requested
     }
     ++requestedCount;
     if (filter->pageConfirmed(page.id())) {
-      if (doctr) {
+      if (model != document_ocr::OutputModel::Tesseract) {
         ++m_documentOcrRecognitionSkipped;
         ++m_documentOcrRecognitionCompleted;
       }
@@ -2192,9 +2199,11 @@ void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requested
     m_documentOcrPendingPages.push_back(page);
   }
 
-  m_documentOcrRecognitionTotal = doctr ? requestedCount : static_cast<int>(m_documentOcrRecognitionPages.size());
+  m_documentOcrRecognitionTotal = model != document_ocr::OutputModel::Tesseract
+                                      ? requestedCount
+                                      : static_cast<int>(m_documentOcrRecognitionPages.size());
   if (m_documentOcrRecognitionPages.empty()) {
-    if (doctr) {
+    if (model != document_ocr::OutputModel::Tesseract) {
       updateDocumentOcrRecognitionControls();
     } else {
       QMainWindow::statusBar()->showMessage(tr("No pages to recognize; confirmed pages are skipped."), 5000);
@@ -2236,7 +2245,7 @@ void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requeste
     }
   }
 
-  m_documentOcrDoctrRecognition = false;
+  m_documentOcrRecognitionModel = document_ocr::OutputModel::Tesseract;
   m_documentOcrRecognitionSkipped = 0;
   m_documentOcrRecognitionFailed = 0;
   m_documentOcrRasterExportInProgress = true;
@@ -2479,7 +2488,7 @@ void MainWindow::finishDocumentOcrRasterExport(bool cancelled) {
   m_documentOcrRasterExportFailures.clear();
   m_documentOcrRecognitionTotal = 0;
   m_documentOcrRecognitionCompleted = 0;
-  m_documentOcrDoctrRecognition = false;
+  m_documentOcrRecognitionModel = document_ocr::OutputModel::Tesseract;
   m_documentOcrRecognitionSkipped = 0;
   m_documentOcrRecognitionFailed = 0;
   m_documentOcrPendingPages.clear();
@@ -2528,14 +2537,13 @@ void MainWindow::feedDocumentOcrRecognitionQueue() {
                              .filePath(processedPage.completeBaseName() + QStringLiteral(".png"));
     }
     const bool rasterExport = m_documentOcrRasterExportInProgress;
-    const bool doctrRecognition = !rasterExport && m_documentOcrDoctrRecognition;
     const bool skipExistingResults = !rasterExport && m_documentOcrSkipExistingResults;
+    const std::optional<document_ocr::OutputModel> forcedModel
+        = rasterExport ? std::nullopt : std::optional<document_ocr::OutputModel>(m_documentOcrRecognitionModel);
     m_documentOcrRecognitionQueue->addProcessingTask(
         page, createCompositeTask(page, m_stages->documentOcrFilterIdx(), /*batch=*/false, /*debug=*/false, {},
-                                  /*forcePageNumberRecognition=*/false,
-                                  /*forceDocumentOcrRecognition=*/!rasterExport && !doctrRecognition,
-                                  std::move(rasterOutputPath),
-                                  /*forceDocumentOcrDoctrRecognition=*/doctrRecognition, skipExistingResults));
+                                  /*forcePageNumberRecognition=*/false, std::move(rasterOutputPath), forcedModel,
+                                  skipExistingResults));
     m_activeDocumentOcrRecognitionTask = m_documentOcrRecognitionQueue->takeForProcessing();
     break;
   }
@@ -2565,17 +2573,20 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
     }
     return;
   }
+  const QString modelName = document_ocr::outputModelName(m_documentOcrRecognitionModel);
   const QString progress
       = m_documentOcrRasterExportInProgress
             ? active ? tr("Exported %1 of %2 OCR input images.")
                            .arg(m_documentOcrRecognitionCompleted)
                            .arg(m_documentOcrRecognitionTotal)
                      : tr("Exported %1 OCR input image(s).").arg(m_documentOcrRecognitionCompleted)
-        : m_documentOcrDoctrRecognition
-            ? active ? tr("docTR processed %1 of %2 pages.")
+        : m_documentOcrRecognitionModel != document_ocr::OutputModel::Tesseract
+            ? active ? tr("%1 processed %2 of %3 pages.")
+                           .arg(modelName)
                            .arg(m_documentOcrRecognitionCompleted)
                            .arg(m_documentOcrRecognitionTotal)
-                     : tr("docTR finished: %1 succeeded, %2 skipped, %3 failed.")
+                     : tr("%1 finished: %2 succeeded, %3 skipped, %4 failed.")
+                           .arg(modelName)
                            .arg(m_documentOcrRecognitionCompleted - m_documentOcrRecognitionSkipped
                                 - m_documentOcrRecognitionFailed)
                            .arg(m_documentOcrRecognitionSkipped)
@@ -2606,6 +2617,8 @@ void MainWindow::updateDocumentOcrConfirmationStats() {
         = pageData ? document_ocr::outputModelForPage(*pageData) : document_ocr::OutputModel::Tesseract;
     if (outputModel == document_ocr::OutputModel::DocTR) {
       statistics.pagesUsingDoctrOutput.push_back(statisticsPage);
+    } else if (outputModel == document_ocr::OutputModel::Pero) {
+      statistics.pagesUsingPeroOutput.push_back(statisticsPage);
     } else {
       statistics.pagesUsingTesseractOutput.push_back(statisticsPage);
     }
@@ -2809,7 +2822,7 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
       }
       if (!failure.isEmpty() || !errorMessage.isEmpty()) {
         const QString details = failure.isEmpty() ? errorMessage : failure;
-        if (m_documentOcrDoctrRecognition) {
+        if (m_documentOcrRecognitionModel != document_ocr::OutputModel::Tesseract) {
           ++m_documentOcrRecognitionFailed;
         }
         const QString filePath = core::toQString(documentOcrPage.imageId().filePath());
@@ -4012,6 +4025,8 @@ void MainWindow::disconnectFilterOptionsWidget() {
                &MainWindow::showDocumentOcrRecognitionDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::doctrBatchRecognitionRequested, this,
                &MainWindow::showDocumentOcrDoctrRecognitionDialog);
+    disconnect(documentOcrOptions, &document_ocr::OptionsWidget::peroBatchRecognitionRequested, this,
+               &MainWindow::showDocumentOcrPeroRecognitionDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::applyDialogRequested, this,
                &MainWindow::showDocumentOcrApplyDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::outputModelChanged, this,
@@ -5223,9 +5238,8 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
                                                   bool debug,
                                                   QString pageNumberRegionOutputPath,
                                                   const bool forcePageNumberRecognition,
-                                                  const bool forceDocumentOcrRecognition,
                                                   QString documentOcrRasterOutputPath,
-                                                  const bool forceDocumentOcrDoctrRecognition,
+                                                  const std::optional<document_ocr::OutputModel> forceDocumentOcrModel,
                                                   const bool skipExistingDocumentOcrResults) {
   std::shared_ptr<fix_orientation::Task> fixOrientationTask;
   std::shared_ptr<page_split::Task> pageSplitTask;
@@ -5244,8 +5258,8 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
   if (lastFilterIdx >= m_stages->documentOcrFilterIdx()) {
     const QString outputRasterPath = core::toQString(m_outFileNameGen.filePathFor(page.id()));
     documentOcrTask = m_stages->documentOcrFilter()->createTask(
-        page.id(), batch, forceDocumentOcrRecognition, outputRasterPath, std::move(documentOcrRasterOutputPath),
-        forceDocumentOcrDoctrRecognition, skipExistingDocumentOcrResults);
+        page.id(), batch, forceDocumentOcrModel, outputRasterPath, std::move(documentOcrRasterOutputPath),
+        skipExistingDocumentOcrResults);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->outputFilterIdx()) {
@@ -5284,10 +5298,9 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
   }
   assert(fixOrientationTask);
   std::function<FilterResultPtr(const TaskStatus&)> documentOcrFastPath;
-  if (skipExistingDocumentOcrResults && (forceDocumentOcrRecognition || forceDocumentOcrDoctrRecognition)
-      && isOutputCacheCurrent(page)) {
+  if (skipExistingDocumentOcrResults && forceDocumentOcrModel && isOutputCacheCurrent(page)) {
     const auto filter = m_stages->documentOcrFilter();
-    const QString model = forceDocumentOcrDoctrRecognition ? QStringLiteral("doctr") : QStringLiteral("tesseract");
+    const QString model = document_ocr::outputModelId(*forceDocumentOcrModel);
     const QString sourceFilePath = core::toQString(page.id().imageId().filePath());
     const QString outputRasterPath = core::toQString(m_outFileNameGen.filePathFor(page.id()));
     if (FilterResultPtr cachedSkip = filter->cachedSkipResult(page.id(), model, sourceFilePath, outputRasterPath)) {
@@ -5303,9 +5316,8 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
               return FilterResultPtr{};
             };
     } else {
-      const auto directOcrTask
-          = filter->createTask(page.id(), /*batch=*/false, forceDocumentOcrRecognition, outputRasterPath, {},
-                               forceDocumentOcrDoctrRecognition, skipExistingDocumentOcrResults);
+      const auto directOcrTask = filter->createTask(page.id(), /*batch=*/false, forceDocumentOcrModel, outputRasterPath,
+                                                    {}, skipExistingDocumentOcrResults);
       documentOcrFastPath
           = [directOcrTask](const TaskStatus& status) { return directOcrTask->processOutputRaster(status); };
     }

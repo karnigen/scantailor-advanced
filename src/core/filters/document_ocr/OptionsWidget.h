@@ -30,6 +30,7 @@ struct ProjectStatistics {
   std::size_t totalPages = 0;
   std::vector<StatisticsPage> pagesUsingTesseractOutput;
   std::vector<StatisticsPage> pagesUsingDoctrOutput;
+  std::vector<StatisticsPage> pagesUsingPeroOutput;
   std::vector<StatisticsPage> pagesWithText;
   std::vector<StatisticsPage> confirmedPages;
   std::vector<StatisticsPage> pagesAwaitingReview;
@@ -65,11 +66,13 @@ class OptionsWidget : public FilterOptionsWidget {
  signals:
   void recognitionDialogRequested();
   void doctrBatchRecognitionRequested();
+  void peroBatchRecognitionRequested();
   void applyDialogRequested();
   void outputModelChanged(OutputModel model);
   void projectLanguagesRequested();
   void pageRecognitionRequested();
   void doctrRecognitionRequested();
+  void peroRecognitionRequested();
   void paragraphLanguagesRequested();
   void paragraphRecognitionRequested();
   void confirmationChanged(bool confirmed);
@@ -87,9 +90,11 @@ class OptionsWidget : public FilterOptionsWidget {
   CollapsibleGroupBox* m_statisticsGroup;
   QPushButton* m_recognize;
   QPushButton* m_recognizeDoctrPages;
+  QPushButton* m_recognizePeroPages;
   QPushButton* m_projectLanguagesButton;
   QPushButton* m_recognizePage;
   QPushButton* m_recognizeDoctr;
+  QPushButton* m_recognizePero;
   QPushButton* m_paragraphLanguages;
   QPushButton* m_recognizeParagraph;
   QPushButton* m_exportRasters;
@@ -97,6 +102,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QButtonGroup* m_outputModelGroup;
   QRadioButton* m_outputModelTesseract;
   QRadioButton* m_outputModelDoctr;
+  QRadioButton* m_outputModelPero;
   QCheckBox* m_confirm;
   QPushButton* m_applyParameters;
   QLabel* m_status;

@@ -199,8 +199,10 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
 
   const bool missingTesseractOutput = m_status.tesseractSelectedForOutput && !m_status.tesseract;
   const bool missingDoctrOutput = m_status.doctrSelectedForOutput && !m_status.doctr;
+  const bool missingPeroOutput = m_status.peroSelectedForOutput && !m_status.pero;
   const int count = int(m_status.tesseract) + int(m_status.doctr) + int(m_status.otherOcr) + int(m_status.confirmed)
-                    + int(missingTesseractOutput) + int(missingDoctrOutput);
+                    + int(m_status.pero) + int(missingTesseractOutput) + int(missingDoctrOutput)
+                    + int(missingPeroOutput);
   const qreal height = std::min<qreal>(16.0, std::max<qreal>(10.0, displayRect.height() * 0.16));
   const qreal selectedHeight = std::min<qreal>(20.0, std::max(height, displayRect.height() * 0.22));
   const qreal width = std::min<qreal>(14.0, height * 0.9);
@@ -209,9 +211,10 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   const auto badgeWidth = [&](const bool selected) { return selected ? selectedWidth : width; };
   const qreal totalWidth = (m_status.tesseract ? badgeWidth(m_status.tesseractSelectedForOutput) : 0.0)
                            + (m_status.doctr ? badgeWidth(m_status.doctrSelectedForOutput) : 0.0)
+                           + (m_status.pero ? badgeWidth(m_status.peroSelectedForOutput) : 0.0)
                            + (m_status.otherOcr ? width : 0.0) + (m_status.confirmed ? width : 0.0)
                            + (missingTesseractOutput ? selectedWidth : 0.0) + (missingDoctrOutput ? selectedWidth : 0.0)
-                           + (count - 1) * gap;
+                           + (missingPeroOutput ? selectedWidth : 0.0) + (count - 1) * gap;
   qreal left = displayRect.right() - totalWidth - 2.0;
   const qreal top = displayRect.top() + 2.0;
   painter.save();
@@ -253,6 +256,11 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   } else if (missingDoctrOutput) {
     drawBadge(QColor(0x75, 0x75, 0x75), QStringLiteral("D"), false, true);
   }
+  if (m_status.pero) {
+    drawBadge(QColor(0x00, 0x79, 0x78), QStringLiteral("P"), false, m_status.peroSelectedForOutput);
+  } else if (missingPeroOutput) {
+    drawBadge(QColor(0x75, 0x75, 0x75), QStringLiteral("P"), false, true);
+  }
   if (m_status.otherOcr) {
     drawBadge(QColor(0x54, 0x6e, 0x7a), QStringLiteral("?"));
   }
@@ -263,10 +271,11 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
 }
 
 void ThumbnailBase::setThumbnailStatus(const ThumbnailStatus status) {
-  if (m_status.tesseract == status.tesseract && m_status.doctr == status.doctr && m_status.otherOcr == status.otherOcr
-      && m_status.confirmed == status.confirmed
+  if (m_status.tesseract == status.tesseract && m_status.doctr == status.doctr && m_status.pero == status.pero
+      && m_status.otherOcr == status.otherOcr && m_status.confirmed == status.confirmed
       && m_status.tesseractSelectedForOutput == status.tesseractSelectedForOutput
-      && m_status.doctrSelectedForOutput == status.doctrSelectedForOutput) {
+      && m_status.doctrSelectedForOutput == status.doctrSelectedForOutput
+      && m_status.peroSelectedForOutput == status.peroSelectedForOutput) {
     return;
   }
   m_status = status;
@@ -284,6 +293,13 @@ void ThumbnailBase::setThumbnailStatus(const ThumbnailStatus status) {
                       : QCoreApplication::translate("ThumbnailBase", "docTR OCR"));
   } else if (status.doctrSelectedForOutput) {
     labels.append(QCoreApplication::translate("ThumbnailBase", "docTR selected for output (no saved result)"));
+  }
+  if (status.pero) {
+    labels.append(status.peroSelectedForOutput
+                      ? QCoreApplication::translate("ThumbnailBase", "PERO OCR (selected for output)")
+                      : QCoreApplication::translate("ThumbnailBase", "PERO OCR"));
+  } else if (status.peroSelectedForOutput) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "PERO selected for output (no saved result)"));
   }
   if (status.otherOcr) {
     labels.append(QCoreApplication::translate("ThumbnailBase", "OCR engine not identified"));
