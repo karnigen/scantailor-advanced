@@ -184,6 +184,17 @@ or `Ctrl+1` (Tesseract), `Ctrl+2` (PERO), `Ctrl+3` (docTR), and `Ctrl+4`
 prepared correction, or approves the unchanged output if the correction field
 is empty. An unchanged approval is a review marker, not a PDF text change.
 Unavailable, stale, or ambiguously matched readings cannot be applied.
+The line above the differences shows how many are approved and how many
+remain. Use `Ctrl+Up` and `Ctrl+Down` to jump between differences awaiting
+review without approving them.
+
+For pages with current output and another current OCR result, the thumbnails
+show `?` if comparison is needed and `!` if differences still need review.
+The tooltip gives the remaining difference count. Document OCR statistics
+show clickable page counts for both states, separately from page confirmation.
+Only differences you can approve and unresolved saved corrections count;
+informational “missing from output” entries do not. Rerunning OCR or changing
+the output engine requires a new comparison.
 
 Use **Omit selected text** to exclude a hallucinated word or selected group
 from the output and PDF without changing the original OCR or scan. Select the

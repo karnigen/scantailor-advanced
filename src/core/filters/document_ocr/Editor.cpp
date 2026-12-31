@@ -1108,7 +1108,8 @@ class Editor::Impl {
 
   void compareResults(int reviewAfter = -2,
                       const QByteArray& previousGeometry = {},
-                      const QByteArray& previousColumns = {}) {
+                      const QByteArray& previousColumns = {},
+                      bool edited = false) {
     auto* dialog = new QDialog(&owner);
     dialog->setObjectName(QStringLiteral("documentOcrComparisonDialog"));
     dialog->setWindowTitle(tr("Compare OCR results"));
@@ -1268,16 +1269,19 @@ class Editor::Impl {
     QList<QTextEdit::ExtraSelection> editedHighlights;
     bool tooLarge = false;
     struct ModelColumn {
+      QString id;
       QString name;
       ComparisonText text;
       QPlainTextEdit* view;
       bool current;
       QPushButton* button;
     };
-    const std::vector<ModelColumn> models{
-        {QStringLiteral("Tesseract"), originalText, originalView, originalCurrent, tesseractButton},
-        {alternativeModelName, alternativeText, alternativeView, alternativeCurrent, alternativeButton},
-        {extraName, extraText, extraView, extraCurrent, extraButton}};
+    const std::vector<ModelColumn> models{{QStringLiteral("tesseract"), QStringLiteral("Tesseract"), originalText,
+                                           originalView, originalCurrent, tesseractButton},
+                                          {alternativeModelId, alternativeModelName, alternativeText, alternativeView,
+                                           alternativeCurrent, alternativeButton},
+                                          {extraModelId, extraName, extraText, extraView, extraCurrent, extraButton}};
+    enum class IssueReview { Informational, Pending, Approved };
     struct Issue {
       WordPosition position;
       int outputIndex = -1;
@@ -1288,6 +1292,7 @@ class Editor::Impl {
       QString chandraText{};
       int chandraStart = -1;
       int chandraEnd = -1;
+      IssueReview review = IssueReview::Informational;
     };
     std::vector<WordPosition> positions;
     const auto& output = outputParagraphs(page);
@@ -1350,7 +1355,7 @@ class Editor::Impl {
         }
       }
     }
-    int compared = 0;
+    bool comparedAlternative = chandraCurrent;
     if (outputCurrent) {
       for (const auto& model : models) {
         if (!model.current) {
@@ -1363,7 +1368,7 @@ class Editor::Impl {
           tooLarge = true;
           continue;
         }
-        ++compared;
+        comparedAlternative = comparedAlternative || model.id != outputModel;
         QList<QTextEdit::ExtraSelection> highlights;
         addHighlights(model.view, model.text, modelDifferent, QColor(QStringLiteral("#fff0a8")), highlights);
         model.view->setExtraSelections(highlights);
@@ -1410,7 +1415,8 @@ class Editor::Impl {
           label = tr("%1 (approved)").arg(label);
         }
         issues.push_back({positions[std::size_t(i)], i, issueBox, label, -1, count, group ? group->text : QString(),
-                          group ? group->markdownStart : -1, group ? group->markdownEnd : -1});
+                          group ? group->markdownStart : -1, group ? group->markdownEnd : -1,
+                          approved ? IssueReview::Approved : IssueReview::Pending});
       }
       i += count - 1;
     }
@@ -1420,13 +1426,42 @@ class Editor::Impl {
     }
     for (const int index : unresolved) {
       const auto& correction = page.corrections[index];
-      issues.push_back({{}, -1, correction.box, tr("Unmatched approved correction: %1").arg(correction.text), index});
+      issues.push_back({{},
+                        -1,
+                        correction.box,
+                        tr("Unmatched approved correction: %1").arg(correction.text),
+                        index,
+                        1,
+                        {},
+                        -1,
+                        -1,
+                        IssueReview::Pending});
     }
     for (int index = 0; index < page.corrections.size(); ++index) {
       const auto& correction = page.corrections[index];
       if (correction.omitted && !unresolved.contains(index)) {
         issues.push_back({{}, -1, correction.box, tr("Omitted from output: %1").arg(correction.text), index});
       }
+    }
+    std::optional<ComparisonReview> review;
+    const auto savedChandra = page.modelResults.find(QStringLiteral("chandra"));
+    const bool chandraUnverified = !chandraCurrent && savedChandra != page.modelResults.end()
+                                   && savedChandra->second.geometryKey == geometryKey
+                                   && !savedChandra->second.markdown.trimmed().isEmpty();
+    const auto pending = std::count_if(issues.cbegin(), issues.cend(),
+                                       [](const Issue& issue) { return issue.review == IssueReview::Pending; });
+    const auto approved = std::count_if(issues.cbegin(), issues.cend(),
+                                        [](const Issue& issue) { return issue.review == IssueReview::Approved; });
+    if (outputCurrent && comparedAlternative && !tooLarge && !chandraUnverified
+        && comparisonReviewStatus(page) != ComparisonReviewStatus::Unavailable) {
+      review = ComparisonReview{geometryKey, outputModel, int(pending)};
+    }
+    const bool reviewChanged = !(page.comparisonReview == review);
+    page.comparisonReview = std::move(review);
+    if (edited) {
+      changed(true);
+    } else if (reviewChanged) {
+      emit owner.comparisonReviewChanged(page.comparisonReview);
     }
     if (tooLarge) {
       auto* warning
@@ -1440,15 +1475,39 @@ class Editor::Impl {
     auto* list = new QListWidget(dialog);
     list->setObjectName(QStringLiteral("documentOcrReviewIssues"));
     list->setMaximumHeight(120);
+    list->setToolTip(tr("Use Ctrl+Up or Ctrl+Down to jump between differences awaiting review."));
     for (const Issue& issue : issues) {
-      list->addItem(issue.label);
+      auto* item = new QListWidgetItem(issue.label, list);
+      item->setData(Qt::UserRole, issue.review == IssueReview::Pending);
     }
-    layout->addWidget(new QLabel(!outputCurrent ? tr("The selected output is outdated or unavailable.")
-                                 : compared < 2 && !chandraCurrent
-                                     ? tr("Fewer than two current OCR results are available for comparison.")
-                                     : tr("Potential differences on this page: %1").arg(issues.size()),
-                                 dialog));
+    auto* summary = new QLabel(!outputCurrent ? tr("The selected output is outdated or unavailable.")
+                               : !comparedAlternative && issues.empty()
+                                   ? tr("Fewer than two current OCR results are available for comparison.")
+                                   : tr("Potential differences on this page: %1  |  Approved: %2  |  To review: %3")
+                                         .arg(issues.size())
+                                         .arg(approved)
+                                         .arg(pending),
+                               dialog);
+    summary->setObjectName(QStringLiteral("documentOcrReviewSummary"));
+    summary->setWordWrap(true);
+    layout->addWidget(summary);
     layout->addWidget(list);
+    for (const auto key : {Qt::Key_Up, Qt::Key_Down}) {
+      const int step = key == Qt::Key_Up ? -1 : 1;
+      auto* shortcut = new QShortcut(QKeySequence(Qt::ControlModifier | key), dialog);
+      connect(shortcut, &QShortcut::activated, list, [list, step] {
+        const int current = list->currentRow();
+        const int size = list->count();
+        int row = current < 0 && step < 0 ? size - 1 : current + step;
+        for (; row >= 0 && row < size; row += step) {
+          if (auto* item = list->item(row); item->data(Qt::UserRole).toBool()) {
+            list->setCurrentRow(row);
+            list->scrollToItem(item);
+            break;
+          }
+        }
+      });
+    }
     auto* crop = new QLabel(dialog);
     crop->setObjectName(QStringLiteral("documentOcrReviewCrop"));
     crop->setAlignment(Qt::AlignCenter);
@@ -1705,9 +1764,8 @@ class Editor::Impl {
           const QByteArray geometry = dialog->saveGeometry();
           const QByteArray columnState = columns->saveState();
           const int nextIndex = issue.outputIndex - (omitWord ? 1 : 0);
-          changed();
           dialog->accept();
-          compareResults(nextIndex, geometry, columnState);
+          compareResults(nextIndex, geometry, columnState, true);
         } else {
           QMessageBox::warning(dialog, tr("Review not applied"),
                                tr("The word cannot be matched unambiguously, or the output is no longer current."));
@@ -1758,11 +1816,8 @@ class Editor::Impl {
           }
           const QByteArray geometry = dialog->saveGeometry();
           const QByteArray columnState = columns->saveState();
-          changed();
           dialog->accept();
-          if (omitted) {
-            compareResults(-2, geometry, columnState);
-          }
+          compareResults(-2, geometry, columnState, true);
         }
       });
       confirmation->open();
@@ -1831,8 +1886,11 @@ class Editor::Impl {
     changed();
   }
 
-  void changed() {
+  void changed(bool preserveComparison = false) {
     page.confirmed = false;
+    if (!preserveComparison) {
+      page.comparisonReview.reset();
+    }
     refresh();
     publishPageContext();
     emit owner.edited(page);

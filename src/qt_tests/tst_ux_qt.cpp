@@ -1799,6 +1799,99 @@ void TestUxQt::testDocumentOcrReviewShortcutsAndOmission() {
   QCOMPARE(document_ocr::outputParagraphs(result)[0].lines[0].words[1].text, QStringLiteral("recovered"));
 }
 
+void TestUxQt::testDocumentOcrComparisonReviewProgress() {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  QImage image(320, 60, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  Paragraph paragraph;
+  paragraph.box = image.rect();
+  paragraph.lines = {{paragraph.box, 0, 0, {{"first", QRect(10, 10, 45, 20)}, {"second", QRect(70, 10, 55, 20)}}}};
+  page.paragraphs = {paragraph};
+  QCOMPARE(comparisonReviewStatus(page), ComparisonReviewStatus::Unavailable);
+  OcrModelResult source;
+  source.geometryKey = page.geometryKey;
+  source.paragraphs = page.paragraphs;
+  page.modelResults.emplace(QStringLiteral("tesseract"), source);
+  auto& words = source.paragraphs[0].lines[0].words;
+  words[0].text = QStringLiteral("other");
+  words[1].text = QStringLiteral("different");
+  words.append({"source-only", QRect(170, 10, 85, 20)});
+  page.modelResults.emplace(QStringLiteral("doctr"), source);
+  QCOMPARE(comparisonReviewStatus(page), ComparisonReviewStatus::NotCompared);
+  QVERIFY(Filter::thumbnailStatus(page).ocrComparisonNeeded);
+
+  Editor editor;
+  int edits = 0;
+  connect(&editor, &Editor::comparisonReviewChanged, &editor,
+          [&](const std::optional<ComparisonReview>& review) { page.comparisonReview = review; });
+  connect(&editor, &Editor::edited, &editor, [&](const Page& changed) {
+    page = changed;
+    ++edits;
+  });
+  editor.display(image, page, page.geometryKey, QStringLiteral("eng"), {QStringLiteral("eng")}, {});
+  auto* compare = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(compare && compare->isEnabled());
+  editor.show();
+  compare->click();
+  QCOMPARE(edits, 0);
+  QCOMPARE(comparisonReviewStatus(page), ComparisonReviewStatus::Pending);
+  QCOMPARE(Filter::thumbnailStatus(page).pendingOcrDifferences, 2);
+
+  for (int remaining : {1, 0}) {
+    auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+    QVERIFY(dialog);
+    auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+    QVERIFY(issues);
+    auto* summary = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewSummary"));
+    QVERIFY(summary);
+    QVERIFY(summary->text().contains(QStringLiteral("Approved: %1").arg(1 - remaining)));
+    QVERIFY(summary->text().contains(QStringLiteral("To review: %1").arg(remaining + 1)));
+    QTRY_VERIFY(issues->hasFocus());
+    if (remaining == 1) {
+      QCOMPARE(issues->currentItem()->text(), QStringLiteral("docTR: missing from output: source-only"));
+      QTest::keyClick(issues, Qt::Key_Down, Qt::ControlModifier);
+      QCOMPARE(issues->currentItem()->text(), QStringLiteral("first"));
+      QTest::keyClick(issues, Qt::Key_Down, Qt::ControlModifier);
+      QCOMPARE(issues->currentItem()->text(), QStringLiteral("second"));
+      QTest::keyClick(issues, Qt::Key_Up, Qt::ControlModifier);
+      QCOMPARE(issues->currentItem()->text(), QStringLiteral("first"));
+    } else {
+      QCOMPARE(issues->currentItem()->text(), QStringLiteral("second"));
+      QTest::keyClick(issues, Qt::Key_Up, Qt::ControlModifier);
+      QCOMPARE(issues->currentItem()->text(), QStringLiteral("second"));
+    }
+    const auto items
+        = issues->findItems(remaining ? QStringLiteral("first") : QStringLiteral("second"), Qt::MatchExactly);
+    QCOMPARE(items.size(), 1);
+    issues->setCurrentItem(items.first());
+    auto* approve = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApprove"));
+    QVERIFY(approve && approve->isEnabled());
+    approve->click();
+    QCOMPARE(Filter::thumbnailStatus(page).pendingOcrDifferences, remaining);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  }
+  QCOMPARE(comparisonReviewStatus(page), ComparisonReviewStatus::Complete);
+  QCOMPARE(edits, 2);
+  QVERIFY(!page.confirmed);
+  const auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* summary = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewSummary"));
+  QVERIFY(summary);
+  QVERIFY(summary->text().contains(QStringLiteral("Approved: 2")));
+  QVERIFY(summary->text().contains(QStringLiteral("To review: 0")));
+  auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  QVERIFY(issues);
+  QCOMPARE(issues->findItems(QStringLiteral("docTR: missing from output: source-only"), Qt::MatchExactly).size(), 1);
+
+  page.corrections.append({page.geometryKey, QRect(400, 400, 40, 20), QStringLiteral("unmatched")});
+  editor.display(image, page, page.geometryKey, QStringLiteral("eng"), {QStringLiteral("eng")}, {});
+  compare->click();
+  QCOMPARE(comparisonReviewStatus(page), ComparisonReviewStatus::Pending);
+  QCOMPARE(Filter::thumbnailStatus(page).pendingOcrDifferences, 1);
+}
+
 void TestUxQt::testDocumentOcrAllowsDoctrWithoutTesseract() {
   document_ocr::Editor editor;
   document_ocr::OptionsWidget options;
@@ -2111,6 +2204,8 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   statistics.pagesUsingPeroOutput = {{retainedTextPage, 5}};
   statistics.confirmedPages = {{confirmedPage, 1}};
   statistics.pagesAwaitingReview = {{reviewPage, 2}, {retainedTextPage, 5}};
+  statistics.pagesNeedingComparison = {{notRunPage, 3}};
+  statistics.pagesWithPendingDifferences = {{reviewPage, 2}, {retainedTextPage, 5}};
   auto& tesseractStats = statistics.modelStatistics[QStringLiteral("tesseract")];
   tesseractStats.pagesWithText = {{confirmedPage, 1}, {reviewPage, 2}, {retainedTextPage, 5}};
   tesseractStats.pagesWithoutText = {{notRunPage, 3}, {noTextPage, 4}};
@@ -2169,7 +2264,9 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QCOMPARE(linkedValue(QStringLiteral("failed-chandra")), QStringLiteral("1"));
   QCOMPARE(linkedValue(QStringLiteral("no-text-retained-chandra")), QStringLiteral("1"));
   QCOMPARE(linkedValue(QStringLiteral("failed-retained-chandra")), QStringLiteral("1"));
-  QCOMPARE(statisticsHtml.count(QStringLiteral("<td colspan=\"4\" align=\"right\">")), 2);
+  QCOMPARE(statisticsHtml.count(QStringLiteral("<td colspan=\"4\" align=\"right\">")), 4);
+  QCOMPARE(linkedValue(QStringLiteral("comparison-needed")), QStringLiteral("1"));
+  QCOMPARE(linkedValue(QStringLiteral("comparison-pending")), QStringLiteral("2"));
   QVERIFY(statisticsHtml.contains(QStringLiteral("No-text rerun; earlier text retained")));
   QVERIFY(!statisticsHtml.contains(QStringLiteral("href=\"failed-tesseract\"")));
 
@@ -2230,6 +2327,13 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   menu->actions().front()->trigger();
   QCOMPARE(navigatedPages.size(), std::size_t(6));
   QVERIFY(navigatedPages.back() == retainedTextPage);
+  delete menu;
+
+  menu = openCategory("comparison-pending");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 2);
+  menu->actions().front()->trigger();
+  QVERIFY(navigatedPages.back() == reviewPage);
   delete menu;
 
   checkbox->setChecked(true);

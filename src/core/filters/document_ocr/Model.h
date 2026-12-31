@@ -150,6 +150,19 @@ struct OcrReviewApproval {
   QString text;
 };
 
+struct ComparisonReview {
+  QByteArray geometryKey;
+  QString outputModel;
+  int pendingDifferences = 0;
+
+  bool operator==(const ComparisonReview& other) const {
+    return geometryKey == other.geometryKey && outputModel == other.outputModel
+           && pendingDifferences == other.pendingDifferences;
+  }
+};
+
+enum class ComparisonReviewStatus { Unavailable, NotCompared, Pending, Complete };
+
 struct Page {
   qint64 revision = 0;
   QList<Paragraph> paragraphs;
@@ -162,6 +175,7 @@ struct Page {
   std::map<QString, OcrModelResult> modelResults;
   QList<OcrCorrection> corrections;
   QList<OcrReviewApproval> reviewApprovals;
+  std::optional<ComparisonReview> comparisonReview;
   std::map<QString, OcrAttemptStatus> modelAttempts;
   std::optional<OutputModel> outputModel;
   OcrAttemptStatus lastOcrAttempt = OcrAttemptStatus::NotAttempted;
@@ -198,6 +212,7 @@ bool isOutputReviewApproved(const Page& page,
                             const QString& text,
                             const QByteArray& geometry);
 bool hasCurrentOutputText(const Page& page);
+ComparisonReviewStatus comparisonReviewStatus(const Page& page);
 void updateOcrStaleness(Page& page, const QByteArray& geometryKey);
 int applyOcrMajority(Page& page, const QByteArray& geometryKey);
 QRect scaleRectForRaster(const QRect& rect, const QSize& sourceSize, const QSize& targetSize);

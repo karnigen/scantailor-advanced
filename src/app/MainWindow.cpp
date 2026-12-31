@@ -2774,8 +2774,8 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
   const QString modelName = m_documentOcrChandraRecognition
                                 ? QStringLiteral("Chandra")
                                 : document_ocr::outputModelName(m_documentOcrRecognitionModel);
-  options->setRecognitionCancelable(active && !m_documentOcrRasterExportInProgress && !m_documentOcrRecognitionCancelled,
-                                    modelName);
+  options->setRecognitionCancelable(
+      active && !m_documentOcrRasterExportInProgress && !m_documentOcrRecognitionCancelled, modelName);
   updateDocumentOcrRasterExportProgress();
   if (m_curFilter == m_stages->documentOcrFilterIdx()) {
     if (auto* editor = qobject_cast<document_ocr::Editor*>(m_imageFrameLayout->currentWidget())) {
@@ -2790,10 +2790,11 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
   }
   QString progress
       = m_documentOcrRecognitionCancelled
-            ? active ? m_documentOcrChandraRecognition || m_documentOcrRecognitionModel == document_ocr::OutputModel::DocTR
-                           ? tr("Cancelling %1; the server may finish the current request.").arg(modelName)
-                           : tr("Cancelling %1…").arg(modelName)
-                     : tr("%1 cancelled. Completed results were kept.").arg(modelName)
+            ? active
+                  ? m_documentOcrChandraRecognition || m_documentOcrRecognitionModel == document_ocr::OutputModel::DocTR
+                        ? tr("Cancelling %1; the server may finish the current request.").arg(modelName)
+                        : tr("Cancelling %1…").arg(modelName)
+                  : tr("%1 cancelled. Completed results were kept.").arg(modelName)
         : m_documentOcrRasterExportInProgress
             ? active ? tr("Exported %1 of %2 OCR input images.")
                            .arg(m_documentOcrRecognitionCompleted)
@@ -2869,6 +2870,14 @@ void MainWindow::updateDocumentOcrConfirmationStats() {
         statistics.confirmedPages.push_back(statisticsPage);
       } else {
         statistics.pagesAwaitingReview.push_back(statisticsPage);
+      }
+    }
+    if (pageData) {
+      const auto comparison = document_ocr::comparisonReviewStatus(*pageData);
+      if (comparison == document_ocr::ComparisonReviewStatus::NotCompared) {
+        statistics.pagesNeedingComparison.push_back(statisticsPage);
+      } else if (comparison == document_ocr::ComparisonReviewStatus::Pending) {
+        statistics.pagesWithPendingDifferences.push_back(statisticsPage);
       }
     }
   }

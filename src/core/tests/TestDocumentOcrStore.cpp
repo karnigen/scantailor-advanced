@@ -36,12 +36,14 @@ TEST_CASE("Document OCR sidecar round-trips revisions and prunes removed pages",
 
   page.revision = 4;
   page.model = QStringLiteral("pero");
+  page.comparisonReview = ComparisonReview{page.geometryKey, QStringLiteral("pero"), 2};
   REQUIRE(saveSidecar(projectPath, {{key, page}}, &errorMessage));
   CHECK_FALSE(loadSidecarPage(projectPath, key, 3, &errorMessage));
   CHECK_FALSE(errorMessage.isEmpty());
   const auto updated = loadSidecarPage(projectPath, key, 4, &errorMessage);
   REQUIRE(updated);
   CHECK(updated->model == QStringLiteral("pero"));
+  CHECK(updated->comparisonReview == page.comparisonReview);
 
   REQUIRE(saveSidecar(projectPath, {}, &errorMessage));
   CHECK_FALSE(loadSidecarPage(projectPath, key, 4, &errorMessage));

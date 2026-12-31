@@ -28,10 +28,12 @@ struct ThumbnailStatus {
   bool tesseractSelectedForOutput = false;
   bool doctrSelectedForOutput = false;
   bool peroSelectedForOutput = false;
+  bool ocrComparisonNeeded = false;
+  int pendingOcrDifferences = -1;
 
   bool hasAny() const {
     return tesseract || doctr || pero || chandra || otherOcr || confirmed || tesseractSelectedForOutput
-           || doctrSelectedForOutput || peroSelectedForOutput;
+           || doctrSelectedForOutput || peroSelectedForOutput || ocrComparisonNeeded || pendingOcrDifferences > 0;
   }
 };
 

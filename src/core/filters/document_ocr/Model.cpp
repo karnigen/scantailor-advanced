@@ -1511,6 +1511,29 @@ bool hasCurrentOutputText(const Page& page) {
   return page.geometryKey.isEmpty() || (!sourceGeometry.isEmpty() && sourceGeometry == page.geometryKey);
 }
 
+ComparisonReviewStatus comparisonReviewStatus(const Page& page) {
+  const QByteArray geometry = outputGeometryKey(page);
+  if (page.stale || geometry.isEmpty() || geometry != page.geometryKey || uncorrectedOutputParagraphs(page).isEmpty()) {
+    return ComparisonReviewStatus::Unavailable;
+  }
+  const QString output = outputModelId(outputModelForPage(page));
+  const auto hasCurrentAlternative = [&](const QString& model) {
+    const auto result = page.modelResults.find(model);
+    return model != output && result != page.modelResults.end() && result->second.geometryKey == geometry
+           && (model == QStringLiteral("chandra") ? !result->second.markdown.trimmed().isEmpty()
+                                                  : !result->second.paragraphs.isEmpty());
+  };
+  if (!hasCurrentAlternative(QStringLiteral("tesseract")) && !hasCurrentAlternative(QStringLiteral("doctr"))
+      && !hasCurrentAlternative(QStringLiteral("pero")) && !hasCurrentAlternative(QStringLiteral("chandra"))) {
+    return ComparisonReviewStatus::Unavailable;
+  }
+  const auto& review = page.comparisonReview;
+  if (!review || review->geometryKey != geometry || review->outputModel != output) {
+    return ComparisonReviewStatus::NotCompared;
+  }
+  return review->pendingDifferences > 0 ? ComparisonReviewStatus::Pending : ComparisonReviewStatus::Complete;
+}
+
 void updateOcrStaleness(Page& page, const QByteArray& geometryKey) {
   if (page.confirmed) {
     page.stale = false;
@@ -1668,6 +1691,13 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
     }
     root.appendChild(approvals);
   }
+  if (page.comparisonReview) {
+    auto comparison = doc.createElement("ocr-comparison-review");
+    comparison.setAttribute("geometry", QString::fromLatin1(page.comparisonReview->geometryKey));
+    comparison.setAttribute("output-model", page.comparisonReview->outputModel);
+    comparison.setAttribute("pending", page.comparisonReview->pendingDifferences);
+    root.appendChild(comparison);
+  }
   return root;
 }
 
@@ -1809,6 +1839,18 @@ std::optional<Page> fromXml(const QDomElement& root) {
       return std::nullopt;
     }
     page.reviewApprovals.append(std::move(approval));
+  }
+  const auto comparison = root.firstChildElement("ocr-comparison-review");
+  if (!comparison.isNull()) {
+    bool pendingOk = false;
+    ComparisonReview review{comparison.attribute("geometry").toLatin1(), comparison.attribute("output-model"),
+                            comparison.attribute("pending").toInt(&pendingOk)};
+    if (review.geometryKey.isEmpty() || !pendingOk || review.pendingDifferences < 0
+        || (review.outputModel != QStringLiteral("tesseract") && review.outputModel != QStringLiteral("doctr")
+            && review.outputModel != QStringLiteral("pero"))) {
+      return std::nullopt;
+    }
+    page.comparisonReview = std::move(review);
   }
   const auto gpt = root.firstChildElement("gpt-6-luna");
   if (!gpt.isNull()) {

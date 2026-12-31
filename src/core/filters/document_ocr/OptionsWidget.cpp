@@ -378,21 +378,25 @@ void OptionsWidget::setProjectStatistics(ProjectStatistics statistics) {
         .arg(label.toHtmlEscaped(), linkedCount(pages, category));
   };
 
-  QStringList rows{QStringLiteral("<tr><th align=\"left\">%1</th><th align=\"right\">%2</th>"
-                                  "<th align=\"right\">%3</th><th align=\"right\">%4</th>"
-                                  "<th align=\"right\">%5</th></tr>")
-                       .arg(tr("Metric").toHtmlEscaped(), modelNames[0].toHtmlEscaped(), modelNames[1].toHtmlEscaped(),
-                            modelNames[2].toHtmlEscaped(), modelNames[3].toHtmlEscaped()),
-                   modelRow(tr("Output"), QStringLiteral("output")),
-                   modelRow(tr("Text"), QStringLiteral("text")),
-                   modelRow(tr("No text"), QStringLiteral("no-text")),
-                   modelRow(tr("Not run"), QStringLiteral("not-run")),
-                   modelRow(tr("Found none"), QStringLiteral("no-text-found")),
-                   modelRow(tr("Failed"), QStringLiteral("failed")),
-                   modelRow(tr("No-text rerun; earlier text retained"), QStringLiteral("no-text-retained")),
-                   modelRow(tr("Failed rerun; earlier text retained"), QStringLiteral("failed-retained")),
-                   sharedRow(tr("Confirmed"), stats.confirmedPages, QStringLiteral("confirmed")),
-                   sharedRow(tr("To review"), stats.pagesAwaitingReview, QStringLiteral("review"))};
+  QStringList rows{
+      QStringLiteral("<tr><th align=\"left\">%1</th><th align=\"right\">%2</th>"
+                     "<th align=\"right\">%3</th><th align=\"right\">%4</th>"
+                     "<th align=\"right\">%5</th></tr>")
+          .arg(tr("Metric").toHtmlEscaped(), modelNames[0].toHtmlEscaped(), modelNames[1].toHtmlEscaped(),
+               modelNames[2].toHtmlEscaped(), modelNames[3].toHtmlEscaped()),
+      modelRow(tr("Output"), QStringLiteral("output")),
+      modelRow(tr("Text"), QStringLiteral("text")),
+      modelRow(tr("No text"), QStringLiteral("no-text")),
+      modelRow(tr("Not run"), QStringLiteral("not-run")),
+      modelRow(tr("Found none"), QStringLiteral("no-text-found")),
+      modelRow(tr("Failed"), QStringLiteral("failed")),
+      modelRow(tr("No-text rerun; earlier text retained"), QStringLiteral("no-text-retained")),
+      modelRow(tr("Failed rerun; earlier text retained"), QStringLiteral("failed-retained")),
+      sharedRow(tr("Confirmed"), stats.confirmedPages, QStringLiteral("confirmed")),
+      sharedRow(tr("To review"), stats.pagesAwaitingReview, QStringLiteral("review")),
+      sharedRow(tr("OCR comparison needed"), stats.pagesNeedingComparison, QStringLiteral("comparison-needed")),
+      sharedRow(tr("OCR differences awaiting review"), stats.pagesWithPendingDifferences,
+                QStringLiteral("comparison-pending"))};
   m_confirmationStats->setText(
       QStringLiteral("<table width=\"100%\" cellspacing=\"0\" cellpadding=\"1\">%1</table>").arg(rows.join(QString())));
   m_statisticsGroup->setVisible(stats.totalPages > 0);
@@ -410,6 +414,10 @@ void OptionsWidget::showStatisticsPages(const QString& category) {
     pages = &m_projectStatistics.confirmedPages;
   } else if (category == QStringLiteral("review")) {
     pages = &m_projectStatistics.pagesAwaitingReview;
+  } else if (category == QStringLiteral("comparison-needed")) {
+    pages = &m_projectStatistics.pagesNeedingComparison;
+  } else if (category == QStringLiteral("comparison-pending")) {
+    pages = &m_projectStatistics.pagesWithPendingDifferences;
   } else {
     const QStringList modelIds{QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero"),
                                QStringLiteral("chandra")};

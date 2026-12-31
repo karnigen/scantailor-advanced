@@ -430,6 +430,11 @@ ThumbnailStatus Filter::thumbnailStatus(const Page& page) {
   status.tesseractSelectedForOutput = outputModel == OutputModel::Tesseract;
   status.doctrSelectedForOutput = outputModel == OutputModel::DocTR;
   status.peroSelectedForOutput = outputModel == OutputModel::Pero;
+  const auto reviewStatus = comparisonReviewStatus(page);
+  status.ocrComparisonNeeded = reviewStatus == ComparisonReviewStatus::NotCompared;
+  if (reviewStatus == ComparisonReviewStatus::Pending || reviewStatus == ComparisonReviewStatus::Complete) {
+    status.pendingOcrDifferences = page.comparisonReview->pendingDifferences;
+  }
   return status;
 }
 
@@ -487,6 +492,9 @@ Filter::OutputModelUpdate Filter::setOutputModelPages(const std::set<PageId>& id
       continue;
     }
     if (page.outputModel != model) {
+      if (outputModelForPage(page) != model) {
+        page.comparisonReview.reset();
+      }
       page.outputModel = model;
       ++page.revision;
       updateOcrStaleness(page, page.geometryKey);
@@ -522,6 +530,11 @@ class Task::Result final : public FilterResult {
     }
     if (!backgroundRecognition) {
       owner->m_options->clearProgress();
+    }
+    if (!backgroundRecognition && !image.isNull() && page.comparisonReview
+        && page.comparisonReview->geometryKey != key) {
+      page.comparisonReview.reset();
+      changed = true;
     }
     Page pageForDisplay = page;
     if (!backgroundRecognition && !image.isNull()) {
@@ -620,11 +633,24 @@ class Task::Result final : public FilterResult {
         }));
     owner->m_editorPageConnections.push_back(
         QObject::connect(editor, &Editor::edited, editor, [filter = owner, id = id](const Page& page) {
-          filter->m_pages[id] = page;
-          ++filter->m_pages[id].revision;
+          auto& storedPage = filter->m_pages[id];
+          const qint64 revision = storedPage.revision;
+          storedPage = page;
+          storedPage.revision = revision + 1;
           emit filter->m_options->projectSettingsChanged();
           emit filter->m_options->invalidateAllThumbnails();
         }));
+    owner->m_editorPageConnections.push_back(
+        QObject::connect(editor, &Editor::comparisonReviewChanged, editor,
+                         [filter = owner, id = id](const std::optional<ComparisonReview>& review) {
+                           const auto current = filter->m_pages.find(id);
+                           if (current != filter->m_pages.end() && !(current->second.comparisonReview == review)) {
+                             current->second.comparisonReview = review;
+                             ++current->second.revision;
+                             emit filter->m_options->projectSettingsChanged();
+                             emit filter->m_options->invalidateThumbnail(id);
+                           }
+                         }));
     ui->setOptionsWidget(owner->m_options.get(), ui->KEEP_OWNERSHIP);
     ui->setImageWidget(editor, newEditor ? ui->TRANSFER_OWNERSHIP : ui->KEEP_OWNERSHIP, nullptr, !newEditor);
   }
@@ -873,6 +899,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         recognized.elapsedMilliseconds = timer.elapsed();
         const bool hasText = !recognized.markdown.trimmed().isEmpty();
         page.modelResults.insert_or_assign(modelId, std::move(recognized));
+        page.comparisonReview.reset();
         if (page.geometryKey.isEmpty()) {
           const Dpi dpi(Dpm(result->image));
           page.geometryKey = result->key;
@@ -961,6 +988,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
               page.rasterSize = result->image.size();
             }
             updateOcrStaleness(page, result->key);
+            page.comparisonReview.reset();
             result->message = index < 0 ? Filter::tr("docTR recognition completed.")
                                         : Filter::tr("Selected docTR paragraph updated.");
             result->changed = true;
@@ -998,6 +1026,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           recognized.elapsedMilliseconds = timer.elapsed();
           preserveCurrentModelResult(page);
           page.modelResults.insert_or_assign(outputModelId(model), std::move(recognized));
+          page.comparisonReview.reset();
           setModelAttemptStatus(page, modelId, OcrAttemptStatus::TextFound);
           if (selectPeroByDefault) {
             page.outputModel = OutputModel::Pero;
@@ -1077,6 +1106,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           }
           page.geometryKey = result->key;
           page.confirmed = false;
+          page.comparisonReview.reset();
           updateOcrStaleness(page, result->key);
           result->changed = true;
         }

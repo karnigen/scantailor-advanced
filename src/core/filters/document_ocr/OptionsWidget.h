@@ -44,6 +44,8 @@ struct ProjectStatistics {
   std::vector<StatisticsPage> pagesUsingPeroOutput;
   std::vector<StatisticsPage> confirmedPages;
   std::vector<StatisticsPage> pagesAwaitingReview;
+  std::vector<StatisticsPage> pagesNeedingComparison;
+  std::vector<StatisticsPage> pagesWithPendingDifferences;
   std::map<QString, ModelStatistics> modelStatistics;
 };
 

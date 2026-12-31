@@ -46,6 +46,7 @@ class Editor : public QWidget {
   void recognizeParagraph(int index, QString languages);
   void recognizeDoctrParagraph(int index);
   void edited(document_ocr::Page page);
+  void comparisonReviewChanged(const std::optional<ComparisonReview>& review);
   void projectLanguagesChanged(QString languages);
   void selectionChanged(int selectedParagraph, QString selectedModel);
   void pageControlsChanged(document_ocr::Page page,

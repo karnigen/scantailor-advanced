@@ -2111,6 +2111,23 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(pageModelSelector);
   QCOMPARE(pageModelSelector->currentData().toString(), QStringLiteral("doctr"));
 
+  const auto beforeCompare = stored();
+  QVERIFY(beforeCompare);
+  QVERIFY(document_ocr::Filter::thumbnailStatus(*beforeCompare).ocrComparisonNeeded);
+  QVERIFY(outputStatistics->text().contains(QStringLiteral("href=\"comparison-needed\"")));
+  auto* compareOcr = editor()->findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(compareOcr && compareOcr->isEnabled());
+  compareOcr->click();
+  auto* comparisonDialog = editor()->findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(comparisonDialog);
+  const auto afterCompare = stored();
+  QVERIFY(afterCompare && afterCompare->comparisonReview);
+  QVERIFY(afterCompare->revision > beforeCompare->revision);
+  QVERIFY(afterCompare->comparisonReview->pendingDifferences > 0);
+  QVERIFY(outputStatistics->text().contains(QStringLiteral("href=\"comparison-pending\"")));
+  QVERIFY(!outputStatistics->text().contains(QStringLiteral("href=\"comparison-needed\"")));
+  comparisonDialog->reject();
+
   const QByteArray partialScript
       = "#!/bin/sh\n"
         "image=\"$1\"\n"
@@ -2145,6 +2162,8 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(partialStatus && partialStatus->text().contains(QStringLiteral("updated"), Qt::CaseInsensitive));
   const auto afterPartial = stored();
   QVERIFY(afterPartial);
+  QVERIFY(!afterPartial->comparisonReview);
+  QVERIFY(document_ocr::Filter::thumbnailStatus(*afterPartial).ocrComparisonNeeded);
   QCOMPARE(afterPartial->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
   const auto& partialDoctr = afterPartial->modelResults.at(QStringLiteral("doctr"));
   QCOMPARE(partialDoctr.paragraphs.size(), 2);
