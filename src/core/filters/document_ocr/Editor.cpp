@@ -1327,6 +1327,21 @@ class Editor::Impl {
     crop->setObjectName(QStringLiteral("documentOcrReviewCrop"));
     crop->setAlignment(Qt::AlignCenter);
     layout->addWidget(crop);
+    auto* currentOutput = new QLabel(dialog);
+    currentOutput->setObjectName(QStringLiteral("documentOcrReviewCurrentOutput"));
+    currentOutput->setAccessibleName(tr("Current output"));
+    currentOutput->setTextFormat(Qt::PlainText);
+    currentOutput->setAlignment(Qt::AlignCenter);
+    currentOutput->setWordWrap(true);
+    QFont currentOutputFont = currentOutput->font();
+    currentOutputFont.setBold(true);
+    if (currentOutputFont.pointSizeF() > 0) {
+      currentOutputFont.setPointSizeF(currentOutputFont.pointSizeF() * 1.5);
+    } else if (currentOutputFont.pixelSize() > 0) {
+      currentOutputFont.setPixelSize(qRound(currentOutputFont.pixelSize() * 1.5));
+    }
+    currentOutput->setFont(currentOutputFont);
+    layout->addWidget(currentOutput);
     auto* suggestion = new QLabel(dialog);
     suggestion->setObjectName(QStringLiteral("documentOcrConsensusSuggestion"));
     suggestion->setTextFormat(Qt::PlainText);
@@ -1370,8 +1385,8 @@ class Editor::Impl {
     connect(
         list, &QListWidget::currentRowChanged, dialog,
         [this, issues, models, editedText, chandraReadings, chandraRanges, chandraView, editedView, chandraStatus,
-         chandraStatusLabel, chandraCurrent, outputCurrent, list, crop, suggestion, readings, readingsModel, text,
-         updateApply](int row) {
+         chandraStatusLabel, chandraCurrent, outputCurrent, list, crop, currentOutput, suggestion, readings,
+         readingsModel, text, updateApply](int row) {
           readings->clear();
           readings->addItem(tr("Choose an OCR reading"), QString());
           text->clear();
@@ -1395,6 +1410,7 @@ class Editor::Impl {
           }
           if (row < 0 || row >= int(issues.size())) {
             crop->clear();
+            currentOutput->clear();
             suggestion->clear();
             updateApply();
             return;
@@ -1408,6 +1424,7 @@ class Editor::Impl {
                                 .scaled(500, 100, Qt::KeepAspectRatio, Qt::SmoothTransformation));
           }
           if (issue.outputIndex < 0) {
+            currentOutput->setText(tr("No matching output word"));
             suggestion->setText(issue.correctionIndex >= 0
                                     ? tr("This approved correction cannot be matched. Check the scan; discard it "
                                          "only if it is no longer needed.")
@@ -1415,6 +1432,7 @@ class Editor::Impl {
             updateApply();
             return;
           }
+          currentOutput->setText(editedText.words.mid(issue.outputIndex, issue.outputCount).join(QLatin1Char(' ')));
           QTextCursor outputCursor = editedView->textCursor();
           outputCursor.setPosition(editedText.ranges[issue.outputIndex].first);
           outputCursor.setPosition(editedText.ranges[issue.outputIndex + issue.outputCount - 1].second,

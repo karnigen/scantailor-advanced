@@ -888,8 +888,10 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   auto* chandraView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareChandra"));
   auto* outputView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
   auto* status = dialog->findChild<QLabel*>(QStringLiteral("documentOcrChandraStatus"));
-  QVERIFY(issues && chandraView && outputView && status);
+  auto* currentOutput = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
+  QVERIFY(issues && chandraView && outputView && status && currentOutput);
   QCOMPARE(issues->count(), 2);
+  QCOMPARE(currentOutput->text(), QStringLiteral("filler"));
   QVERIFY(status->text().contains(QStringLiteral("Could not locate")));
   QVERIFY(!chandraView->textCursor().hasSelection());
   if (const QScreen* screen = dialog->screen()) {
@@ -901,6 +903,7 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   }
   issues->setCurrentRow(1);
   QCoreApplication::processEvents();
+  QCOMPARE(currentOutput->text(), QStringLiteral("wrong"));
   QCOMPARE(outputView->textCursor().selectedText(), QStringLiteral("wrong"));
   QVERIFY(outputView->verticalScrollBar()->value() > 0);
   QCOMPARE(chandraView->textCursor().selectedText(), QStringLiteral("recovered"));
@@ -909,8 +912,11 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   QVERIFY(chandraView->verticalScrollBar()->value() > 0);
   QVERIFY(!status->text().contains(QStringLiteral("Could not locate")));
   issues->setCurrentRow(0);
+  QCOMPARE(currentOutput->text(), QStringLiteral("filler"));
   QVERIFY(!chandraView->textCursor().hasSelection());
   QVERIFY(status->text().contains(QStringLiteral("Could not locate")));
+  issues->setCurrentRow(-1);
+  QVERIFY(currentOutput->text().isEmpty());
 
   document_ocr::Editor initialEditor;
   document_ocr::Page initialPage = page;
@@ -1372,9 +1378,11 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QVERIFY(unmatchedDialog);
   auto* unmatchedIssues = unmatchedDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
   auto* unmatchedCrop = unmatchedDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCrop"));
-  QVERIFY(unmatchedIssues && unmatchedCrop && unmatchedIssues->count() > 0);
+  auto* unmatchedOutput = unmatchedDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
+  QVERIFY(unmatchedIssues && unmatchedCrop && unmatchedOutput && unmatchedIssues->count() > 0);
   unmatchedIssues->setCurrentRow(unmatchedIssues->count() - 1);
   QCOMPARE(unmatchedCrop->text(), QStringLiteral("The scan crop is unavailable."));
+  QCOMPARE(unmatchedOutput->text(), QStringLiteral("No matching output word"));
 
   document_ocr::Editor groupEditor;
   QImage groupImage(320, 40, QImage::Format_RGB32);
@@ -1423,10 +1431,12 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   auto* groupReadings = groupDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
   auto* groupApply = groupDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
   auto* groupChandraView = groupDialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareChandra"));
-  QVERIFY(groupIssues && groupReadings && groupApply && groupChandraView);
+  auto* groupCurrentOutput = groupDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
+  QVERIFY(groupIssues && groupReadings && groupApply && groupChandraView && groupCurrentOutput);
   QCOMPARE(groupIssues->count(), 1);
   QVERIFY(groupIssues->currentItem());
   QCOMPARE(groupIssues->currentItem()->text(), QStringLiteral("500 C."));
+  QCOMPARE(groupCurrentOutput->text(), QStringLiteral("500 C."));
   QCOMPARE(groupChandraView->textCursor().selectedText(), QStringLiteral("500°C."));
   const int groupReading = groupReadings->findData(QStringLiteral("500°C."));
   QVERIFY(groupReading > 0);
@@ -1438,6 +1448,16 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QCOMPARE(groupOutput[0].lines[0].words[3].text, QStringLiteral("500°C."));
   QCOMPARE(groupOutput[0].lines[0].words[4].text, QStringLiteral("Výhodou"));
   QCOMPARE(groupChanged.paragraphs[0].lines[0].words[4].text, QStringLiteral("C."));
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  groupDialog = groupEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(groupDialog);
+  groupIssues = groupDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  groupCurrentOutput = groupDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
+  QVERIFY(groupIssues && groupCurrentOutput);
+  const auto approved = groupIssues->findItems(QStringLiteral("500°C. (approved)"), Qt::MatchExactly);
+  QCOMPARE(approved.size(), 1);
+  groupIssues->setCurrentItem(approved.first());
+  QCOMPARE(groupCurrentOutput->text(), QStringLiteral("500°C."));
 }
 
 void TestUxQt::testDocumentOcrAllowsDoctrWithoutTesseract() {
