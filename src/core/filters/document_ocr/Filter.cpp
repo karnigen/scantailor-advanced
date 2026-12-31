@@ -413,7 +413,8 @@ ThumbnailStatus Filter::thumbnailStatus(const Page& page) {
                      || (page.model == QStringLiteral("tesseract") && !page.paragraphs.isEmpty());
   status.doctr = page.modelResults.find(QStringLiteral("doctr")) != page.modelResults.end();
   status.pero = page.modelResults.find(QStringLiteral("pero")) != page.modelResults.end();
-  status.otherOcr = hasOcrResult(page) && !status.tesseract && !status.doctr && !status.pero;
+  status.chandra = page.modelResults.find(QStringLiteral("chandra")) != page.modelResults.end();
+  status.otherOcr = hasOcrResult(page) && !status.tesseract && !status.doctr && !status.pero && !status.chandra;
   const OutputModel outputModel = outputModelForPage(page);
   status.tesseractSelectedForOutput = outputModel == OutputModel::Tesseract;
   status.doctrSelectedForOutput = outputModel == OutputModel::DocTR;

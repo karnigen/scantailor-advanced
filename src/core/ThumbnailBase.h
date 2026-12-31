@@ -22,6 +22,7 @@ struct ThumbnailStatus {
   bool tesseract = false;
   bool doctr = false;
   bool pero = false;
+  bool chandra = false;
   bool otherOcr = false;
   bool confirmed = false;
   bool tesseractSelectedForOutput = false;
@@ -29,8 +30,8 @@ struct ThumbnailStatus {
   bool peroSelectedForOutput = false;
 
   bool hasAny() const {
-    return tesseract || doctr || pero || otherOcr || confirmed || tesseractSelectedForOutput || doctrSelectedForOutput
-           || peroSelectedForOutput;
+    return tesseract || doctr || pero || chandra || otherOcr || confirmed || tesseractSelectedForOutput
+           || doctrSelectedForOutput || peroSelectedForOutput;
   }
 };
 

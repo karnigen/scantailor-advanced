@@ -9,6 +9,8 @@
 #include <ErrorWidget.h>
 #include <ProcessedPagesExporter.h>
 #include <SettingsDialog.h>
+#include <ThumbnailBase.h>
+#include <ThumbnailPixmapCache.h>
 #include <ThumbnailViewMode.h>
 #include <TiffWriter.h>
 #include <core/ApplicationSettings.h>
@@ -1440,6 +1442,7 @@ void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
   const ThumbnailStatus tesseractStatus = Filter::thumbnailStatus(tesseractPage);
   QVERIFY(tesseractStatus.tesseract);
   QVERIFY(!tesseractStatus.doctr);
+  QVERIFY(!tesseractStatus.chandra);
   QVERIFY(!tesseractStatus.otherOcr);
   QVERIFY(tesseractStatus.tesseractSelectedForOutput);
 
@@ -1454,11 +1457,27 @@ void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
   QVERIFY(!doctrStatus.otherOcr);
   QVERIFY(doctrStatus.doctrSelectedForOutput);
 
+  Page chandraPage;
+  OcrModelResult chandra;
+  chandra.model = QStringLiteral("chandra");
+  chandra.markdown = QStringLiteral("recognized text");
+  chandraPage.modelResults.emplace(chandra.model, chandra);
+  const ThumbnailStatus chandraStatus = Filter::thumbnailStatus(chandraPage);
+  QVERIFY(chandraStatus.chandra);
+  QVERIFY(!chandraStatus.otherOcr);
+
   tesseractPage.modelResults.emplace(doctr.model, doctr);
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  tesseractPage.modelResults.emplace(pero.model, pero);
+  tesseractPage.modelResults.emplace(chandra.model, chandra);
   tesseractPage.confirmed = true;
   const ThumbnailStatus combinedStatus = Filter::thumbnailStatus(tesseractPage);
   QVERIFY(combinedStatus.tesseract);
   QVERIFY(combinedStatus.doctr);
+  QVERIFY(combinedStatus.pero);
+  QVERIFY(combinedStatus.chandra);
+  QVERIFY(!combinedStatus.otherOcr);
   QVERIFY(combinedStatus.confirmed);
 
   Page unknownPage;
@@ -1467,6 +1486,50 @@ void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
   unknown.markdown = QStringLiteral("recognized text");
   unknownPage.modelResults.emplace(unknown.model, unknown);
   QVERIFY(Filter::thumbnailStatus(unknownPage).otherOcr);
+
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QImage source(74, 120, QImage::Format_RGB32);
+  source.fill(Qt::white);
+  const QString imagePath = directory.filePath(QStringLiteral("page.png"));
+  QVERIFY(source.save(imagePath));
+  auto cache = std::make_shared<ThumbnailPixmapCache>(
+      core::toFileSystemPath(directory.filePath(QStringLiteral("cache"))), QSize(74, 120), 4, 10);
+  const ImageId imageId(core::toFileSystemPath(imagePath));
+  const ImageTransformation transform(QRectF(0, 0, 74, 120), Dpi(300, 300));
+  ThumbnailBase thumbnail(cache, QSizeF(74, 120), imageId, transform);
+  thumbnail.setThumbnailStatus(combinedStatus);
+  thumbnail.setUnsavedSettings(true);
+  QVERIFY(thumbnail.toolTip().contains(QStringLiteral("Chandra OCR")));
+  QImage rendered(74, 120, QImage::Format_ARGB32_Premultiplied);
+  rendered.fill(Qt::transparent);
+  QPainter painter(&rendered);
+  thumbnail.paint(&painter, nullptr, nullptr);
+  painter.end();
+  const auto horizontalExtent = [&rendered](const QColor& color) {
+    int left = rendered.width();
+    int right = -1;
+    for (int y = 0; y < 22; ++y) {
+      for (int x = 0; x < rendered.width(); ++x) {
+        if (rendered.pixelColor(x, y) == color) {
+          left = std::min(left, x);
+          right = std::max(right, x);
+        }
+      }
+    }
+    return std::pair<int, int>{left, right};
+  };
+  const auto star = horizontalExtent(QColor(0xff, 0xc1, 0x07));
+  const auto tesseractBadge = horizontalExtent(QColor(0x15, 0x65, 0xc0));
+  const auto chandraBadge = horizontalExtent(QColor(0xb4, 0x53, 0x09));
+  QVERIFY(star.second >= 0);
+  QVERIFY(tesseractBadge.second >= 0);
+  QVERIFY(chandraBadge.second >= 0);
+  QVERIFY(star.second < tesseractBadge.first);
+  ThumbnailStatus withoutChandra = combinedStatus;
+  withoutChandra.chandra = false;
+  thumbnail.setThumbnailStatus(withoutChandra);
+  QVERIFY(!thumbnail.toolTip().contains(QStringLiteral("Chandra OCR")));
 }
 
 void TestUxQt::testExternalToolSettingsAndChecks() {

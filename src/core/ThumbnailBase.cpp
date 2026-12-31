@@ -201,20 +201,29 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   const bool missingDoctrOutput = m_status.doctrSelectedForOutput && !m_status.doctr;
   const bool missingPeroOutput = m_status.peroSelectedForOutput && !m_status.pero;
   const int count = int(m_status.tesseract) + int(m_status.doctr) + int(m_status.otherOcr) + int(m_status.confirmed)
-                    + int(m_status.pero) + int(missingTesseractOutput) + int(missingDoctrOutput)
+                    + int(m_status.pero) + int(m_status.chandra) + int(missingTesseractOutput) + int(missingDoctrOutput)
                     + int(missingPeroOutput);
-  const qreal height = std::min<qreal>(16.0, std::max<qreal>(10.0, displayRect.height() * 0.16));
-  const qreal selectedHeight = std::min<qreal>(20.0, std::max(height, displayRect.height() * 0.22));
-  const qreal width = std::min<qreal>(14.0, height * 0.9);
-  const qreal selectedWidth = std::min<qreal>(18.0, selectedHeight * 0.9);
-  const qreal gap = 1.0;
-  const auto badgeWidth = [&](const bool selected) { return selected ? selectedWidth : width; };
-  const qreal totalWidth = (m_status.tesseract ? badgeWidth(m_status.tesseractSelectedForOutput) : 0.0)
-                           + (m_status.doctr ? badgeWidth(m_status.doctrSelectedForOutput) : 0.0)
-                           + (m_status.pero ? badgeWidth(m_status.peroSelectedForOutput) : 0.0)
-                           + (m_status.otherOcr ? width : 0.0) + (m_status.confirmed ? width : 0.0)
-                           + (missingTesseractOutput ? selectedWidth : 0.0) + (missingDoctrOutput ? selectedWidth : 0.0)
-                           + (missingPeroOutput ? selectedWidth : 0.0) + (count - 1) * gap;
+  const qreal nominalHeight = std::min<qreal>(16.0, std::max<qreal>(10.0, displayRect.height() * 0.16));
+  const qreal nominalSelectedHeight = std::min<qreal>(20.0, std::max(nominalHeight, displayRect.height() * 0.22));
+  const qreal nominalWidth = std::min<qreal>(14.0, nominalHeight * 0.9);
+  const qreal nominalSelectedWidth = std::min<qreal>(18.0, nominalSelectedHeight * 0.9);
+  const auto badgeWidth = [&](const bool selected) { return selected ? nominalSelectedWidth : nominalWidth; };
+  const qreal nominalTotal
+      = (m_status.tesseract ? badgeWidth(m_status.tesseractSelectedForOutput) : 0.0)
+        + (m_status.doctr ? badgeWidth(m_status.doctrSelectedForOutput) : 0.0)
+        + (m_status.pero ? badgeWidth(m_status.peroSelectedForOutput) : 0.0) + (m_status.chandra ? nominalWidth : 0.0)
+        + (m_status.otherOcr ? nominalWidth : 0.0) + (m_status.confirmed ? nominalWidth : 0.0)
+        + (missingTesseractOutput ? nominalSelectedWidth : 0.0) + (missingDoctrOutput ? nominalSelectedWidth : 0.0)
+        + (missingPeroOutput ? nominalSelectedWidth : 0.0) + (count - 1);
+  const qreal unsavedWidth = m_unsavedSettings ? std::min<qreal>(14.0, displayRect.height() * 0.18) + 1.0 : 0.0;
+  const qreal availableWidth = std::max<qreal>(0.0, displayRect.width() - 4.0 - unsavedWidth);
+  const qreal scale = std::min<qreal>(1.0, availableWidth / nominalTotal);
+  const qreal height = nominalHeight * scale;
+  const qreal selectedHeight = nominalSelectedHeight * scale;
+  const qreal width = nominalWidth * scale;
+  const qreal selectedWidth = nominalSelectedWidth * scale;
+  const qreal gap = scale;
+  const qreal totalWidth = nominalTotal * scale;
   qreal left = displayRect.right() - totalWidth - 2.0;
   const qreal top = displayRect.top() + 2.0;
   painter.save();
@@ -223,7 +232,7 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   painter.setPen(Qt::NoPen);
   QFont font = painter.font();
   font.setBold(true);
-  font.setPixelSize(std::max(7, qRound(height * 0.68)));
+  font.setPixelSize(std::max(1, std::min(qRound(height), std::max(7, qRound(height * 0.68)))));
   painter.setFont(font);
   const auto drawBadge
       = [&](const QColor& color, const QString& text, const bool check = false, const bool selected = false) {
@@ -261,6 +270,9 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   } else if (missingPeroOutput) {
     drawBadge(QColor(0x75, 0x75, 0x75), QStringLiteral("P"), false, true);
   }
+  if (m_status.chandra) {
+    drawBadge(QColor(0xb4, 0x53, 0x09), QStringLiteral("C"));
+  }
   if (m_status.otherOcr) {
     drawBadge(QColor(0x54, 0x6e, 0x7a), QStringLiteral("?"));
   }
@@ -272,7 +284,8 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
 
 void ThumbnailBase::setThumbnailStatus(const ThumbnailStatus status) {
   if (m_status.tesseract == status.tesseract && m_status.doctr == status.doctr && m_status.pero == status.pero
-      && m_status.otherOcr == status.otherOcr && m_status.confirmed == status.confirmed
+      && m_status.chandra == status.chandra && m_status.otherOcr == status.otherOcr
+      && m_status.confirmed == status.confirmed
       && m_status.tesseractSelectedForOutput == status.tesseractSelectedForOutput
       && m_status.doctrSelectedForOutput == status.doctrSelectedForOutput
       && m_status.peroSelectedForOutput == status.peroSelectedForOutput) {
@@ -300,6 +313,9 @@ void ThumbnailBase::setThumbnailStatus(const ThumbnailStatus status) {
                       : QCoreApplication::translate("ThumbnailBase", "PERO OCR"));
   } else if (status.peroSelectedForOutput) {
     labels.append(QCoreApplication::translate("ThumbnailBase", "PERO selected for output (no saved result)"));
+  }
+  if (status.chandra) {
+    labels.append(QCoreApplication::translate("ThumbnailBase", "Chandra OCR"));
   }
   if (status.otherOcr) {
     labels.append(QCoreApplication::translate("ThumbnailBase", "OCR engine not identified"));
