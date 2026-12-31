@@ -892,6 +892,7 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   QVERIFY(issues && chandraView && outputView && status && currentOutput);
   QCOMPARE(issues->count(), 2);
   QCOMPARE(currentOutput->text(), QStringLiteral("filler"));
+  QTRY_VERIFY(issues->hasFocus());
   QVERIFY(status->text().contains(QStringLiteral("Could not locate")));
   QVERIFY(!chandraView->textCursor().hasSelection());
   if (const QScreen* screen = dialog->screen()) {
@@ -901,7 +902,8 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
     QVERIFY(dialog->width() >= std::min(1600, available.width() * 8 / 10));
     QVERIFY(dialog->height() >= std::min(1000, available.height() * 8 / 10));
   }
-  issues->setCurrentRow(1);
+  QTest::keyClick(issues, Qt::Key_Down);
+  QCOMPARE(issues->currentRow(), 1);
   QCoreApplication::processEvents();
   QCOMPARE(currentOutput->text(), QStringLiteral("wrong"));
   QCOMPARE(outputView->textCursor().selectedText(), QStringLiteral("wrong"));
@@ -1339,6 +1341,7 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   auto* progressionIssues = progressionDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
   QVERIFY(progressionIssues && progressionIssues->currentItem());
   QCOMPARE(progressionIssues->currentItem()->text(), QStringLiteral("první"));
+  QTRY_VERIFY(progressionIssues->hasFocus());
 
   progressionDialog->showMaximized();
   QCoreApplication::processEvents();

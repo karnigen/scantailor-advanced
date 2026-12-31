@@ -1585,6 +1585,7 @@ class Editor::Impl {
       qWarning("Could not restore the OCR comparison column sizes.");
     }
     open(dialog);
+    list->setFocus(Qt::OtherFocusReason);
   }
 
   void splitAtSelection() {
