@@ -733,6 +733,8 @@ QList<ChandraGroupReading> alignChandraGroups(const QStringList& outputWords, co
   };
   QList<QPair<int, int>> wordRanges;
   const QStringList words = markdownWords(markdown, true, &wordRanges);
+  QList<QPair<int, int>> singleRanges;
+  const QStringList singleReadings = alignChandraWords(outputWords, markdown, &singleRanges);
   const auto contextKey = [](const QString& left, const QString& right) {
     const QString a = normalizedWord(left);
     const QString b = normalizedWord(right);
@@ -764,6 +766,18 @@ QList<ChandraGroupReading> alignChandraGroups(const QStringList& outputWords, co
           return {};
         }
         if (right - left - 1 == count) {
+          continue;
+        }
+        bool conflictsWithSingle = false;
+        for (int i = start; i < start + count; ++i) {
+          if (singleRanges[i].first >= 0 && normalizedWord(singleReadings[i]) == normalizedWord(outputWords[i])
+              && (singleRanges[i].second <= wordRanges[left + 1].first
+                  || singleRanges[i].first >= wordRanges[right - 1].second)) {
+            conflictsWithSingle = true;
+            break;
+          }
+        }
+        if (conflictsWithSingle) {
           continue;
         }
         int score = 2;

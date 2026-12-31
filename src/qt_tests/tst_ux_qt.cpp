@@ -929,6 +929,59 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   QVERIFY(initialOutput->verticalScrollBar()->value() > 0);
 }
 
+void TestUxQt::testDocumentOcrComparisonRepeatedContext() {
+  const QByteArray geometry = QByteArrayLiteral("current");
+  QImage image(900, 60, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QStringList words{"určené", "pro",     "vodu",     "a", "přehřátou", "průřez",
+                          "pro",    "tepelné", "neutrony", "a", "dobrá"};
+  document_ocr::Paragraph paragraph;
+  paragraph.box = image.rect();
+  document_ocr::Line line;
+  line.box = image.rect();
+  for (int i = 0; i < words.size(); ++i) {
+    line.words.append({words[i], QRect(5 + i * 75, 5, 65, 20)});
+  }
+  paragraph.lines.append(line);
+  document_ocr::Page page;
+  page.geometryKey = geometry;
+  page.paragraphs = {paragraph};
+  document_ocr::OcrModelResult result;
+  result.geometryKey = geometry;
+  result.paragraphs = {paragraph};
+  page.modelResults.emplace(QStringLiteral("tesseract"), result);
+  page.modelResults.emplace(QStringLiteral("pero"), result);
+  result.paragraphs[0].lines[0].words[0].text = QStringLiteral("urcene");
+  page.modelResults.emplace(QStringLiteral("doctr"), result);
+  const QString markdown = words.join(QLatin1Char(' '));
+  document_ocr::OcrModelResult chandra;
+  chandra.geometryKey = geometry;
+  chandra.markdown = markdown;
+  page.modelResults.emplace(QStringLiteral("chandra"), chandra);
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString path = directory.filePath(QStringLiteral("page.md"));
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  QCOMPARE(file.write(markdown.toUtf8()), qint64(markdown.toUtf8().size()));
+  file.close();
+
+  document_ocr::Editor editor;
+  editor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+  editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* output = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
+  QVERIFY(issues && output);
+  QVERIFY(issues->findItems(QStringLiteral("vodu"), Qt::MatchExactly).isEmpty());
+  QVERIFY(issues->findItems(QStringLiteral("tepelné"), Qt::MatchExactly).isEmpty());
+  QVERIFY(!issues->findItems(QStringLiteral("určené"), Qt::MatchExactly).isEmpty());
+  for (const auto& selection : output->extraSelections()) {
+    QVERIFY(selection.cursor.selectedText() != QStringLiteral("vodu"));
+  }
+}
+
 void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   const QByteArray geometry = QByteArrayLiteral("current");
   QImage image(320, 60, QImage::Format_RGB32);

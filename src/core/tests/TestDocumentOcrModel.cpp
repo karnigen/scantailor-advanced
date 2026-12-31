@@ -180,6 +180,14 @@ TEST_CASE("Chandra context suggests a whole split OCR reading without losing pun
   const auto joinedHyphen = alignChandraGroups({"soustavy", "zirkonium -", "železo"}, "soustavy zirkonium - železo");
   REQUIRE(joinedHyphen.size() == 1);
   CHECK(joinedHyphen[0].text == QStringLiteral("zirkonium -"));
+  CHECK(alignChandraGroups(
+            {"určené", "pro", "vodu", "a", "přehřátou", "průřez", "pro", "tepelné", "neutrony", "a", "dobrá"},
+            "určené pro vodu a přehřátou průřez pro tepelné neutrony a dobrá")
+            .isEmpty());
+  const auto differentWords
+      = alignChandraGroups({"určené", "pro", "vodu", "a", "přehřátou"}, "určené pro tepelné neutrony a přehřátou");
+  REQUIRE(differentWords.size() == 1);
+  CHECK(differentWords[0].text == QStringLiteral("tepelné neutrony"));
 }
 
 TEST_CASE("Grouped OCR corrections survive persistence and different segmentation", "[document-ocr]") {
