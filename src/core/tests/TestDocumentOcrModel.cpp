@@ -123,6 +123,127 @@ TEST_CASE("Approved OCR corrections are independent of the selected engine", "[d
   CHECK_FALSE(correctOutputWord(page, 0, 0, 0, QStringLiteral("replacement"), geometry));
 }
 
+TEST_CASE("OCR review approvals preserve output and follow exact text, geometry and model", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.rasterSize = QSize(200, 40);
+  Paragraph paragraph;
+  paragraph.box = QRect(0, 0, 200, 40);
+  paragraph.lines.append(Line{paragraph.box, 0, 0, {{"500", QRect(10, 5, 30, 20)}, {"C.", QRect(42, 5, 20, 20)}}});
+  page.paragraphs = {paragraph};
+  for (const QString& name : {QStringLiteral("tesseract"), QStringLiteral("doctr")}) {
+    OcrModelResult result;
+    result.model = name;
+    result.geometryKey = page.geometryKey;
+    result.paragraphs = page.paragraphs;
+    page.modelResults.emplace(name, result);
+  }
+  const QRect box = QRect(10, 5, 30, 20).united(QRect(42, 5, 20, 20));
+  REQUIRE(approveOutputGroup(page, 0, 0, 0, 2, page.geometryKey));
+  REQUIRE(approveOutputGroup(page, 0, 0, 0, 2, page.geometryKey));
+  REQUIRE(page.reviewApprovals.size() == 1);
+  CHECK(page.corrections.isEmpty());
+  CHECK(unresolvedOcrCorrections(page) == 0);
+  CHECK(isOutputReviewApproved(page, outputParagraphs(page), box, QStringLiteral("500 C."), page.geometryKey));
+  CHECK(currentOutputReviewApprovals(page, outputParagraphs(page), page.geometryKey).size() == 1);
+  CHECK_FALSE(isOutputReviewApproved(page, outputParagraphs(page), box, QStringLiteral("other"), page.geometryKey));
+  CHECK_FALSE(isOutputReviewApproved(page, outputParagraphs(page), box, QStringLiteral("500 C."), "old"));
+  CHECK(outputParagraphs(page)[0].lines[0].words.size() == 2);
+
+  QDomDocument document;
+  const auto restored = fromXml(toXml(page, document));
+  REQUIRE(restored);
+  CHECK(restored->reviewApprovals.size() == 1);
+  CHECK(
+      isOutputReviewApproved(*restored, outputParagraphs(*restored), box, QStringLiteral("500 C."), page.geometryKey));
+  Page switched = *restored;
+  switched.outputModel = OutputModel::DocTR;
+  CHECK_FALSE(
+      isOutputReviewApproved(switched, outputParagraphs(switched), box, QStringLiteral("500 C."), page.geometryKey));
+  switched.outputModel = OutputModel::Tesseract;
+  switched.paragraphs[0].lines[0].words[0].text = QStringLiteral("600");
+  CHECK_FALSE(
+      isOutputReviewApproved(switched, outputParagraphs(switched), box, QStringLiteral("500 C."), page.geometryKey));
+  switched = *restored;
+  switched.stale = true;
+  CHECK_FALSE(approveOutputGroup(switched, 0, 0, 0, 2, page.geometryKey));
+  CHECK_FALSE(
+      isOutputReviewApproved(switched, outputParagraphs(switched), box, QStringLiteral("500 C."), page.geometryKey));
+  switched = *restored;
+  switched.confirmed = true;
+  CHECK_FALSE(approveOutputGroup(switched, 0, 0, 0, 2, page.geometryKey));
+
+  Page scaled = *restored;
+  scalePageForRaster(scaled, QSize(400, 80));
+  CHECK(isOutputReviewApproved(scaled, outputParagraphs(scaled), QRect(20, 10, 104, 40), QStringLiteral("500 C."),
+                               page.geometryKey));
+  Page ambiguous = *restored;
+  ambiguous.paragraphs[0].lines[0].words.append(ambiguous.paragraphs[0].lines[0].words[0]);
+  ambiguous.paragraphs[0].lines[0].words.append(ambiguous.paragraphs[0].lines[0].words[1]);
+  CHECK_FALSE(
+      isOutputReviewApproved(ambiguous, outputParagraphs(ambiguous), box, QStringLiteral("500 C."), page.geometryKey));
+  CHECK(currentOutputReviewApprovals(ambiguous, outputParagraphs(ambiguous), page.geometryKey).isEmpty());
+  CHECK_FALSE(approveOutputGroup(ambiguous, 0, 0, 0, 2, page.geometryKey));
+}
+
+TEST_CASE("Omitted OCR words are reversible persistent corrections", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  Paragraph paragraph;
+  paragraph.box = QRect(0, 0, 200, 30);
+  paragraph.lines.append(
+      Line{paragraph.box,
+           0,
+           0,
+           {{"keep", QRect(5, 5, 30, 20)}, {"ghost", QRect(40, 5, 40, 20)}, {"word", QRect(85, 5, 35, 20)}}});
+  page.paragraphs = {paragraph};
+  REQUIRE(omitOutputGroup(page, 0, 0, 1, 2, page.geometryKey));
+  REQUIRE(page.corrections.size() == 1);
+  CHECK(page.corrections[0].omitted);
+  CHECK_FALSE(page.corrections[0].restoreCorrection);
+  CHECK(outputParagraphs(page)[0].lines[0].words.size() == 1);
+  CHECK(page.paragraphs[0].lines[0].words.size() == 3);
+  CHECK(unresolvedOcrCorrections(page) == 0);
+  QDomDocument document;
+  const auto restored = fromXml(toXml(page, document));
+  REQUIRE(restored);
+  CHECK(restored->corrections[0].omitted);
+  CHECK(restored->corrections[0].omissionSource == QStringLiteral("ghost word"));
+  CHECK(restored->corrections[0].omissionModel == QStringLiteral("tesseract"));
+  CHECK(outputParagraphs(*restored)[0].lines[0].words.size() == 1);
+  Page changed = *restored;
+  changed.paragraphs[0].lines[0].words[1].text = QStringLiteral("different");
+  CHECK(unresolvedOcrCorrections(changed) == 1);
+  CHECK(outputParagraphs(changed)[0].lines[0].words.size() == 3);
+  changed = *restored;
+  OcrModelResult doctr;
+  doctr.model = QStringLiteral("doctr");
+  doctr.geometryKey = page.geometryKey;
+  doctr.paragraphs = page.paragraphs;
+  changed.modelResults.emplace(doctr.model, doctr);
+  changed.outputModel = OutputModel::DocTR;
+  CHECK(unresolvedOcrCorrections(changed) == 1);
+  CHECK(outputParagraphs(changed)[0].lines[0].words.size() == 3);
+  changed = *restored;
+  changed.paragraphs[0].lines[0].words[1].box.translate(100, 0);
+  CHECK(unresolvedOcrCorrections(changed) == 1);
+  changed = *restored;
+  changed.corrections.clear();
+  REQUIRE(correctOutputWord(changed, 0, 0, 1, QStringLiteral("corrected"), changed.geometryKey));
+  REQUIRE(omitOutputGroup(changed, 0, 0, 1, 1, changed.geometryKey));
+  CHECK(changed.corrections[0].restoreCorrection);
+  CHECK(changed.corrections[0].text == QStringLiteral("corrected"));
+  QDomDocument second;
+  const auto restoredCorrection = fromXml(toXml(changed, second));
+  REQUIRE(restoredCorrection);
+  CHECK(restoredCorrection->corrections[0].restoreCorrection);
+  CHECK(restoredCorrection->corrections[0].omissionSource == QStringLiteral("ghost"));
+  changed.confirmed = true;
+  CHECK_FALSE(omitOutputGroup(changed, 0, 0, 0, 1, changed.geometryKey));
+}
+
 TEST_CASE("OCR consensus does not treat a tie as a majority", "[document-ocr]") {
   using namespace document_ocr;
   CHECK_FALSE(resolveConsensusReading({"one", "one", "two", "two"}, {}, {}, {}));

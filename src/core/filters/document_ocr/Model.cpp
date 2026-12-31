@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1071,7 +1073,8 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
   };
   for (int c = 0; c < page.corrections.size(); ++c) {
     const auto& correction = page.corrections[c];
-    if (geometry.isEmpty() || correction.geometryKey != geometry) {
+    if (geometry.isEmpty() || correction.geometryKey != geometry
+        || (correction.omitted && correction.omissionModel != outputModelId(outputModelForPage(page)))) {
       continue;
     }
     Match match;
@@ -1097,6 +1100,16 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
       }
       if (ambiguous) {
         break;
+      }
+    }
+    if (!ambiguous && match.start >= 0 && correction.omitted) {
+      QStringList source;
+      for (int w = match.start; w < match.start + match.count; ++w) {
+        const auto& position = words[std::size_t(w)];
+        source.append(paragraphs[position.paragraph].lines[position.line].words[position.word].text);
+      }
+      if (source.join(QLatin1Char(' ')) != correction.omissionSource) {
+        ambiguous = true;
       }
     }
     if (!ambiguous && match.start >= 0) {
@@ -1153,6 +1166,12 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
     const Match& match = matches[std::size_t(c)];
     const auto& position = words[std::size_t(match.start)];
     auto& lineWords = paragraphs[position.paragraph].lines[position.line].words;
+    if (page.corrections[c].omitted) {
+      for (int w = match.count - 1; w >= 0; --w) {
+        lineWords.removeAt(position.word + w);
+      }
+      continue;
+    }
     lineWords[position.word].text = page.corrections[c].text;
     if (match.count > 1) {
       lineWords[position.word].box = match.box;
@@ -1189,15 +1208,44 @@ bool correctOutputWord(Page& page,
   return correctOutputGroup(page, paragraph, line, word, 1, text, geometry);
 }
 
-bool correctOutputGroup(Page& page,
-                        const int paragraph,
-                        const int line,
-                        const int word,
-                        const int count,
-                        const QString& text,
-                        const QByteArray& geometry) {
+namespace {
+std::optional<QString> sourceTextAtBox(const QList<Paragraph>& paragraphs, const QRect& box, const bool group) {
+  std::optional<QString> result;
+  for (const Paragraph& paragraph : paragraphs) {
+    for (const Line& line : paragraph.lines) {
+      for (int start = 0; start < line.words.size(); ++start) {
+        QRect candidateBox;
+        QStringList candidateWords;
+        for (int count = 1; count <= (group ? 3 : 1) && start + count <= line.words.size(); ++count) {
+          const Word& word = line.words[start + count - 1];
+          candidateBox |= word.box;
+          candidateWords.append(word.text);
+          const QRect overlap = box.intersected(candidateBox);
+          const double area = double(overlap.width()) * overlap.height();
+          if (!overlap.isEmpty() && area >= 0.8 * double(box.width()) * box.height()
+              && area >= 0.8 * double(candidateBox.width()) * candidateBox.height()) {
+            if (result) {
+              return std::nullopt;
+            }
+            result = candidateWords.join(QLatin1Char(' '));
+          }
+        }
+      }
+    }
+  }
+  return result;
+}
+
+bool updateOutputGroup(Page& page,
+                       const int paragraph,
+                       const int line,
+                       const int word,
+                       const int count,
+                       QString text,
+                       const QByteArray& geometry,
+                       const bool omit) {
   if (page.confirmed || page.stale || geometry.isEmpty() || outputGeometryKey(page) != geometry
-      || text.trimmed().isEmpty() || text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'))) {
+      || (!omit && text.trimmed().isEmpty()) || text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'))) {
     return false;
   }
   const auto paragraphs = outputParagraphs(page);
@@ -1206,12 +1254,17 @@ bool correctOutputGroup(Page& page,
     return false;
   }
   QRect box;
+  QStringList currentWords;
   for (int i = 0; i < count; ++i) {
-    const QRect part = paragraphs[paragraph].lines[line].words[word + i].box;
-    if (part.isEmpty()) {
+    const Word& part = paragraphs[paragraph].lines[line].words[word + i];
+    if (part.box.isEmpty() || (omit && part.text.isEmpty())) {
       return false;
     }
-    box = box.united(part);
+    box = box.united(part.box);
+    currentWords.append(part.text);
+  }
+  if (omit) {
+    text = currentWords.join(QLatin1Char(' '));
   }
   int existing = -1;
   for (int i = 0; i < page.corrections.size(); ++i) {
@@ -1230,14 +1283,27 @@ bool correctOutputGroup(Page& page,
   }
   const bool multipleWords
       = std::any_of(text.cbegin(), text.cend(), [](QChar character) { return character.isSpace(); });
+  const bool group = count > 1 || multipleWords || (existing >= 0 && page.corrections[existing].group);
+  const auto omissionSource = omit ? sourceTextAtBox(uncorrectedOutputParagraphs(page), box, group) : std::nullopt;
+  if (omit && (!omissionSource || omissionSource->isEmpty())) {
+    return false;
+  }
   if (existing >= 0) {
     const QList<int> previousUnresolved = unresolvedOcrCorrectionIndexes(page);
-    if (count > 1 || page.corrections[existing].text == text || previousUnresolved.contains(existing)) {
+    if (count > 1 || page.corrections[existing].omitted || (!omit && page.corrections[existing].text == text)
+        || previousUnresolved.contains(existing)) {
       return false;
     }
     const OcrCorrection previous = page.corrections[existing];
-    page.corrections[existing].text = text;
-    page.corrections[existing].group = previous.group || multipleWords;
+    if (omit) {
+      page.corrections[existing].omitted = true;
+      page.corrections[existing].restoreCorrection = true;
+      page.corrections[existing].omissionModel = outputModelId(outputModelForPage(page));
+      page.corrections[existing].omissionSource = *omissionSource;
+    } else {
+      page.corrections[existing].text = text;
+      page.corrections[existing].group = previous.group || multipleWords;
+    }
     for (const int index : unresolvedOcrCorrectionIndexes(page)) {
       if (!previousUnresolved.contains(index)) {
         page.corrections[existing] = previous;
@@ -1247,12 +1313,149 @@ bool correctOutputGroup(Page& page,
     return true;
   }
   const QList<int> previousUnresolved = unresolvedOcrCorrectionIndexes(page);
-  page.corrections.append({geometry, box, text, count > 1 || multipleWords});
+  OcrCorrection correction{geometry, box, text, group, omit, false};
+  if (omit) {
+    correction.omissionModel = outputModelId(outputModelForPage(page));
+    correction.omissionSource = *omissionSource;
+  }
+  page.corrections.append(std::move(correction));
   for (const int index : unresolvedOcrCorrectionIndexes(page)) {
     if (index == page.corrections.size() - 1 || !previousUnresolved.contains(index)) {
       page.corrections.removeLast();
       return false;
     }
+  }
+  return true;
+}
+}  // namespace
+
+bool correctOutputGroup(Page& page,
+                        const int paragraph,
+                        const int line,
+                        const int word,
+                        const int count,
+                        const QString& text,
+                        const QByteArray& geometry) {
+  return updateOutputGroup(page, paragraph, line, word, count, text, geometry, false);
+}
+
+bool omitOutputGroup(Page& page, int paragraph, int line, int word, int count, const QByteArray& geometry) {
+  return updateOutputGroup(page, paragraph, line, word, count, {}, geometry, true);
+}
+
+namespace {
+template <typename Callback>
+bool forEachOutputGroup(const QList<Paragraph>& paragraphs, Callback callback) {
+  for (const Paragraph& paragraph : paragraphs) {
+    for (const Line& line : paragraph.lines) {
+      for (int start = 0; start < line.words.size(); ++start) {
+        QRect candidateBox;
+        QStringList candidateWords;
+        for (int count = 1; count <= 3 && start + count <= line.words.size(); ++count) {
+          const Word& word = line.words[start + count - 1];
+          candidateBox |= word.box;
+          candidateWords.append(word.text);
+          if (!callback(candidateBox, candidateWords.join(QLatin1Char(' ')))) {
+            return false;
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
+
+bool uniqueOutputGroup(const QList<Paragraph>& paragraphs, const QRect& box, const QString& text) {
+  int matches = 0;
+  forEachOutputGroup(paragraphs, [&](const QRect& candidateBox, const QString& candidateText) {
+    return candidateBox != box || candidateText != text || ++matches <= 1;
+  });
+  return matches == 1;
+}
+}  // namespace
+
+QList<OcrReviewApproval> currentOutputReviewApprovals(const Page& page,
+                                                      const QList<Paragraph>& output,
+                                                      const QByteArray& geometry) {
+  QList<OcrReviewApproval> result;
+  if (page.stale || geometry.isEmpty() || outputGeometryKey(page) != geometry || page.reviewApprovals.isEmpty()) {
+    return result;
+  }
+  using Key = std::tuple<int, int, int, int, QString>;
+  const auto key
+      = [](const QRect& box, const QString& text) { return Key{box.x(), box.y(), box.width(), box.height(), text}; };
+  std::map<Key, int> counts;
+  const QString model = outputModelId(outputModelForPage(page));
+  for (const auto& entry : page.reviewApprovals) {
+    if (entry.geometryKey == geometry && entry.outputModel == model && !entry.box.isEmpty() && !entry.text.isEmpty()) {
+      counts.emplace(key(entry.box, entry.text), 0);
+    }
+  }
+  if (counts.empty()) {
+    return result;
+  }
+  forEachOutputGroup(output, [&](const QRect& box, const QString& text) {
+    const auto it = counts.find(key(box, text));
+    if (it != counts.end()) {
+      ++it->second;
+    }
+    return true;
+  });
+  for (const auto& entry : page.reviewApprovals) {
+    const auto it = counts.find(key(entry.box, entry.text));
+    if (entry.geometryKey == geometry && entry.outputModel == model && it != counts.end() && it->second == 1) {
+      result.append(entry);
+    }
+  }
+  return result;
+}
+
+bool isOutputReviewApproved(const Page& page,
+                            const QList<Paragraph>& output,
+                            const QRect& box,
+                            const QString& text,
+                            const QByteArray& geometry) {
+  if (page.stale || geometry.isEmpty() || outputGeometryKey(page) != geometry || box.isEmpty() || text.isEmpty()) {
+    return false;
+  }
+  const QString model = outputModelId(outputModelForPage(page));
+  const bool marked
+      = std::any_of(page.reviewApprovals.cbegin(), page.reviewApprovals.cend(), [&](const OcrReviewApproval& entry) {
+          return entry.geometryKey == geometry && entry.outputModel == model && entry.box == box && entry.text == text;
+        });
+  return marked && uniqueOutputGroup(output, box, text);
+}
+
+bool approveOutputGroup(Page& page,
+                        const int paragraph,
+                        const int line,
+                        const int word,
+                        const int count,
+                        const QByteArray& geometry) {
+  if (page.confirmed || page.stale || geometry.isEmpty() || outputGeometryKey(page) != geometry) {
+    return false;
+  }
+  const auto paragraphs = outputParagraphs(page);
+  if (paragraph < 0 || paragraph >= paragraphs.size() || line < 0 || line >= paragraphs[paragraph].lines.size()
+      || word < 0 || count < 1 || count > 3 || word > paragraphs[paragraph].lines[line].words.size() - count) {
+    return false;
+  }
+  QRect box;
+  QStringList words;
+  for (int i = 0; i < count; ++i) {
+    const Word& part = paragraphs[paragraph].lines[line].words[word + i];
+    if (part.box.isEmpty() || part.text.isEmpty()) {
+      return false;
+    }
+    box |= part.box;
+    words.append(part.text);
+  }
+  const QString text = words.join(QLatin1Char(' '));
+  if (!uniqueOutputGroup(paragraphs, box, text)) {
+    return false;
+  }
+  if (!isOutputReviewApproved(page, paragraphs, box, text, geometry)) {
+    page.reviewApprovals.append({geometry, outputModelId(outputModelForPage(page)), box, text});
   }
   return true;
 }
@@ -1325,6 +1528,9 @@ void scalePageForRaster(Page& page, const QSize& targetSize) {
   for (auto& correction : page.corrections) {
     correction.box = scaleRectForRaster(correction.box, sourceSize, targetSize);
   }
+  for (auto& approval : page.reviewApprovals) {
+    approval.box = scaleRectForRaster(approval.box, sourceSize, targetSize);
+  }
   page.rasterSize = targetSize;
 }
 
@@ -1390,10 +1596,29 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
       if (entry.group) {
         correction.setAttribute("group", 1);
       }
+      if (entry.omitted) {
+        correction.setAttribute("omitted", 1);
+        correction.setAttribute("omission-model", entry.omissionModel);
+        correction.setAttribute("omission-source", entry.omissionSource);
+        if (entry.restoreCorrection) {
+          correction.setAttribute("restore-correction", 1);
+        }
+      }
       correction.appendChild(doc.createTextNode(entry.text));
       corrections.appendChild(correction);
     }
     root.appendChild(corrections);
+  }
+  if (!page.reviewApprovals.isEmpty()) {
+    auto approvals = doc.createElement("ocr-review-approvals");
+    for (const auto& entry : page.reviewApprovals) {
+      auto approval = boxElement(doc, "approval", entry.box);
+      approval.setAttribute("geometry", QString::fromLatin1(entry.geometryKey));
+      approval.setAttribute("output-model", entry.outputModel);
+      approval.appendChild(doc.createTextNode(entry.text));
+      approvals.appendChild(approval);
+    }
+    root.appendChild(approvals);
   }
   return root;
 }
@@ -1494,10 +1719,36 @@ std::optional<Page> fromXml(const QDomElement& root) {
        element = element.nextSiblingElement("correction")) {
     OcrCorrection correction{element.attribute("geometry").toLatin1(), readBox(element), element.text()};
     if (correction.geometryKey.isEmpty() || correction.box.isEmpty() || correction.text.isEmpty()
-        || (element.hasAttribute("group") && !readBoolAttribute(element, "group", correction.group))) {
+        || (element.hasAttribute("group") && !readBoolAttribute(element, "group", correction.group))
+        || (element.hasAttribute("omitted") && !readBoolAttribute(element, "omitted", correction.omitted))
+        || (element.hasAttribute("restore-correction")
+            && !readBoolAttribute(element, "restore-correction", correction.restoreCorrection))
+        || (correction.restoreCorrection && !correction.omitted)) {
       return std::nullopt;
     }
+    if (correction.omitted) {
+      correction.omissionModel = element.attribute("omission-model");
+      correction.omissionSource = element.attribute("omission-source");
+      if (correction.omissionSource.isEmpty()
+          || (correction.omissionModel != QStringLiteral("tesseract")
+              && correction.omissionModel != QStringLiteral("doctr")
+              && correction.omissionModel != QStringLiteral("pero"))) {
+        return std::nullopt;
+      }
+    }
     page.corrections.append(std::move(correction));
+  }
+  const auto approvals = root.firstChildElement("ocr-review-approvals");
+  for (auto element = approvals.firstChildElement("approval"); !element.isNull();
+       element = element.nextSiblingElement("approval")) {
+    OcrReviewApproval approval{element.attribute("geometry").toLatin1(), element.attribute("output-model"),
+                               readBox(element), element.text()};
+    if (approval.geometryKey.isEmpty() || approval.box.isEmpty() || approval.text.isEmpty()
+        || (approval.outputModel != QStringLiteral("tesseract") && approval.outputModel != QStringLiteral("doctr")
+            && approval.outputModel != QStringLiteral("pero"))) {
+      return std::nullopt;
+    }
+    page.reviewApprovals.append(std::move(approval));
   }
   const auto gpt = root.firstChildElement("gpt-6-luna");
   if (!gpt.isNull()) {

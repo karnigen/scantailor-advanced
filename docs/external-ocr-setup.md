@@ -178,7 +178,18 @@ you want to compare. **Compare OCR results…** shows the available results for
 the current page, a scan crop, and a list of differences. A unique majority
 is a suggestion, not proof: review it and explicitly approve any correction.
 After approval, review continues at the next output word; approved items remain
-marked in the list and can be revisited.
+marked in the list and can be revisited. Use the buttons below the OCR columns
+or `Ctrl+1` (Tesseract), `Ctrl+2` (PERO), `Ctrl+3` (docTR), and `Ctrl+4`
+(Chandra) to apply a matching reading immediately. `Ctrl+Enter` applies the
+prepared correction, or approves the unchanged output if the correction field
+is empty. An unchanged approval is a review marker, not a PDF text change.
+Unavailable, stale, or ambiguously matched readings cannot be applied.
+
+Use **Omit selected text** to exclude a hallucinated word or selected group
+from the output and PDF without changing the original OCR or scan. Select the
+omitted entry in the list and use **Restore omitted text…** to undo it. An
+omission is tied to the output engine and recognized source text; if these
+change, PDF export is blocked until the omission is restored or reviewed.
 Chandra Markdown can contribute only where its words are unambiguously matched
 using surrounding context. Unverified or externally modified Markdown is
 displayed but does not contribute to suggestions.
@@ -188,8 +199,8 @@ and reading cover the whole group; approval is still required. Group matching
 is limited to up to three words within a single OCR line and needs matching
 context on both sides.
 
-Approved corrections are saved separately from the original engine results
-and apply to the selected PDF output, including after switching engines. The
+Approved text replacements are saved separately from the original engine
+results and apply to the selected PDF output, including after switching engines. The
 ordinary word editor remains disabled. If a correction cannot be matched
 unambiguously after changing the output or rerunning OCR, it is listed for
 review and PDF export is blocked until it is resolved or removed. Confirmed

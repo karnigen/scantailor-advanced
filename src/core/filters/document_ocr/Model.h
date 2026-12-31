@@ -134,6 +134,17 @@ struct OcrCorrection {
   QRect box;
   QString text;
   bool group = false;
+  bool omitted = false;
+  bool restoreCorrection = false;
+  QString omissionModel{};
+  QString omissionSource{};
+};
+
+struct OcrReviewApproval {
+  QByteArray geometryKey;
+  QString outputModel;
+  QRect box;
+  QString text;
 };
 
 struct Page {
@@ -147,6 +158,7 @@ struct Page {
   RecognitionStatistics recognitionStatistics;
   std::map<QString, OcrModelResult> modelResults;
   QList<OcrCorrection> corrections;
+  QList<OcrReviewApproval> reviewApprovals;
   std::map<QString, OcrAttemptStatus> modelAttempts;
   std::optional<OutputModel> outputModel;
   OcrAttemptStatus lastOcrAttempt = OcrAttemptStatus::NotAttempted;
@@ -172,6 +184,16 @@ bool correctOutputGroup(Page& page,
                         int count,
                         const QString& text,
                         const QByteArray& geometry);
+bool omitOutputGroup(Page& page, int paragraph, int line, int word, int count, const QByteArray& geometry);
+bool approveOutputGroup(Page& page, int paragraph, int line, int word, int count, const QByteArray& geometry);
+QList<OcrReviewApproval> currentOutputReviewApprovals(const Page& page,
+                                                      const QList<Paragraph>& output,
+                                                      const QByteArray& geometry);
+bool isOutputReviewApproved(const Page& page,
+                            const QList<Paragraph>& output,
+                            const QRect& box,
+                            const QString& text,
+                            const QByteArray& geometry);
 bool hasCurrentOutputText(const Page& page);
 void updateOcrStaleness(Page& page, const QByteArray& geometryKey);
 int applyOcrMajority(Page& page, const QByteArray& geometryKey);

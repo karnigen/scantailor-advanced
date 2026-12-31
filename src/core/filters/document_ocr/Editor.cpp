@@ -26,6 +26,7 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStandardItemModel>
@@ -1039,7 +1040,7 @@ class Editor::Impl {
     return ambiguous ? std::nullopt : best;
   }
 
-  void compareResults(int reviewAfter = -1,
+  void compareResults(int reviewAfter = -2,
                       const QByteArray& previousGeometry = {},
                       const QByteArray& previousColumns = {}) {
     auto* dialog = new QDialog(&owner);
@@ -1169,6 +1170,34 @@ class Editor::Impl {
               : nullptr;
     auto* editedView
         = addColumn(tr("Selected output (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
+    const auto sourceButton = [](QPlainTextEdit* view, const QString& name, const QString& label, int key) {
+      if (!view) {
+        return static_cast<QPushButton*>(nullptr);
+      }
+      auto* button = new QPushButton(label, view->parentWidget());
+      button->setObjectName(name);
+      button->setShortcut(QKeySequence(Qt::ControlModifier | key));
+      button->setEnabled(false);
+      view->parentWidget()->layout()->addWidget(button);
+      return button;
+    };
+    auto* tesseractButton = sourceButton(originalView, QStringLiteral("documentOcrUseTesseract"),
+                                         tr("Use Tesseract (Ctrl+1)"), Qt::Key_1);
+    auto* alternativeButton = sourceButton(
+        alternativeView,
+        alternativeModelId == QStringLiteral("pero") ? QStringLiteral("documentOcrUsePero")
+                                                     : QStringLiteral("documentOcrUseDoctr"),
+        tr("Use %1 (Ctrl+%2)").arg(alternativeModelName).arg(alternativeModelId == QStringLiteral("pero") ? 2 : 3),
+        alternativeModelId == QStringLiteral("pero") ? Qt::Key_2 : Qt::Key_3);
+    auto* extraButton
+        = sourceButton(extraView,
+                       extraModelId == QStringLiteral("pero") ? QStringLiteral("documentOcrUsePero")
+                                                              : QStringLiteral("documentOcrUseDoctr"),
+                       tr("Use %1 (Ctrl+%2)").arg(extraName).arg(extraModelId == QStringLiteral("pero") ? 2 : 3),
+                       extraModelId == QStringLiteral("pero") ? Qt::Key_2 : Qt::Key_3);
+    auto* chandraButton
+        = sourceButton(chandraView, QStringLiteral("documentOcrUseChandra"), tr("Use Chandra (Ctrl+4)"), Qt::Key_4);
+    const std::vector<QPushButton*> sourceButtons{tesseractButton, alternativeButton, extraButton, chandraButton};
 
     QList<QTextEdit::ExtraSelection> editedHighlights;
     bool tooLarge = false;
@@ -1177,10 +1206,12 @@ class Editor::Impl {
       ComparisonText text;
       QPlainTextEdit* view;
       bool current;
+      QPushButton* button;
     };
-    const std::vector<ModelColumn> models{{QStringLiteral("Tesseract"), originalText, originalView, originalCurrent},
-                                          {alternativeModelName, alternativeText, alternativeView, alternativeCurrent},
-                                          {extraName, extraText, extraView, extraCurrent}};
+    const std::vector<ModelColumn> models{
+        {QStringLiteral("Tesseract"), originalText, originalView, originalCurrent, tesseractButton},
+        {alternativeModelName, alternativeText, alternativeView, alternativeCurrent, alternativeButton},
+        {extraName, extraText, extraView, extraCurrent, extraButton}};
     struct Issue {
       WordPosition position;
       int outputIndex = -1;
@@ -1194,6 +1225,7 @@ class Editor::Impl {
     };
     std::vector<WordPosition> positions;
     const auto& output = outputParagraphs(page);
+    const auto approvedOutput = currentOutputReviewApprovals(page, output, geometryKey);
     for (int p = 0; p < output.size(); ++p) {
       for (int l = 0; l < output[p].lines.size(); ++l) {
         for (int w = 0; w < output[p].lines[l].words.size(); ++w) {
@@ -1278,16 +1310,22 @@ class Editor::Impl {
           issueBox = issueBox.united(editedText.boxes[i + j]);
           differences[std::size_t(i + j)] = true;
         }
-        for (int c = 0; c < page.corrections.size(); ++c) {
+        bool approved
+            = std::any_of(approvedOutput.cbegin(), approvedOutput.cend(),
+                          [&](const OcrReviewApproval& entry) { return entry.box == issueBox && entry.text == label; });
+        for (int c = 0; !approved && c < page.corrections.size(); ++c) {
           const auto& correction = page.corrections[c];
           const QRect overlap = correction.box.intersected(issueBox);
           const double area = double(overlap.width()) * overlap.height();
-          if (!unresolved.contains(c) && correction.text == label && !overlap.isEmpty()
+          if (!correction.omitted && !unresolved.contains(c) && correction.text == label && !overlap.isEmpty()
               && area >= 0.8 * correction.box.width() * correction.box.height()
               && area >= 0.8 * issueBox.width() * issueBox.height()) {
-            label = tr("%1 (approved)").arg(label);
+            approved = true;
             break;
           }
+        }
+        if (approved) {
+          label = tr("%1 (approved)").arg(label);
         }
         issues.push_back({positions[std::size_t(i)], i, issueBox, label, -1, count, group ? group->text : QString(),
                           group ? group->markdownStart : -1, group ? group->markdownEnd : -1});
@@ -1301,6 +1339,12 @@ class Editor::Impl {
     for (const int index : unresolved) {
       const auto& correction = page.corrections[index];
       issues.push_back({{}, -1, correction.box, tr("Unmatched approved correction: %1").arg(correction.text), index});
+    }
+    for (int index = 0; index < page.corrections.size(); ++index) {
+      const auto& correction = page.corrections[index];
+      if (correction.omitted && !unresolved.contains(index)) {
+        issues.push_back({{}, -1, correction.box, tr("Omitted from output: %1").arg(correction.text), index});
+      }
     }
     if (tooLarge) {
       auto* warning
@@ -1366,18 +1410,34 @@ class Editor::Impl {
     auto* apply = new QPushButton(tr("Apply correction"), dialog);
     apply->setObjectName(QStringLiteral("documentOcrApplyConsensus"));
     actions->addWidget(apply);
+    auto* approve = new QPushButton(tr("Approve / apply (Ctrl+Enter)"), dialog);
+    approve->setObjectName(QStringLiteral("documentOcrApprove"));
+    actions->addWidget(approve);
+    auto* omit = new QPushButton(tr("Omit selected text"), dialog);
+    omit->setObjectName(QStringLiteral("documentOcrOmit"));
+    actions->addWidget(omit);
     auto* remove = new QPushButton(tr("Discard unmatched correction…"), dialog);
     remove->setObjectName(QStringLiteral("documentOcrDiscardCorrection"));
     actions->addWidget(remove);
     auto* close = new QPushButton(tr("Close"), dialog);
     actions->addWidget(close);
-    const auto updateApply = [this, list, text, apply, remove, issues, outputCurrent] {
+    const auto updateApply = [this, list, text, apply, approve, omit, remove, sourceButtons, issues, outputCurrent] {
       const int row = list->currentRow();
       const QString value = text->text().trimmed();
-      apply->setEnabled(outputCurrent && !page.confirmed && row >= 0 && row < int(issues.size())
-                        && issues[std::size_t(row)].outputIndex >= 0 && !value.isEmpty());
+      const bool editable = outputCurrent && !page.confirmed && row >= 0 && row < int(issues.size())
+                            && issues[std::size_t(row)].outputIndex >= 0;
+      apply->setEnabled(editable && !value.isEmpty());
+      approve->setEnabled(editable);
+      omit->setEnabled(editable);
+      for (auto* button : sourceButtons) {
+        if (button) {
+          button->setEnabled(editable && !button->property("reading").toString().trimmed().isEmpty());
+        }
+      }
       remove->setEnabled(!page.confirmed && row >= 0 && row < int(issues.size())
                          && issues[std::size_t(row)].correctionIndex >= 0);
+      const bool omitted = remove->isEnabled() && page.corrections[issues[std::size_t(row)].correctionIndex].omitted;
+      remove->setText(omitted ? tr("Restore omitted text…") : tr("Discard unmatched correction…"));
     };
     connect(text, &QLineEdit::textChanged, dialog, updateApply);
     connect(readings, &QComboBox::currentIndexChanged, dialog,
@@ -1386,7 +1446,12 @@ class Editor::Impl {
         list, &QListWidget::currentRowChanged, dialog,
         [this, issues, models, editedText, chandraReadings, chandraRanges, chandraView, editedView, chandraStatus,
          chandraStatusLabel, chandraCurrent, outputCurrent, list, crop, currentOutput, suggestion, readings,
-         readingsModel, text, updateApply](int row) {
+         readingsModel, text, sourceButtons, chandraButton, unresolved, updateApply](int row) {
+          for (auto* button : sourceButtons) {
+            if (button) {
+              button->setProperty("reading", QString());
+            }
+          }
           readings->clear();
           readings->addItem(tr("Choose an OCR reading"), QString());
           text->clear();
@@ -1425,7 +1490,11 @@ class Editor::Impl {
           }
           if (issue.outputIndex < 0) {
             currentOutput->setText(tr("No matching output word"));
-            suggestion->setText(issue.correctionIndex >= 0
+            suggestion->setText(issue.correctionIndex >= 0 && page.corrections[issue.correctionIndex].omitted
+                                    ? (unresolved.contains(issue.correctionIndex)
+                                           ? tr("This omission cannot be matched safely. Restore it before exporting.")
+                                           : tr("This text is omitted from the output. Restore it if it is needed."))
+                                : issue.correctionIndex >= 0
                                     ? tr("This approved correction cannot be matched. Check the scan; discard it "
                                          "only if it is no longer needed.")
                                     : tr("This text has no matching output word. Check the scan and segmentation."));
@@ -1476,6 +1545,7 @@ class Editor::Impl {
               if (match->unambiguous || joinedPart) {
                 votes.append(reading);
                 readings->addItem(QStringLiteral("%1: %2").arg(model.name, reading), reading);
+                model.button->setProperty("reading", reading);
               } else {
                 readings->addItem(tr("%1 (different segmentation; not counted): %2").arg(model.name, reading));
                 readingsModel->item(readings->count() - 1)->setEnabled(false);
@@ -1500,6 +1570,7 @@ class Editor::Impl {
           if (!chandra.isEmpty()) {
             readings->addItem(tr("Chandra (context): %1").arg(chandra), chandra);
             votes.append(chandra);
+            chandraButton->setProperty("reading", chandra);
           } else if (chandraCurrent && outputCurrent) {
             unmatchedSources.append(QStringLiteral("Chandra"));
           }
@@ -1520,48 +1591,88 @@ class Editor::Impl {
           suggestion->setText(message);
           updateApply();
         });
-    connect(apply, &QPushButton::clicked, dialog, [this, dialog, columns, list, text, issues] {
+    const auto applyValue = [this, dialog, columns, list, issues, editedText, outputCurrent](const QString& value,
+                                                                                             bool omitWord) {
       const int row = list->currentRow();
-      if (row >= 0 && row < int(issues.size())) {
+      if (outputCurrent && !page.confirmed && row >= 0 && row < int(issues.size())
+          && issues[std::size_t(row)].outputIndex >= 0) {
         const auto& issue = issues[std::size_t(row)];
         const auto& pos = issue.position;
-        if (correctOutputGroup(page, pos.paragraph, pos.line, pos.word, issue.outputCount, text->text().trimmed(),
-                               geometryKey)) {
+        const QString current = editedText.words.mid(issue.outputIndex, issue.outputCount).join(QLatin1Char(' '));
+        const bool succeeded
+            = omitWord ? omitOutputGroup(page, pos.paragraph, pos.line, pos.word, issue.outputCount, geometryKey)
+              : value.isEmpty() || value == current
+                  ? approveOutputGroup(page, pos.paragraph, pos.line, pos.word, issue.outputCount, geometryKey)
+                  : correctOutputGroup(page, pos.paragraph, pos.line, pos.word, issue.outputCount, value, geometryKey);
+        if (succeeded) {
           const QByteArray geometry = dialog->saveGeometry();
           const QByteArray columnState = columns->saveState();
-          const int nextIndex = issue.outputIndex;
+          const int nextIndex = issue.outputIndex - (omitWord ? 1 : 0);
           changed();
           dialog->accept();
           compareResults(nextIndex, geometry, columnState);
         } else {
-          QMessageBox::warning(dialog, tr("Correction not applied"),
-                               tr("The word cannot be matched unambiguously, or the correction is unchanged."));
+          QMessageBox::warning(dialog, tr("Review not applied"),
+                               tr("The word cannot be matched unambiguously, or the output is no longer current."));
         }
       }
+    };
+    connect(apply, &QPushButton::clicked, dialog, [text, applyValue] { applyValue(text->text().trimmed(), false); });
+    connect(approve, &QPushButton::clicked, dialog, [text, applyValue] { applyValue(text->text().trimmed(), false); });
+    connect(text, &QLineEdit::returnPressed, dialog, [text, approve] {
+      if ((QApplication::keyboardModifiers() & ~Qt::KeypadModifier) == Qt::ControlModifier) {
+        approve->click();
+      }
     });
-    connect(remove, &QPushButton::clicked, dialog, [this, dialog, list, issues] {
+    connect(omit, &QPushButton::clicked, dialog, [applyValue] { applyValue({}, true); });
+    for (auto* button : sourceButtons) {
+      if (button) {
+        connect(button, &QPushButton::clicked, dialog,
+                [button, applyValue] { applyValue(button->property("reading").toString().trimmed(), false); });
+      }
+    }
+    for (const int key : {int(Qt::Key_Return), int(Qt::Key_Enter)}) {
+      auto* shortcut = new QShortcut(QKeySequence(Qt::ControlModifier | key), dialog);
+      connect(shortcut, &QShortcut::activated, approve, &QPushButton::click);
+    }
+    connect(remove, &QPushButton::clicked, dialog, [this, dialog, columns, list, issues] {
       const int row = list->currentRow();
       if (row < 0 || row >= int(issues.size()) || issues[std::size_t(row)].correctionIndex < 0) {
         return;
       }
-      auto* confirmation = new QMessageBox(QMessageBox::Question, tr("Discard correction?"),
-                                           tr("Discard this approved correction? The original OCR results are kept."),
-                                           QMessageBox::Yes | QMessageBox::No, dialog);
+      const int index = issues[std::size_t(row)].correctionIndex;
+      const bool omitted = page.corrections[index].omitted;
+      auto* confirmation
+          = new QMessageBox(QMessageBox::Question, omitted ? tr("Restore omitted text?") : tr("Discard correction?"),
+                            omitted ? tr("Restore this text to the output?")
+                                    : tr("Discard this approved correction? The original OCR results are kept."),
+                            QMessageBox::Yes | QMessageBox::No, dialog);
       confirmation->setDefaultButton(QMessageBox::No);
       confirmation->setAttribute(Qt::WA_DeleteOnClose);
-      const int index = issues[std::size_t(row)].correctionIndex;
-      connect(confirmation, &QDialog::finished, dialog, [this, dialog, index](int result) {
+      connect(confirmation, &QDialog::finished, dialog, [this, dialog, columns, index, omitted](int result) {
         if (result == QMessageBox::Yes && !page.confirmed && index >= 0 && index < page.corrections.size()) {
-          page.corrections.removeAt(index);
+          if (omitted && page.corrections[index].omitted && page.corrections[index].restoreCorrection) {
+            page.corrections[index].omitted = false;
+            page.corrections[index].restoreCorrection = false;
+            page.corrections[index].omissionModel.clear();
+            page.corrections[index].omissionSource.clear();
+          } else {
+            page.corrections.removeAt(index);
+          }
+          const QByteArray geometry = dialog->saveGeometry();
+          const QByteArray columnState = columns->saveState();
           changed();
           dialog->accept();
+          if (omitted) {
+            compareResults(-2, geometry, columnState);
+          }
         }
       });
       confirmation->open();
     });
     connect(close, &QPushButton::clicked, dialog, &QDialog::accept);
     int initialRow = issues.empty() ? -1 : 0;
-    if (reviewAfter >= 0) {
+    if (reviewAfter >= -1) {
       initialRow = -1;
       for (int i = 0; i < int(issues.size()); ++i) {
         if (issues[std::size_t(i)].outputIndex > reviewAfter) {
@@ -1573,7 +1684,7 @@ class Editor::Impl {
     if (initialRow >= 0) {
       list->setCurrentRow(initialRow);
     } else {
-      if (reviewAfter >= 0) {
+      if (reviewAfter >= -1) {
         suggestion->setText(tr("No further output words to review. Select any item to revisit it."));
       }
       updateApply();
@@ -1585,7 +1696,12 @@ class Editor::Impl {
       qWarning("Could not restore the OCR comparison column sizes.");
     }
     open(dialog);
-    list->setFocus(Qt::OtherFocusReason);
+    if (initialRow >= 0) {
+      list->setFocus(Qt::OtherFocusReason);
+    } else {
+      close->setFocus(Qt::OtherFocusReason);
+      list->setCurrentRow(-1);
+    }
   }
 
   void splitAtSelection() {

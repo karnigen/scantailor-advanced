@@ -219,4 +219,18 @@ TEST_CASE("Searchable page PDF uses the selected OCR result", "[document-ocr-pdf
   const QByteArray grouped = runPoppler(textTool, {"-enc", "UTF-8", path, "-"});
   CHECK(grouped.contains(QStringLiteral("500°C.").toUtf8()));
   CHECK_FALSE(grouped.contains(" C."));
+
+  page.corrections.clear();
+  page.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words = {
+      {QStringLiteral("Keep"), QRect(50, 140, 180, 40)}, {QStringLiteral("Hallucination"), QRect(240, 140, 200, 40)}};
+  REQUIRE(document_ocr::approveOutputGroup(page, 0, 0, 0, 1, page.geometryKey));
+  REQUIRE(document_ocr::exportPagePdf(path, raster, page, 300, error));
+  const QByteArray approved = runPoppler(textTool, {"-enc", "UTF-8", path, "-"});
+  CHECK(approved.contains("Keep"));
+  CHECK(approved.contains("Hallucination"));
+  REQUIRE(document_ocr::omitOutputGroup(page, 0, 0, 1, 1, page.geometryKey));
+  REQUIRE(document_ocr::exportPagePdf(path, raster, page, 300, error));
+  const QByteArray omitted = runPoppler(textTool, {"-enc", "UTF-8", path, "-"});
+  CHECK(omitted.contains("Keep"));
+  CHECK_FALSE(omitted.contains("Hallucination"));
 }
