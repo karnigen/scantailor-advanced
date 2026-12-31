@@ -101,6 +101,7 @@ struct OcrModelResult {
 };
 
 struct Page {
+  qint64 revision = 0;
   QList<Paragraph> paragraphs;
   QByteArray geometryKey;
   QString model{QStringLiteral("tesseract")};

@@ -26,6 +26,7 @@
 #include <core/SettingsStore.h>
 #include <filters/document_ocr/Editor.h>
 #include <filters/document_ocr/Engine.h>
+#include <filters/document_ocr/OcrStore.h>
 #include <filters/output/DewarpingView.h>
 #include <filters/page_layout/Alignment.h>
 #include <filters/page_layout/ImageView.h>
@@ -94,6 +95,7 @@
 #include <QtTest/QtTest>
 #include <atomic>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 
 #include "CompositeCacheDrivenTask.h"
@@ -1625,6 +1627,7 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   int pageContextUpdateCount = 0;
   connect(editor(), &document_ocr::Editor::pageControlsChanged, &window,
           [&pageContextUpdateCount] { ++pageContextUpdateCount; });
+  const PageId ocrPageId = window.allPages().pageAt(0).id();
   const auto stored = [&] {
     QDomDocument doc;
     if (window.saveProjectWithFeedback(core::toFileSystemPath(projectPath))) {
@@ -1633,9 +1636,16 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
         doc.setContent(&file);
       }
     }
-    return document_ocr::fromXml(doc.elementsByTagName("document-ocr").at(0).toElement().firstChildElement("page"));
+    const QDomElement pageReference = doc.elementsByTagName("document-ocr").at(0).toElement().firstChildElement("page");
+    bool revisionOk = false;
+    const qint64 revision = pageReference.attribute("revision").toLongLong(&revisionOk);
+    if (!revisionOk) {
+      return std::optional<document_ocr::Page>();
+    }
+    return document_ocr::loadSidecarPage(core::toFileSystemPath(projectPath),
+                                         document_ocr::pageStorageKey(ocrPageId, core::toFileSystemPath(projectPath)),
+                                         revision, nullptr);
   };
-  const PageId ocrPageId = window.allPages().pageAt(0).id();
 
   editor()->projectLanguagesChanged(QStringLiteral("ces"));
   QPointer<document_ocr::Editor> old(editor());

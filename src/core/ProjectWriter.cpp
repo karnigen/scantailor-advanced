@@ -192,6 +192,16 @@ bool ProjectWriter::write(const std::filesystem::path& filePath,
       }
     }
   }
+  for (const FilterPtr& filter : filters) {
+    QString auxiliaryError;
+    if (!filter->saveAuxiliaryData(*this, filePath, &auxiliaryError)) {
+      file.cancelWriting();
+      if (errorMessage) {
+        *errorMessage = auxiliaryError;
+      }
+      return false;
+    }
+  }
   if (file.write(serializedProject) != serializedProject.size()) {
     file.cancelWriting();
     if (errorMessage) {

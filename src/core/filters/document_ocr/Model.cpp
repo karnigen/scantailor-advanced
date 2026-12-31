@@ -590,6 +590,7 @@ void scalePageForRaster(Page& page, const QSize& targetSize) {
 
 QDomElement toXml(const Page& page, QDomDocument& doc) {
   auto root = doc.createElement("page");
+  root.setAttribute("revision", page.revision);
   root.setAttribute("geometry", QString::fromLatin1(page.geometryKey));
   root.setAttribute("model", page.model);
   if (page.outputModel) {
@@ -637,6 +638,13 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
 
 std::optional<Page> fromXml(const QDomElement& root) {
   Page page;
+  if (root.hasAttribute("revision")) {
+    bool revisionOk = false;
+    page.revision = root.attribute("revision").toLongLong(&revisionOk);
+    if (!revisionOk || page.revision < 0) {
+      return std::nullopt;
+    }
+  }
   page.geometryKey = root.attribute("geometry").toLatin1();
   page.model = root.attribute("model", QStringLiteral("tesseract"));
   if (page.model.isEmpty()) {

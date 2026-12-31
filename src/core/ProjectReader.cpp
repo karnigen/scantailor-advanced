@@ -15,15 +15,17 @@
 #include "version.h"
 
 ProjectReader::ProjectReader(const QDomDocument& doc, std::filesystem::path projectFilePath)
-    : m_doc(doc), m_disambiguator(std::make_shared<FileNameDisambiguator>()) {
-  if (!projectFilePath.empty()) {
-    m_projectDirPath = core::toFileSystemPath(QFileInfo(core::toQString(projectFilePath)).absolutePath());
+    : m_doc(doc),
+      m_projectFilePath(std::move(projectFilePath)),
+      m_disambiguator(std::make_shared<FileNameDisambiguator>()) {
+  if (!m_projectFilePath.empty()) {
+    m_projectDirPath = core::toFileSystemPath(QFileInfo(core::toQString(m_projectFilePath)).absolutePath());
   }
 
   QDomElement projectEl(m_doc.documentElement());
 
   m_version = projectEl.attribute("version");
-  m_migrationReport = ProjectMigration::analyze(m_doc, projectFilePath);
+  m_migrationReport = ProjectMigration::analyze(m_doc, m_projectFilePath);
   if (!isVersionReadable(m_version)) {
     return;
   }

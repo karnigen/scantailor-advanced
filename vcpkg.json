@@ -9,6 +9,7 @@
     "libpng",
     "libwebp",
     "tomlplusplus",
+    "sqlite3",
     "tiff",
     "zlib"
   ],

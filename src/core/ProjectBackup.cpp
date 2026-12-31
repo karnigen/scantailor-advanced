@@ -11,6 +11,54 @@
 
 #include "PathUtils.h"
 
+std::filesystem::path projectOcrSidecarPath(const std::filesystem::path& projectFilePath) {
+  std::filesystem::path sidecarPath(projectFilePath);
+  sidecarPath += ".ocr.sqlite";
+  return sidecarPath;
+}
+
+namespace {
+bool copyFile(QFile& source, QSaveFile& destination, QString* errorMessage) {
+  if (!destination.open(QIODevice::WriteOnly)) {
+    if (errorMessage) {
+      *errorMessage = destination.errorString();
+    }
+    return false;
+  }
+  while (!source.atEnd()) {
+    const QByteArray contents = source.read(1024 * 1024);
+    if (contents.isEmpty() && source.error() != QFileDevice::NoError) {
+      destination.cancelWriting();
+      if (errorMessage) {
+        *errorMessage = source.errorString();
+      }
+      return false;
+    }
+    if (destination.write(contents) != contents.size()) {
+      destination.cancelWriting();
+      if (errorMessage) {
+        *errorMessage = destination.errorString();
+      }
+      return false;
+    }
+  }
+  if (source.error() != QFileDevice::NoError) {
+    destination.cancelWriting();
+    if (errorMessage) {
+      *errorMessage = source.errorString();
+    }
+    return false;
+  }
+  if (!destination.commit()) {
+    if (errorMessage) {
+      *errorMessage = destination.errorString();
+    }
+    return false;
+  }
+  return true;
+}
+}  // namespace
+
 bool createProjectBackup(const std::filesystem::path& projectFilePath, const int backupCount, QString* errorMessage) {
   if (errorMessage) {
     errorMessage->clear();
@@ -24,6 +72,15 @@ bool createProjectBackup(const std::filesystem::path& projectFilePath, const int
   if (!source.open(QIODevice::ReadOnly)) {
     if (errorMessage) {
       *errorMessage = source.errorString();
+    }
+    return false;
+  }
+  const std::filesystem::path sourceSidecarPath(projectOcrSidecarPath(projectFilePath));
+  QFile sourceSidecar(core::toQString(sourceSidecarPath));
+  const bool hasSidecar = QFileInfo::exists(core::toQString(sourceSidecarPath));
+  if (hasSidecar && !sourceSidecar.open(QIODevice::ReadOnly)) {
+    if (errorMessage) {
+      *errorMessage = sourceSidecar.errorString();
     }
     return false;
   }
@@ -45,7 +102,10 @@ bool createProjectBackup(const std::filesystem::path& projectFilePath, const int
     const QString suffixText = suffix == 0 ? QString() : QStringLiteral("-%1").arg(suffix, 3, 10, QLatin1Char('0'));
     const QString fileName = timestamp + suffixText + QStringLiteral(".ScanTailor");
     backupPath = backupDirectoryPath / core::toFileSystemPath(fileName);
-    if (!QFileInfo::exists(core::toQString(backupPath))) {
+    std::filesystem::path backupSidecarPath(backupPath);
+    backupSidecarPath += ".ocr.sqlite";
+    if (!QFileInfo::exists(core::toQString(backupPath))
+        && (!hasSidecar || !QFileInfo::exists(core::toQString(backupSidecarPath)))) {
       break;
     }
     backupPath.clear();
@@ -59,43 +119,17 @@ bool createProjectBackup(const std::filesystem::path& projectFilePath, const int
 
   const QString qtBackupPath(core::toQString(backupPath));
   QSaveFile backup(qtBackupPath);
-  if (!backup.open(QIODevice::WriteOnly)) {
-    if (errorMessage) {
-      *errorMessage = backup.errorString();
-    }
+  if (!copyFile(source, backup, errorMessage)) {
     return false;
   }
-
-  while (!source.atEnd()) {
-    const QByteArray contents = source.read(1024 * 1024);
-    if (contents.isEmpty() && source.error() != QFileDevice::NoError) {
-      backup.cancelWriting();
-      if (errorMessage) {
-        *errorMessage = source.errorString();
-      }
+  if (hasSidecar) {
+    std::filesystem::path backupSidecarPath(backupPath);
+    backupSidecarPath += ".ocr.sqlite";
+    QSaveFile backupSidecar(core::toQString(backupSidecarPath));
+    if (!copyFile(sourceSidecar, backupSidecar, errorMessage)) {
+      QFile::remove(qtBackupPath);
       return false;
     }
-    if (backup.write(contents) != contents.size()) {
-      backup.cancelWriting();
-      if (errorMessage) {
-        *errorMessage = backup.errorString();
-      }
-      return false;
-    }
-  }
-  if (source.error() != QFileDevice::NoError) {
-    backup.cancelWriting();
-    if (errorMessage) {
-      *errorMessage = source.errorString();
-    }
-    return false;
-  }
-
-  if (!backup.commit()) {
-    if (errorMessage) {
-      *errorMessage = backup.errorString();
-    }
-    return false;
   }
 
   const QStringList backups = backupDirectory.entryList({QStringLiteral("*.ScanTailor")}, QDir::Files, QDir::Name);
@@ -105,6 +139,15 @@ bool createProjectBackup(const std::filesystem::path& projectFilePath, const int
     if (!QFile::remove(qtOldBackupPath)) {
       if (errorMessage) {
         *errorMessage = QStringLiteral("Unable to remove an expired project backup: %1").arg(qtOldBackupPath);
+      }
+      return false;
+    }
+    std::filesystem::path oldSidecarPath(oldBackupPath);
+    oldSidecarPath += ".ocr.sqlite";
+    const QString qtOldSidecarPath(core::toQString(oldSidecarPath));
+    if (QFileInfo::exists(qtOldSidecarPath) && !QFile::remove(qtOldSidecarPath)) {
+      if (errorMessage) {
+        *errorMessage = QStringLiteral("Unable to remove an expired OCR sidecar backup: %1").arg(qtOldSidecarPath);
       }
       return false;
     }

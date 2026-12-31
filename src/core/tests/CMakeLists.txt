@@ -6,6 +6,7 @@ set(sources
     TestDocumentOcrEngine.cpp
     TestDocumentOcrModel.cpp
     TestDocumentOcrPdf.cpp
+    TestDocumentOcrStore.cpp
     TestDeviationProvider.cpp
     TestEditableZoneSet.cpp
     TestFileNameDisambiguator.cpp

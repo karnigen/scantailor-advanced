@@ -145,6 +145,7 @@ endif()
 #=================================== ZLIB ===================================#
 
 find_package(ZLIB REQUIRED)
+find_package(unofficial-sqlite3 CONFIG REQUIRED)
 
 if (WIN32)
   add_dynamic_library_locations(ZLIB::ZLIB)

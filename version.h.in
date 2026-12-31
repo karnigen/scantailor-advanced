@@ -4,6 +4,6 @@
 
 #define VERSION "2.0.0"
 #define VERSION_QUAD ""  // Must be "x.x.x.x" or an empty string.
-#define PROJECT_VERSION 5
+#define PROJECT_VERSION 6
 // Oldest project and default-parameter profile version that can still be read.
 #define MIN_READABLE_PROJECT_VERSION 3

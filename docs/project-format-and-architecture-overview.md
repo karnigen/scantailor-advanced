@@ -20,7 +20,7 @@ The project file is written by `ProjectWriter` and read by `ProjectReader`. The 
 images, pages, file-name disambiguation settings, and filter settings.
 
 The format version is stored in `<project version="...">` and is defined by `PROJECT_VERSION`
-in `version.h.in`. This working tree currently writes format 5.
+in `version.h.in`. This working tree currently writes format 6.
 
 Historical source tags confirm the version numbering:
 
@@ -34,6 +34,14 @@ Format 5 adds an optional per-image `readingDirection` attribute (`LTR` or `RTL`
 settings. If omitted, the project-level layout direction remains the default. Older readers reject
 format 5 rather than opening and potentially discarding this setting when saving.
 
+Format 6 stores Document OCR page payloads in the adjacent
+`<project-file>.ocr.sqlite` sidecar. The project XML retains page IDs and revisions but no OCR
+words, paragraphs, or model results. Formats 3 through 5 remain readable; their embedded OCR data
+is moved to the sidecar on the next save. OCR sidecar backups are paired with project backups in
+the `.backups` directory and must be restored together. If a referenced sidecar page is missing,
+invalid, or has a mismatched revision, the project opens without OCR data and saving is blocked
+until the sidecar is restored.
+
 One format-3 implementation change appears between `v1.0.19` and `v1.1.1`: the 1.1.1 writer
 stores paths relative to the project-file directory when possible, and the reader resolves those
 paths relative to the project file. The 1.0.19 implementation still stored and consumed the
@@ -41,8 +49,8 @@ original path representation. This is a relevant compatibility characteristic ev
 versions retain project format number 3.
 
 The current reader accepts versions from `MIN_READABLE_PROJECT_VERSION` through `PROJECT_VERSION`
-(currently 3 through 5). Opening a v3 project does not modify it: the UI reports known defaults
-and compatibility changes, and saving upgrades it to format 5 after preserving the original in a
+(currently 3 through 6). Opening a v3 project does not modify it: the UI reports known defaults
+and compatibility changes, and saving upgrades it to format 6 after preserving the original in a
 unique backup. Default-parameter profiles use the same readable version range; newly written
 profiles use the current version.
 

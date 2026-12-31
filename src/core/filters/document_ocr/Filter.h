@@ -53,6 +53,9 @@ class Filter final : public AbstractFilter {
   void performRelinking(const AbstractRelinker& relinker) override;
   void preUpdateUI(FilterUiInterface* ui, const PageInfo& page) override;
   QDomElement saveSettings(const ProjectWriter& writer, QDomDocument& doc) const override;
+  bool saveAuxiliaryData(const ProjectWriter& writer,
+                         const std::filesystem::path& projectFilePath,
+                         QString* errorMessage) const override;
   void loadSettings(const ProjectReader& reader, const QDomElement& filters) override;
   void loadDefaultSettings(const PageInfo&) override {}
   std::shared_ptr<Task> createTask(const PageId& id,
@@ -86,6 +89,7 @@ class Filter final : public AbstractFilter {
     OutputModel model = OutputModel::Tesseract;
   };
   std::map<PageId, Page> m_pages;
+  bool m_ocrStoreUnavailable = false;
   std::map<PageId, std::pair<QByteArray, QByteArray>> m_outputRasterFileSignatures;
   QString m_languages{"ces"};
   std::optional<Request> m_request;

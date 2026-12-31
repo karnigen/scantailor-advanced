@@ -6,6 +6,8 @@
 #include <QString>
 #include <filesystem>
 
+std::filesystem::path projectOcrSidecarPath(const std::filesystem::path& projectFilePath);
+
 bool createProjectBackup(const std::filesystem::path& projectFilePath,
                          int backupCount,
                          QString* errorMessage = nullptr);

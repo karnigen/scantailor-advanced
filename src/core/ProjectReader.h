@@ -6,6 +6,7 @@
 
 #include <QDomDocument>
 #include <QString>
+#include <QStringList>
 #include <Qt>
 #include <filesystem>
 #include <memory>
@@ -42,6 +43,12 @@ class ProjectReader {
   const std::filesystem::path& outputDirectory() const { return m_outDir; }
 
   const QString& getVersion() const { return m_version; }
+
+  const std::filesystem::path& projectFilePath() const { return m_projectFilePath; }
+
+  void reportLoadError(const QString& message) const { m_loadErrors.append(message); }
+
+  const QStringList& loadErrors() const { return m_loadErrors; }
 
   const ProjectMigrationReport& migrationReport() const { return m_migrationReport; }
 
@@ -92,6 +99,7 @@ class ProjectReader {
   std::filesystem::path resolvePath(const std::filesystem::path& path) const;
 
   QDomDocument m_doc;
+  std::filesystem::path m_projectFilePath;
   std::filesystem::path m_projectDirPath;
   std::filesystem::path m_outDir;
   QString m_version;
@@ -103,4 +111,5 @@ class ProjectReader {
   SelectedPage m_selectedPage;
   std::shared_ptr<ProjectPages> m_pages;
   std::shared_ptr<FileNameDisambiguator> m_disambiguator;
+  mutable QStringList m_loadErrors;
 };

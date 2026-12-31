@@ -27,6 +27,7 @@
 #include "FilterOptionsWidget.h"
 #include "FilterUiInterface.h"
 #include "ImageAllocationLimit.h"
+#include "OcrStore.h"
 #include "OptionsWidget.h"
 #include "PathUtils.h"
 #include "ProjectReader.h"
@@ -252,23 +253,93 @@ void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& page) {
 QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {
   auto filter = doc.createElement("document-ocr");
   filter.setAttribute("languages", m_languages);
+  filter.setAttribute("storage", "sqlite");
   writer.enumPages([&](const PageId& id, int numericId) {
     const auto it = m_pages.find(id);
     if (it != m_pages.end()) {
-      auto element = toXml(it->second, doc);
+      auto element = doc.createElement("page");
       element.setAttribute("id", numericId);
+      element.setAttribute("revision", it->second.revision);
       filter.appendChild(element);
     }
   });
   return filter;
 }
 
+bool Filter::saveAuxiliaryData(const ProjectWriter& writer,
+                               const std::filesystem::path& projectFilePath,
+                               QString* errorMessage) const {
+  if (m_ocrStoreUnavailable) {
+    if (errorMessage) {
+      *errorMessage = tr("OCR sidecar data failed to load; restore the sidecar before saving this project.");
+    }
+    return false;
+  }
+  std::vector<StoreEntry> pages;
+  writer.enumPages([&](const PageId& id, int) {
+    const auto it = m_pages.find(id);
+    if (it != m_pages.end()) {
+      pages.push_back({pageStorageKey(id, projectFilePath), it->second});
+    }
+  });
+  return saveSidecar(projectFilePath, pages, errorMessage);
+}
+
 void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filters) {
   m_pages.clear();
   m_outputRasterFileSignatures.clear();
   m_request.reset();
+  m_ocrStoreUnavailable = false;
   const auto filter = filters.firstChildElement("document-ocr");
+  if (filter.isNull()) {
+    return;
+  }
   m_languages = filter.attribute("languages", "ces");
+  if (filter.attribute("storage") == "sqlite") {
+    std::vector<std::pair<PageId, Page>> pages;
+    QString loadError;
+    for (auto el = filter.firstChildElement("page"); !el.isNull(); el = el.nextSiblingElement("page")) {
+      bool idOk = false;
+      bool revisionOk = false;
+      const int numericId = el.attribute("id").toInt(&idOk);
+      const qint64 revision = el.attribute("revision").toLongLong(&revisionOk);
+      const PageId id = idOk ? reader.pageId(numericId) : PageId();
+      if (!idOk || !revisionOk || revision < 0 || id.isNull()) {
+        loadError = tr("The project contains an invalid OCR sidecar reference.");
+        break;
+      }
+      auto page = loadSidecarPage(reader.projectFilePath(), pageStorageKey(id, reader.projectFilePath()), revision,
+                                  &loadError);
+      if (!page) {
+        break;
+      }
+      const bool wasStale = page->stale;
+      updateOcrStaleness(*page, page->geometryKey);
+      if (page->stale != wasStale) {
+        ++page->revision;
+      }
+      if (page->confirmed && !hasCurrentOutputText(*page)) {
+        page->confirmed = false;
+        ++page->revision;
+      }
+      pages.emplace_back(id, std::move(*page));
+    }
+    if (!loadError.isEmpty()) {
+      m_ocrStoreUnavailable = true;
+      reader.reportLoadError(
+          tr("Document OCR data could not be loaded. Saving is blocked to prevent data loss.\n%1").arg(loadError));
+      return;
+    }
+    for (auto& [id, page] : pages) {
+      m_pages.emplace(std::move(id), std::move(page));
+    }
+    return;
+  }
+  if (reader.getVersion().toInt() >= 6) {
+    m_ocrStoreUnavailable = true;
+    reader.reportLoadError(tr("This project requires an OCR SQLite sidecar, but its storage reference is missing."));
+    return;
+  }
   for (auto el = filter.firstChildElement("page"); !el.isNull(); el = el.nextSiblingElement("page")) {
     bool ok;
     const int numericId = el.attribute("id").toInt(&ok);
@@ -278,10 +349,15 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
       qWarning() << "Invalid document OCR entry for page" << el.attribute("id");
       continue;
     }
+    const bool wasStale = page->stale;
     updateOcrStaleness(*page, page->geometryKey);
+    if (page->stale != wasStale) {
+      ++page->revision;
+    }
     if (page->confirmed && !hasCurrentOutputText(*page)) {
       qWarning() << "Clearing Document OCR confirmation without OCR text for page" << el.attribute("id");
       page->confirmed = false;
+      ++page->revision;
     }
     m_pages.emplace(id, std::move(*page));
   }
@@ -365,6 +441,7 @@ Filter::ConfirmationUpdate Filter::setConfirmedPages(const std::set<PageId>& ids
     Page& page = it->second;
     if (page.confirmed != confirmed) {
       page.confirmed = confirmed;
+      ++page.revision;
       update.changed = true;
     }
   }
@@ -392,6 +469,7 @@ Filter::OutputModelUpdate Filter::setOutputModelPages(const std::set<PageId>& id
     }
     if (page.outputModel != model) {
       page.outputModel = model;
+      ++page.revision;
       updateOcrStaleness(page, page.geometryKey);
       update.changed = true;
     }
@@ -437,6 +515,7 @@ class Task::Result final : public FilterResult {
         return;
       }
       owner->m_pages[id] = page;
+      ++owner->m_pages[id].revision;
       emit owner->m_options->projectSettingsChanged();
       emit owner->m_options->invalidateAllThumbnails();
     }
@@ -507,6 +586,7 @@ class Task::Result final : public FilterResult {
     owner->m_editorPageConnections.push_back(
         QObject::connect(editor, &Editor::edited, editor, [filter = owner, id = id](const Page& page) {
           filter->m_pages[id] = page;
+          ++filter->m_pages[id].revision;
           emit filter->m_options->projectSettingsChanged();
           emit filter->m_options->invalidateAllThumbnails();
         }));

@@ -280,7 +280,29 @@ TEST_CASE("CoreProjectMigrationTestSuite / test_project_backup_retention_keeps_l
   CHECK(backupsDirectory.entryList({QStringLiteral("*.ScanTailor")}, QDir::Files, QDir::Name).size() == 2);
 }
 
-TEST_CASE("CoreProjectMigrationTestSuite / test_v3_save_writes_v5_with_relative_paths_and_preserves_backup") {
+TEST_CASE("CoreProjectMigrationTestSuite / test_project_backup_keeps_ocr_sidecars_paired") {
+  QTemporaryDir tempDir;
+  REQUIRE(tempDir.isValid());
+
+  const QString projectPath(tempDir.filePath("project.ScanTailor"));
+  const QString sidecarPath(core::toQString(projectOcrSidecarPath(core::toFileSystemPath(projectPath))));
+  QString errorMessage;
+  for (int version = 0; version < 3; ++version) {
+    REQUIRE(writeFile(projectPath, QByteArray("project-") + QByteArray::number(version)));
+    REQUIRE(writeFile(sidecarPath, QByteArray("ocr-") + QByteArray::number(version)));
+    REQUIRE(createProjectBackup(core::toFileSystemPath(projectPath), 2, &errorMessage));
+  }
+
+  const QDir backupsDirectory(projectPath + QStringLiteral(".backups"));
+  const QStringList backups = backupsDirectory.entryList({QStringLiteral("*.ScanTailor")}, QDir::Files, QDir::Name);
+  REQUIRE(backups.size() == 2);
+  CHECK(readFile(backupsDirectory.filePath(backups.at(0))) == QByteArray("project-1"));
+  CHECK(readFile(backupsDirectory.filePath(backups.at(0) + QStringLiteral(".ocr.sqlite"))) == QByteArray("ocr-1"));
+  CHECK(readFile(backupsDirectory.filePath(backups.at(1))) == QByteArray("project-2"));
+  CHECK(readFile(backupsDirectory.filePath(backups.at(1) + QStringLiteral(".ocr.sqlite"))) == QByteArray("ocr-2"));
+}
+
+TEST_CASE("CoreProjectMigrationTestSuite / test_v3_save_writes_v6_with_relative_paths_and_preserves_backup") {
   QTemporaryDir tempDir;
   REQUIRE(tempDir.isValid());
   const QDir rootDir(tempDir.path());

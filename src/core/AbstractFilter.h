@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <filesystem>
 #include <vector>
 
 #include "PageOrderOption.h"
@@ -42,6 +43,13 @@ class AbstractFilter : public std::enable_shared_from_this<AbstractFilter> {
   virtual void preUpdateUI(FilterUiInterface* ui, const PageInfo& pageInfo) = 0;
 
   virtual QDomElement saveSettings(const ProjectWriter& writer, QDomDocument& doc) const = 0;
+
+  virtual bool saveAuxiliaryData(const ProjectWriter&, const std::filesystem::path&, QString* errorMessage) const {
+    if (errorMessage) {
+      errorMessage->clear();
+    }
+    return true;
+  }
 
   virtual void loadSettings(const ProjectReader& reader, const QDomElement& filtersEl) = 0;
 

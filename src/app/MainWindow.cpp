@@ -679,6 +679,12 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
   m_stages = std::make_shared<StageSequence>(pages, newPageSelectionAccessor());
   if (projectReader) {
     projectReader->readFilterSettings(m_stages->filters());
+    if (!projectReader->loadErrors().isEmpty()) {
+      QMessageBox::warning(
+          this, tr("OCR sidecar unavailable"),
+          tr("%1\n\nThe rest of the project is open, but saving is blocked until the OCR sidecar is restored.")
+              .arg(projectReader->loadErrors().join(QStringLiteral("\n\n"))));
+    }
     if (!m_projectFile.empty()) {
       ProjectWriter writer(m_pages, m_selectedPage, m_outFileNameGen);
       m_savedProjectSettings = ProjectSettingsSnapshot::capture(writer, m_stages->filters());
@@ -4989,12 +4995,16 @@ bool MainWindow::closeProjectInteractive() {
   const QFileInfo projectFile(core::toQString(m_projectFile));
   const QFileInfo backupFile(projectFile.absoluteDir(), QString::fromLatin1("Backup.") + projectFile.fileName());
   const QString backupFilePath(backupFile.absoluteFilePath());
+  const QString backupSidecarPath(core::toQString(projectOcrSidecarPath(core::toFileSystemPath(backupFilePath))));
+  const auto removeTemporaryBackup = [&] {
+    QFile::remove(backupFilePath);
+    QFile::remove(backupSidecarPath);
+  };
 
   ProjectWriter writer(m_pages, m_selectedPage, m_outFileNameGen);
 
   if (!writer.write(core::toFileSystemPath(backupFilePath), m_stages->filters())) {
-    // Backup file could not be written???
-    QFile::remove(backupFilePath);
+    removeTemporaryBackup();
     switch (promptProjectSave()) {
       case SAVE:
         if (!saveProjectInteractive()) {
@@ -5012,40 +5022,23 @@ bool MainWindow::closeProjectInteractive() {
 
   if (compareFiles(core::toQString(m_projectFile), backupFilePath)) {
     // The project hasn't really changed.
-    QFile::remove(backupFilePath);
+    removeTemporaryBackup();
     closeProjectWithoutSaving();
     return true;
   }
 
   switch (promptProjectSave()) {
-    case SAVE: {
-      std::filesystem::path backupPath;
-      QString errorMessage;
-      if (!ProjectMigration::createBackupForFormat3(m_projectFile, &backupPath, &errorMessage)) {
-        QMessageBox::warning(
-            this, tr("Error"),
-            tr("The original format-3 project could not be preserved, so it was not overwritten.\n\n%1")
-                .arg(errorMessage));
+    case SAVE:
+      if (!saveProjectInteractive()) {
+        removeTemporaryBackup();
         return false;
       }
-      if (!createProjectBackup(m_projectFile, ApplicationSettings::getInstance().getProjectBackupCount(),
-                               &errorMessage)) {
-        QFile::remove(backupFilePath);
-        QMessageBox::warning(this, tr("Error"),
-                             tr("The previous project version could not be preserved, so it was not overwritten.\n\n%1")
-                                 .arg(errorMessage));
-        return false;
-      }
-    }
-      if (!Utils::overwritingRename(backupFilePath, core::toQString(m_projectFile))) {
-        QMessageBox::warning(this, tr("Error"), tr("Error saving the project file!"));
-        return false;
-      }
-      // fall through
+      [[fallthrough]];
     case DONT_SAVE:
-      QFile::remove(backupFilePath);
+      removeTemporaryBackup();
       break;
     case CANCEL:
+      removeTemporaryBackup();
       return false;
   }
 
