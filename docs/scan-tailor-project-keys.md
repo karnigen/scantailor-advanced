@@ -54,7 +54,8 @@ Runtime validation and migration must be verified with real project files.
 Configure the local docTR launcher under **Settings → External tools**, or make
 `doctr` available on the application's `PATH`. The launcher accepts an input PNG
 and `--output` JSON in the docTR export format; models and Python dependencies
-are managed separately. The green launcher status only checks whether it is
+are managed separately; see [Installing optional docTR and PERO OCR](external-ocr-setup.md)
+for setup requirements. The green launcher status only checks whether it is
 executable; **Test OCR** runs a sample through the models and may take longer.
 With a compatible docTR launcher on POSIX, the local server reuses the loaded
 models and exits after five minutes idle or after its last client exits.
@@ -69,6 +70,14 @@ words and differences in segmentation, and can replace a selected editable word
 with a word selected in docTR. Older projects may not contain the Tesseract
 original; results from a different OCR input are marked outdated and cannot
 be applied.
+
+### Optional PERO OCR
+
+Configure the PERO launcher and model configuration under **Settings → External
+tools**. PERO runs as a separate Python project; its dependencies and model
+weights are not included with ScanTailor. See
+[Installing optional docTR and PERO OCR](external-ocr-setup.md) for installation,
+model setup, and CPU/GPU requirements.
 
 ## Common project keys
 
