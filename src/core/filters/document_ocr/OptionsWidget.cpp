@@ -538,9 +538,11 @@ void OptionsWidget::refreshPageControls() {
   m_status->setVisible(!m_statusMessage.isEmpty());
   const bool tesseractFoundNoText = m_page.paragraphs.isEmpty() && m_page.lastOcrAttempt == OcrAttemptStatus::NoText;
   const QString reviewMessage
-      = !m_hasPageContext      ? QString()
-        : m_page.stale         ? tr("Stale OCR: page geometry changed. Recognize the page again to align the text.")
-        : tesseractFoundNoText ? tr("Tesseract found no text.")
+      = !m_hasPageContext ? QString()
+        : m_page.stale    ? tr("Stale OCR: page geometry changed. Recognize the page again to align the text.")
+        : unresolvedOcrCorrections(m_page) > 0
+            ? tr("Some approved corrections cannot be matched to the selected OCR output. Review them before export.")
+        : tesseractFoundNoText               ? tr("Tesseract found no text.")
         : outputParagraphs(m_page).isEmpty() ? tr("No text from the selected OCR result.")
                                              : QString();
   m_review->setText(reviewMessage);

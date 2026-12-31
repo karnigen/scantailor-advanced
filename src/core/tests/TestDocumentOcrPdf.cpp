@@ -58,6 +58,28 @@ TEST_CASE("Searchable page PDF rejects oversized resampling before replacing the
   CHECK(existing.readAll() == "original");
 }
 
+TEST_CASE("Searchable page PDF refuses unmatched approved OCR corrections", "[document-ocr-pdf]") {
+  QTemporaryDir directory;
+  REQUIRE(directory.isValid());
+  const QString path = directory.filePath(QStringLiteral("keep.pdf"));
+  QFile existing(path);
+  REQUIRE(existing.open(QIODevice::WriteOnly));
+  REQUIRE(existing.write("original") == 8);
+  existing.close();
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.corrections.append({QByteArrayLiteral("current"), QRect(10, 10, 20, 20), QStringLiteral("corrected")});
+  QImage raster(100, 100, QImage::Format_RGB32);
+  raster.fill(Qt::white);
+  raster.setDotsPerMeterX(qRound(300 / 0.0254));
+  raster.setDotsPerMeterY(raster.dotsPerMeterX());
+  QString error;
+  CHECK_FALSE(document_ocr::exportPagePdf(path, raster, page, 300, error));
+  CHECK(error.contains("corrections"));
+  REQUIRE(existing.open(QIODevice::ReadOnly));
+  CHECK(existing.readAll() == "original");
+}
+
 TEST_CASE("Searchable page PDF keeps corrected Unicode, physical geometry and invisible text", "[document-ocr-pdf]") {
   const QString textTool = QStandardPaths::findExecutable(QStringLiteral("pdftotext"));
   const QString imagesTool = QStandardPaths::findExecutable(QStringLiteral("pdfimages"));
@@ -183,4 +205,9 @@ TEST_CASE("Searchable page PDF uses the selected OCR result", "[document-ocr-pdf
   const QByteArray extracted = runPoppler(textTool, {"-enc", "UTF-8", path, "-"});
   CHECK(extracted.contains("DocTRResult"));
   CHECK_FALSE(extracted.contains("TesseractResult"));
+  REQUIRE(document_ocr::correctOutputWord(page, 0, 0, 0, QStringLiteral("ApprovedCorrection"), page.geometryKey));
+  REQUIRE(document_ocr::exportPagePdf(path, raster, page, 300, error));
+  const QByteArray corrected = runPoppler(textTool, {"-enc", "UTF-8", path, "-"});
+  CHECK(corrected.contains("ApprovedCorrection"));
+  CHECK_FALSE(corrected.contains("DocTRResult"));
 }

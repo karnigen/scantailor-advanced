@@ -1096,28 +1096,6 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
       }
     }
   }
-  const auto chandra = page.modelResults.find(QStringLiteral("chandra"));
-  if ((m_request || forcedRecognition) && fullPageAttempt && result->changed && !result->failed && !result->skipped
-      && chandra != page.modelResults.end() && chandra->second.geometryKey == result->key
-      && (m_forceChandra || modelAttemptStatus(page, modelId) == OcrAttemptStatus::TextFound)) {
-    const int majorityChanges = applyOcrMajority(page, result->key);
-    if (majorityChanges > 0) {
-      result->message += Filter::tr(" Applied %1 OCR majority correction(s).").arg(majorityChanges);
-    } else if (majorityChanges < 0) {
-      result->message += Filter::tr(" OCR majority comparison was skipped because the page has too many words.");
-    } else if (m_forceChandra
-               && (page.stale || page.geometryKey != result->key || !page.model.startsWith(QStringLiteral("tesseract"))
-                   || outputModelForPage(page) != OutputModel::Tesseract)) {
-      result->message += Filter::tr(" Majority corrections require current Tesseract PDF output.");
-    } else if (m_forceChandra
-               && (!hasCurrentModelResult(page, QStringLiteral("tesseract"), result->key)
-                   || (!hasCurrentModelResult(page, QStringLiteral("doctr"), result->key)
-                       && !hasCurrentModelResult(page, QStringLiteral("pero"), result->key)))) {
-      result->message += Filter::tr(" Run Tesseract and another OCR engine to enable majority comparison.");
-    } else if (m_forceChandra) {
-      result->message += Filter::tr(" No OCR majority corrections were applied.");
-    }
-  }
   if (fullDocumentOcrAttempt) {
     rememberCurrentRasterSignatures(outputModelId(model));
   }

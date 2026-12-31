@@ -173,19 +173,22 @@ Cancelling stops the local request and remaining pages. An inference already
 running remotely may finish and enter the cache, and output already written
 before cancellation remains on disk.
 
-After a Chandra run, or a later successful full-page OCR run while its Chandra
-result is current, ScanTailor applies an unambiguous majority from available
-boxed OCR results only to unedited Tesseract output words. Chandra does not
-automatically run Tesseract, docTR, or PERO; run the engines you want to
-compare. Confirmed pages, stale results, ambiguous segmentation, manually
-edited words, and non-Tesseract PDF output are not changed. The separately
-saved engine results remain intact. Existing boundary punctuation is kept;
-missing punctuation is added only when the agreeing engines supply the same
-punctuation. **Compare OCR results…** shows Chandra
-Markdown and, when all three current OCR readings differ, offers a unique
-nearby-context match for manual review. Markdown with no matching current
-project result, or modified externally, is displayed as unverified and is not
-used for context suggestions.
+Chandra does not automatically run Tesseract, docTR, or PERO; run the engines
+you want to compare. **Compare OCR results…** shows the available results for
+the current page, a scan crop, and a list of differences. A unique majority
+is a suggestion, not proof: review it and explicitly approve any correction.
+After approval, review continues at the next output word; approved items remain
+marked in the list and can be revisited.
+Chandra Markdown can contribute only where its words are unambiguously matched
+using surrounding context. Unverified or externally modified Markdown is
+displayed but does not contribute to suggestions.
+
+Approved corrections are saved separately from the original engine results
+and apply to the selected PDF output, including after switching engines. The
+ordinary word editor remains disabled. If a correction cannot be matched
+unambiguously after changing the output or rerunning OCR, it is listed for
+review and PDF export is blocked until it is resolved or removed. Confirmed
+pages cannot be changed.
 
 ## Keep the local data separate
 

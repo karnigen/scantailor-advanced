@@ -85,7 +85,6 @@ class PageView : public QGraphicsView {
       fitInView(sceneRect(), Qt::KeepAspectRatio);
     }
   }
-
   void zoom(double factor) {
     const double current = transform().m11();
     factor = std::clamp(current * factor, 0.005, 32.0) / current;
@@ -330,7 +329,8 @@ ComparisonText comparisonText(const QList<Paragraph>& paragraphs) {
 bool comparisonDifferences(const ComparisonText& left,
                            const ComparisonText& right,
                            std::vector<bool>& leftDifferent,
-                           std::vector<bool>& rightDifferent) {
+                           std::vector<bool>& rightDifferent,
+                           std::vector<bool>* rightUnmatched = nullptr) {
   const int leftSize = left.words.size();
   const int rightSize = right.words.size();
   std::vector<int> parent(leftSize + rightSize);
@@ -393,6 +393,12 @@ bool comparisonDifferences(const ComparisonText& left,
   for (int j = 0; j < rightSize; ++j) {
     const int group = root(leftSize + j);
     rightDifferent[j] = leftGroups[group] != rightGroups[group];
+  }
+  if (rightUnmatched) {
+    rightUnmatched->resize(rightSize);
+    for (int j = 0; j < rightSize; ++j) {
+      (*rightUnmatched)[j] = leftGroups[root(leftSize + j)].isEmpty();
+    }
   }
   return true;
 }
@@ -478,7 +484,7 @@ class Editor::Impl {
     splitParagraph->setObjectName(QStringLiteral("documentOcrSplitParagraph"));
     splitParagraph->setVisible(manualEditingEnabled);
     compare = button(section, tr("Compare OCR results…"),
-                     tr("Compare the saved Tesseract and selected OCR results with the current page text."),
+                     tr("Compare available OCR results with the selected output and review differences."),
                      [this] { compareResults(); });
     compare->setObjectName(QStringLiteral("documentOcrCompareResults"));
     controls->addStretch();
@@ -547,6 +553,7 @@ class Editor::Impl {
     }
     const bool newImage = view->setImage(image);
     geometryKey = geometry;
+    pageImage = image;
     displayedPageId = pageId;
     hasImage = !image.isNull();
     page = data;
@@ -912,16 +919,15 @@ class Editor::Impl {
     return ambiguous ? std::nullopt : best;
   }
 
-  void compareResults() {
+  void compareResults(int reviewAfter = -1) {
     auto* dialog = new QDialog(&owner);
     dialog->setObjectName(QStringLiteral("documentOcrComparisonDialog"));
     dialog->setWindowTitle(tr("Compare OCR results"));
     dialog->resize(1050, 620);
     auto* layout = new QVBoxLayout(dialog);
     auto* description = new QLabel(
-        tr("Yellow: differences between OCR engines. Blue: differences between the Tesseract original and current "
-           "page text. Words are compared by overlapping boxes; different segmentation may produce additional "
-           "highlights."),
+        tr("Yellow: differences from the selected output. Choose a suspicious word below to inspect the scan and "
+           "OCR readings. Different segmentation can produce additional differences."),
         dialog);
     description->setWordWrap(true);
     layout->addWidget(description);
@@ -992,10 +998,20 @@ class Editor::Impl {
         chandraStatus = tr("Could not read Chandra Markdown: %1").arg(chandraFile.errorString());
       }
     }
-    auto* originalView = addColumn(
-        originalAvailable ? (originalCurrent ? tr("Tesseract original") : tr("Tesseract original (outdated)"))
-                          : tr("Tesseract original not available"),
-        QStringLiteral("documentOcrCompareTesseract"), originalText);
+    if (!chandraLoaded) {
+      const auto savedChandra = page.modelResults.find(QStringLiteral("chandra"));
+      if (savedChandra != page.modelResults.end() && !savedChandra->second.markdown.isEmpty()) {
+        chandraMarkdown = savedChandra->second.markdown;
+        chandraLoaded = true;
+        chandraStatus += tr(" Showing the saved result as unverified; context suggestions are disabled.");
+      }
+    }
+    auto* originalView = originalAvailable
+                             ? addColumn(originalAvailable ? (originalCurrent ? tr("Tesseract original")
+                                                                              : tr("Tesseract original (outdated)"))
+                                                           : tr("Tesseract original not available"),
+                                         QStringLiteral("documentOcrCompareTesseract"), originalText)
+                             : nullptr;
     const QString alternativeTitle = alternativeAvailable
                                          ? (alternativeCurrent ? tr("%1 original").arg(alternativeModelName)
                                                                : tr("%1 original (outdated)").arg(alternativeModelName))
@@ -1003,40 +1019,124 @@ class Editor::Impl {
     const QString alternativeObjectName = alternativeModelId == QStringLiteral("pero")
                                               ? QStringLiteral("documentOcrComparePero")
                                               : QStringLiteral("documentOcrCompareDoctr");
-    auto* alternativeView = addColumn(alternativeTitle, alternativeObjectName, alternativeText);
-    auto* editedView
-        = addColumn(tr("Current page text (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
+    auto* alternativeView
+        = alternativeAvailable ? addColumn(alternativeTitle, alternativeObjectName, alternativeText) : nullptr;
+    const QString extraModelId
+        = alternativeModelId == QStringLiteral("doctr") ? QStringLiteral("pero") : QStringLiteral("doctr");
+    const auto extra = page.modelResults.find(extraModelId);
+    const bool extraAvailable = extra != page.modelResults.end() && !extra->second.paragraphs.isEmpty();
+    const bool extraCurrent = extraAvailable && extra->second.geometryKey == geometryKey;
+    const ComparisonText extraText = extraAvailable ? comparisonText(extra->second.paragraphs) : ComparisonText{};
+    const QString extraName = extraModelId == QStringLiteral("pero") ? QStringLiteral("PERO") : QStringLiteral("docTR");
+    auto* extraView
+        = extraAvailable
+              ? addColumn(extraCurrent ? tr("%1 original").arg(extraName) : tr("%1 original (outdated)").arg(extraName),
+                          extraModelId == QStringLiteral("pero") ? QStringLiteral("documentOcrComparePero")
+                                                                 : QStringLiteral("documentOcrCompareDoctr"),
+                          extraText)
+              : nullptr;
     if (chandraLoaded) {
-      addColumn(tr("Chandra Markdown"), QStringLiteral("documentOcrCompareChandra"),
-                ComparisonText{chandraMarkdown, {}, {}, {}});
+      addColumn(chandraCurrent ? tr("Chandra Markdown") : tr("Chandra Markdown (outdated or unverified)"),
+                QStringLiteral("documentOcrCompareChandra"), ComparisonText{chandraMarkdown, {}, {}, {}});
     }
+    auto* editedView
+        = addColumn(tr("Selected output (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
 
-    QList<QTextEdit::ExtraSelection> originalHighlights;
-    QList<QTextEdit::ExtraSelection> alternativeHighlights;
     QList<QTextEdit::ExtraSelection> editedHighlights;
-    std::vector<bool> leftDifferent;
-    std::vector<bool> rightDifferent;
     bool tooLarge = false;
-    if (originalCurrent && alternativeCurrent) {
-      if (comparisonDifferences(originalText, alternativeText, leftDifferent, rightDifferent)) {
-        addHighlights(originalView, originalText, leftDifferent, QColor(QStringLiteral("#fff0a8")), originalHighlights);
-        addHighlights(alternativeView, alternativeText, rightDifferent, QColor(QStringLiteral("#fff0a8")),
-                      alternativeHighlights);
-      } else {
-        tooLarge = true;
+    struct ModelColumn {
+      QString name;
+      ComparisonText text;
+      QPlainTextEdit* view;
+      bool current;
+    };
+    const std::vector<ModelColumn> models{{QStringLiteral("Tesseract"), originalText, originalView, originalCurrent},
+                                          {alternativeModelName, alternativeText, alternativeView, alternativeCurrent},
+                                          {extraName, extraText, extraView, extraCurrent}};
+    struct Issue {
+      WordPosition position;
+      int outputIndex = -1;
+      QRect box;
+      QString label;
+      int correctionIndex = -1;
+    };
+    std::vector<WordPosition> positions;
+    const auto& output = outputParagraphs(page);
+    for (int p = 0; p < output.size(); ++p) {
+      for (int l = 0; l < output[p].lines.size(); ++l) {
+        for (int w = 0; w < output[p].lines[l].words.size(); ++w) {
+          if (!output[p].lines[l].words[w].text.isEmpty()) {
+            positions.push_back({p, l, w});
+          }
+        }
       }
     }
-    if (originalCurrent) {
-      if (comparisonDifferences(originalText, editedText, leftDifferent, rightDifferent)) {
-        addHighlights(originalView, originalText, leftDifferent, QColor(QStringLiteral("#bde6ff")), originalHighlights);
-        addHighlights(editedView, editedText, rightDifferent, QColor(QStringLiteral("#bde6ff")), editedHighlights);
-      } else {
-        tooLarge = true;
+    std::vector<Issue> issues;
+    std::vector<bool> differences(editedText.words.size(), false);
+    const QList<int> unresolved = unresolvedOcrCorrectionIndexes(page);
+    const QString outputModel = outputModelId(outputModelForPage(page));
+    const auto outputOriginal = page.modelResults.find(outputModel);
+    const QByteArray outputGeometry
+        = outputOriginal != page.modelResults.end() ? outputOriginal->second.geometryKey : page.geometryKey;
+    const bool outputCurrent = !page.stale && !geometryKey.isEmpty() && outputGeometry == geometryKey;
+    const QStringList chandraReadings
+        = chandraCurrent && outputCurrent ? alignChandraWords(editedText.words, chandraMarkdown) : QStringList{};
+    int compared = 0;
+    if (outputCurrent) {
+      for (const auto& model : models) {
+        if (!model.current) {
+          continue;
+        }
+        std::vector<bool> outputDifferent;
+        std::vector<bool> modelDifferent;
+        std::vector<bool> unmatched;
+        if (!comparisonDifferences(editedText, model.text, outputDifferent, modelDifferent, &unmatched)) {
+          tooLarge = true;
+          continue;
+        }
+        ++compared;
+        QList<QTextEdit::ExtraSelection> highlights;
+        addHighlights(model.view, model.text, modelDifferent, QColor(QStringLiteral("#fff0a8")), highlights);
+        model.view->setExtraSelections(highlights);
+        for (std::size_t i = 0; i < differences.size(); ++i) {
+          differences[i] = differences[i] || outputDifferent[i];
+        }
+        for (int i = 0; i < model.text.words.size(); ++i) {
+          if (unmatched[std::size_t(i)]) {
+            issues.push_back(
+                {{}, -1, model.text.boxes[i], tr("%1: missing from output: %2").arg(model.name, model.text.words[i])});
+          }
+        }
       }
     }
-    originalView->setExtraSelections(originalHighlights);
-    alternativeView->setExtraSelections(alternativeHighlights);
-    editedView->setExtraSelections(editedHighlights);
+    for (int i = 0; i < editedText.words.size(); ++i) {
+      const bool chandraDifferent = i < chandraReadings.size() && !chandraReadings[i].isEmpty()
+                                    && !resolveConsensusReading({editedText.words[i], chandraReadings[i]}, {}, {}, {});
+      differences[std::size_t(i)] = differences[std::size_t(i)] || chandraDifferent;
+      if (differences[std::size_t(i)]) {
+        QString label = editedText.words[i];
+        for (int c = 0; c < page.corrections.size(); ++c) {
+          const auto& correction = page.corrections[c];
+          const QRect overlap = correction.box.intersected(editedText.boxes[i]);
+          const double area = double(overlap.width()) * overlap.height();
+          if (!unresolved.contains(c) && correction.text == editedText.words[i] && !overlap.isEmpty()
+              && area >= 0.8 * correction.box.width() * correction.box.height()
+              && area >= 0.8 * editedText.boxes[i].width() * editedText.boxes[i].height()) {
+            label = tr("%1 (approved)").arg(label);
+            break;
+          }
+        }
+        issues.push_back({positions[std::size_t(i)], i, editedText.boxes[i], label});
+      }
+    }
+    if (outputCurrent) {
+      addHighlights(editedView, editedText, differences, QColor(QStringLiteral("#fff0a8")), editedHighlights);
+      editedView->setExtraSelections(editedHighlights);
+    }
+    for (const int index : unresolved) {
+      const auto& correction = page.corrections[index];
+      issues.push_back({{}, -1, correction.box, tr("Unmatched approved correction: %1").arg(correction.text), index});
+    }
     if (tooLarge) {
       auto* warning
           = new QLabel(tr("Some differences are not highlighted because too many word boxes need comparison."), dialog);
@@ -1044,191 +1144,202 @@ class Editor::Impl {
       warning->setWordWrap(true);
       layout->addWidget(warning);
     }
-
-    const QList<Paragraph>& selectedParagraphs = activeParagraphs();
-    const Word* selectedModelWord = nullptr;
-    if (view->paragraph >= 0 && view->paragraph < selectedParagraphs.size() && view->line >= 0
-        && view->line < selectedParagraphs[view->paragraph].lines.size() && view->word >= 0
-        && view->word < selectedParagraphs[view->paragraph].lines[view->line].words.size()) {
-      selectedModelWord = &selectedParagraphs[view->paragraph].lines[view->line].words[view->word];
+    auto* list = new QListWidget(dialog);
+    list->setObjectName(QStringLiteral("documentOcrReviewIssues"));
+    list->setMaximumHeight(120);
+    for (const Issue& issue : issues) {
+      list->addItem(issue.label);
     }
-    const std::optional<WordPosition> editableSelection = editableWordSelection();
-    const QString target = editableSelection ? page.paragraphs[editableSelection->paragraph]
-                                                   .lines[editableSelection->line]
-                                                   .words[editableSelection->word]
-                                                   .text
-                                             : QString();
-    auto* targetLabel
-        = new QLabel(editableSelection ? tr("Selected editable word: %1").arg(target)
-                                       : tr("Select a Tesseract word to compare it with %1.").arg(alternativeModelName),
-                     dialog);
-    targetLabel->setObjectName(QStringLiteral("documentOcrComparisonTarget"));
-    targetLabel->setTextFormat(Qt::PlainText);
-    targetLabel->setWordWrap(true);
-    targetLabel->setVisible(manualEditingEnabled);
-    layout->addWidget(targetLabel);
-    QStringList readings;
-    std::optional<ConsensusReading> consensus;
-    const auto selectedResult = page.modelResults.find(activeModel);
-    const bool selectedCurrent
-        = !geometryKey.isEmpty()
-          && (activeModel == QStringLiteral("tesseract")
-                  ? page.geometryKey == geometryKey
-                        && (selectedResult == page.modelResults.end()
-                            || selectedResult->second.geometryKey == geometryKey)
-                  : selectedResult != page.modelResults.end() && selectedResult->second.geometryKey == geometryKey);
-    if (selectedModelWord && selectedCurrent && !selectedModelWord->box.isEmpty()) {
-      const auto paragraphsForModel = [this](const QString& model) -> const QList<Paragraph>* {
-        const auto result = page.modelResults.find(model);
-        if (result != page.modelResults.end() && result->second.geometryKey == geometryKey
-            && !result->second.paragraphs.isEmpty()) {
-          return &result->second.paragraphs;
-        }
-        return nullptr;
-      };
-      const auto matchingText
-          = [](const QList<Paragraph>* paragraphs, const QRect& targetBox) -> std::optional<QString> {
-        if (!paragraphs) {
-          return std::nullopt;
-        }
-        std::optional<QString> best;
-        double bestScore = 0.25;
-        bool ambiguous = false;
-        for (const Paragraph& paragraph : *paragraphs) {
-          for (const Line& line : paragraph.lines) {
-            for (const Word& word : line.words) {
-              const double score = overlapRatio(targetBox, word.box);
-              if (score > bestScore) {
-                best = word.text;
-                bestScore = score;
-                ambiguous = false;
-              } else if (best && std::abs(score - bestScore) < 1e-6) {
-                ambiguous = true;
-              }
-            }
-          }
-        }
-        return ambiguous ? std::nullopt : best;
-      };
-      for (const QString& model : {QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")}) {
-        const auto reading = matchingText(paragraphsForModel(model), selectedModelWord->box);
-        if (reading && !reading->isEmpty()) {
-          readings.append(*reading);
-        }
-      }
-
-      QStringList contextBefore;
-      QStringList contextAfter;
-      const QList<Paragraph>* contextParagraphs = paragraphsForModel(QStringLiteral("tesseract"));
-      if (!contextParagraphs && page.geometryKey == geometryKey && !page.paragraphs.isEmpty()) {
-        contextParagraphs = &page.paragraphs;
-      }
-      if (contextParagraphs) {
-        const ComparisonText context = comparisonText(*contextParagraphs);
-        const auto targetIndex = [&]() -> std::optional<qsizetype> {
-          qsizetype bestIndex = -1;
-          double bestScore = 0.25;
-          bool ambiguous = false;
-          for (qsizetype index = 0; index < context.boxes.size(); ++index) {
-            const double score = overlapRatio(selectedModelWord->box, context.boxes[index]);
-            if (score > bestScore) {
-              bestIndex = index;
-              bestScore = score;
-              ambiguous = false;
-            } else if (bestIndex >= 0 && std::abs(score - bestScore) < 1e-6) {
-              ambiguous = true;
-            }
-          }
-          return ambiguous || bestIndex < 0 ? std::nullopt : std::optional<qsizetype>(bestIndex);
-        }();
-        if (targetIndex) {
-          for (qsizetype index = std::max<qsizetype>(0, *targetIndex - 3); index < *targetIndex; ++index) {
-            contextBefore.append(context.words[index]);
-          }
-          for (qsizetype index = *targetIndex + 1; index < std::min(context.words.size(), *targetIndex + 4); ++index) {
-            contextAfter.append(context.words[index]);
-          }
-        }
-      }
-      consensus = resolveConsensusReading(readings, contextBefore, contextAfter,
-                                          chandraCurrent && readings.size() == 3 ? chandraMarkdown : QString());
-    }
-    QString consensusMessage;
-    if (!selectedModelWord) {
-      consensusMessage = tr("Select an OCR word to calculate a consensus suggestion.");
-    } else if (!selectedCurrent) {
-      consensusMessage = tr("The selected OCR result is outdated; recognize this page again.");
-    } else if (consensus && consensus->source == ConsensusSource::OcrMajority) {
-      consensusMessage = tr("OCR majority suggestion: %1 (%2 of %3 engines agree).")
-                             .arg(consensus->text)
-                             .arg(consensus->votes)
-                             .arg(readings.size());
-    } else if (consensus) {
-      consensusMessage = tr("Chandra context suggestion: %1 (no OCR majority).").arg(consensus->text);
-    } else if (chandraCurrent && readings.size() < 3) {
-      consensusMessage = tr("Chandra context needs current Tesseract, docTR, and PERO readings for this word.");
-    } else if (chandraCurrent) {
-      consensusMessage = tr("No OCR majority or unique Chandra context match was found.");
-    } else {
-      consensusMessage = tr("No OCR majority; %1").arg(chandraStatus);
-    }
-    auto* consensusLabel = new QLabel(consensusMessage, dialog);
-    consensusLabel->setObjectName(QStringLiteral("documentOcrConsensusSuggestion"));
-    consensusLabel->setTextFormat(Qt::PlainText);
-    consensusLabel->setWordWrap(true);
-    layout->addWidget(consensusLabel);
+    layout->addWidget(new QLabel(!outputCurrent ? tr("The selected output is outdated or unavailable.")
+                                 : compared < 2 && !chandraCurrent
+                                     ? tr("Fewer than two current OCR results are available for comparison.")
+                                     : tr("Potential differences on this page: %1").arg(issues.size()),
+                                 dialog));
+    layout->addWidget(list);
+    auto* crop = new QLabel(dialog);
+    crop->setObjectName(QStringLiteral("documentOcrReviewCrop"));
+    crop->setAlignment(Qt::AlignCenter);
+    layout->addWidget(crop);
+    auto* suggestion = new QLabel(dialog);
+    suggestion->setObjectName(QStringLiteral("documentOcrConsensusSuggestion"));
+    suggestion->setTextFormat(Qt::PlainText);
+    suggestion->setWordWrap(true);
+    layout->addWidget(suggestion);
     auto* chandraStatusLabel = new QLabel(chandraStatus, dialog);
     chandraStatusLabel->setObjectName(QStringLiteral("documentOcrChandraStatus"));
     chandraStatusLabel->setTextFormat(Qt::PlainText);
     chandraStatusLabel->setWordWrap(true);
     layout->addWidget(chandraStatusLabel);
+    auto* readings = new QComboBox(dialog);
+    readings->setObjectName(QStringLiteral("documentOcrReviewReadings"));
+    layout->addWidget(readings);
+    auto* text = new QLineEdit(dialog);
+    text->setObjectName(QStringLiteral("documentOcrReviewCorrection"));
+    text->setPlaceholderText(tr("Choose a reading or enter a correction"));
+    layout->addWidget(text);
     auto* actions = new QHBoxLayout;
     layout->addLayout(actions);
-    const bool outputUsesEditableText
-        = !geometryKey.isEmpty() && page.geometryKey == geometryKey && !page.stale
-          && (page.outputModel ? *page.outputModel == OutputModel::Tesseract && page.model.startsWith("tesseract")
-                               : outputModelForPage(page) == OutputModel::Tesseract);
-    auto* applyConsensus = new QPushButton(tr("Apply consensus suggestion"), dialog);
-    applyConsensus->setObjectName(QStringLiteral("documentOcrApplyConsensus"));
-    applyConsensus->setEnabled(consensus.has_value() && editableSelection.has_value() && !page.confirmed
-                               && outputUsesEditableText);
-    if (consensus && !outputUsesEditableText) {
-      applyConsensus->setToolTip(
-          tr("Select current Tesseract output text before applying this suggestion to the PDF."));
-    }
-    actions->addWidget(applyConsensus);
-    auto* apply = new QPushButton(tr("Replace selected word with %1 selection").arg(alternativeModelName), dialog);
-    apply->setObjectName(alternativeModelId == QStringLiteral("pero") ? QStringLiteral("documentOcrApplyPeroWord")
-                                                                      : QStringLiteral("documentOcrApplyDoctrWord"));
-    apply->setVisible(manualEditingEnabled);
+    auto* apply = new QPushButton(tr("Apply correction"), dialog);
+    apply->setObjectName(QStringLiteral("documentOcrApplyConsensus"));
     actions->addWidget(apply);
+    auto* remove = new QPushButton(tr("Discard unmatched correction…"), dialog);
+    remove->setObjectName(QStringLiteral("documentOcrDiscardCorrection"));
+    actions->addWidget(remove);
     auto* close = new QPushButton(tr("Close"), dialog);
     actions->addWidget(close);
-    const auto updateApply = [this, apply, alternativeView, editableSelection, alternativeCurrent] {
-      const QString text = alternativeView->textCursor().selectedText();
+    const auto updateApply = [this, list, text, apply, remove, issues, outputCurrent] {
+      const int row = list->currentRow();
+      const QString value = text->text().trimmed();
       const bool singleWord
-          = !text.isEmpty() && std::none_of(text.cbegin(), text.cend(), [](QChar c) { return c.isSpace(); });
-      apply->setEnabled(manualEditingEnabled && editableSelection.has_value() && alternativeCurrent && !page.confirmed
-                        && singleWord);
+          = !value.isEmpty() && std::none_of(value.cbegin(), value.cend(), [](QChar c) { return c.isSpace(); });
+      apply->setEnabled(outputCurrent && !page.confirmed && row >= 0 && row < int(issues.size())
+                        && issues[std::size_t(row)].outputIndex >= 0 && singleWord);
+      remove->setEnabled(!page.confirmed && row >= 0 && row < int(issues.size())
+                         && issues[std::size_t(row)].correctionIndex >= 0);
     };
-    connect(alternativeView, &QPlainTextEdit::selectionChanged, dialog, updateApply);
-    connect(applyConsensus, &QPushButton::clicked, dialog,
-            [this, dialog, editableSelection, consensus, outputUsesEditableText] {
-              if (editableSelection && consensus && outputUsesEditableText) {
-                replaceWordAt(editableSelection->paragraph, editableSelection->line, editableSelection->word,
-                              consensus->text, true);
+    connect(text, &QLineEdit::textChanged, dialog, updateApply);
+    connect(readings, &QComboBox::currentIndexChanged, dialog,
+            [readings, text](int index) { text->setText(readings->itemData(index).toString()); });
+    connect(
+        list, &QListWidget::currentRowChanged, dialog,
+        [this, issues, models, editedText, chandraReadings, list, crop, suggestion, readings, text,
+         updateApply](int row) {
+          readings->clear();
+          readings->addItem(tr("Choose an OCR reading"), QString());
+          text->clear();
+          if (row < 0 || row >= int(issues.size())) {
+            crop->clear();
+            suggestion->clear();
+            updateApply();
+            return;
+          }
+          const Issue& issue = issues[std::size_t(row)];
+          const QRect region = issue.box.adjusted(-30, -20, 30, 20).intersected(pageImage.rect());
+          if (region.isEmpty()) {
+            crop->setText(tr("The scan crop is unavailable."));
+          } else {
+            crop->setPixmap(QPixmap::fromImage(pageImage.copy(region))
+                                .scaled(500, 100, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+          }
+          if (issue.outputIndex < 0) {
+            suggestion->setText(issue.correctionIndex >= 0
+                                    ? tr("This approved correction cannot be matched. Check the scan; discard it "
+                                         "only if it is no longer needed.")
+                                    : tr("This text has no matching output word. Check the scan and segmentation."));
+            updateApply();
+            return;
+          }
+          QStringList votes;
+          for (const auto& model : models) {
+            if (!model.current) {
+              continue;
+            }
+            int match = -1;
+            bool ambiguous = false;
+            for (int i = 0; i < model.text.words.size(); ++i) {
+              const QRect other = model.text.boxes[i];
+              const QRect intersection = issue.box.intersected(other);
+              if (intersection.isEmpty() || issue.box.isEmpty() || other.isEmpty()) {
+                continue;
               }
-              dialog->accept();
-            });
-    connect(apply, &QPushButton::clicked, dialog, [this, dialog, alternativeView, editableSelection] {
-      if (editableSelection) {
-        replaceWordAt(editableSelection->paragraph, editableSelection->line, editableSelection->word,
-                      alternativeView->textCursor().selectedText());
+              const double area = double(intersection.width()) * intersection.height();
+              const double targetCoverage = area / (double(issue.box.width()) * issue.box.height());
+              const double otherCoverage = area / (double(other.width()) * other.height());
+              if (targetCoverage >= 0.8 && otherCoverage >= 0.8) {
+                if (match >= 0) {
+                  ambiguous = true;
+                  break;
+                }
+                match = i;
+              } else if (targetCoverage >= 0.05 && otherCoverage >= 0.5) {
+                ambiguous = true;
+              }
+            }
+            if (match >= 0 && !ambiguous) {
+              for (int i = 0; i < editedText.boxes.size(); ++i) {
+                if (i != issue.outputIndex && overlapRatio(editedText.boxes[i], model.text.boxes[match]) >= 0.2) {
+                  ambiguous = true;
+                  break;
+                }
+              }
+            }
+            if (match >= 0 && !ambiguous) {
+              const QString reading = model.text.words[match];
+              votes.append(reading);
+              readings->addItem(QStringLiteral("%1: %2").arg(model.name, reading), reading);
+              QTextCursor cursor = model.view->textCursor();
+              cursor.setPosition(model.text.ranges[match].first);
+              cursor.setPosition(model.text.ranges[match].second, QTextCursor::KeepAnchor);
+              model.view->setTextCursor(cursor);
+            }
+          }
+          if (issue.outputIndex < chandraReadings.size() && !chandraReadings[issue.outputIndex].isEmpty()) {
+            const QString chandra = chandraReadings[issue.outputIndex];
+            readings->addItem(tr("Chandra (context): %1").arg(chandra), chandra);
+            votes.append(chandra);
+          }
+          const auto consensus = resolveConsensusReading(votes, {}, {}, {});
+          suggestion->setText(consensus ? tr("Suggestion: %1 (%2 of %3 readings agree). Verify against the scan.")
+                                              .arg(consensus->text)
+                                              .arg(consensus->votes)
+                                              .arg(votes.size())
+                                        : tr("No majority. Compare the readings with the scan."));
+          updateApply();
+        });
+    connect(apply, &QPushButton::clicked, dialog, [this, dialog, list, text, issues] {
+      const int row = list->currentRow();
+      if (row >= 0 && row < int(issues.size())) {
+        const auto& issue = issues[std::size_t(row)];
+        const auto& pos = issue.position;
+        if (correctOutputWord(page, pos.paragraph, pos.line, pos.word, text->text().trimmed(), geometryKey)) {
+          changed();
+          dialog->accept();
+          compareResults(issue.outputIndex);
+        } else {
+          QMessageBox::warning(dialog, tr("Correction not applied"),
+                               tr("The word cannot be matched unambiguously, or the correction is unchanged."));
+        }
       }
-      dialog->accept();
+    });
+    connect(remove, &QPushButton::clicked, dialog, [this, dialog, list, issues] {
+      const int row = list->currentRow();
+      if (row < 0 || row >= int(issues.size()) || issues[std::size_t(row)].correctionIndex < 0) {
+        return;
+      }
+      auto* confirmation = new QMessageBox(QMessageBox::Question, tr("Discard correction?"),
+                                           tr("Discard this approved correction? The original OCR results are kept."),
+                                           QMessageBox::Yes | QMessageBox::No, dialog);
+      confirmation->setDefaultButton(QMessageBox::No);
+      confirmation->setAttribute(Qt::WA_DeleteOnClose);
+      const int index = issues[std::size_t(row)].correctionIndex;
+      connect(confirmation, &QDialog::finished, dialog, [this, dialog, index](int result) {
+        if (result == QMessageBox::Yes && !page.confirmed && index >= 0 && index < page.corrections.size()) {
+          page.corrections.removeAt(index);
+          changed();
+          dialog->accept();
+        }
+      });
+      confirmation->open();
     });
     connect(close, &QPushButton::clicked, dialog, &QDialog::accept);
-    updateApply();
+    int initialRow = issues.empty() ? -1 : 0;
+    if (reviewAfter >= 0) {
+      initialRow = -1;
+      for (int i = 0; i < int(issues.size()); ++i) {
+        if (issues[std::size_t(i)].outputIndex > reviewAfter) {
+          initialRow = i;
+          break;
+        }
+      }
+    }
+    if (initialRow >= 0) {
+      list->setCurrentRow(initialRow);
+    } else {
+      if (reviewAfter >= 0) {
+        suggestion->setText(tr("No further output words to review. Select any item to revisit it."));
+      }
+      updateApply();
+    }
     open(dialog);
   }
 
@@ -1281,6 +1392,7 @@ class Editor::Impl {
   bool hasImage = false;
   QPointer<QDialog> activeDialog;
   PageView* view;
+  QImage pageImage;
   QComboBox* modelSelector = new QComboBox;
   QComboBox* paragraphs = new QComboBox;
   QTreeWidget* words = new QTreeWidget;

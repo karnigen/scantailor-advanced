@@ -56,6 +56,82 @@ TEST_CASE("Document OCR leaves ambiguous Chandra context unresolved", "[document
                                       QStringLiteral("Bez kontextu nehledej náhodná slova.")));
 }
 
+TEST_CASE("Approved OCR corrections are independent of the selected engine", "[document-ocr]") {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  Paragraph paragraph;
+  paragraph.box = QRect(0, 0, 200, 30);
+  paragraph.lines.append(Line{paragraph.box, 0, 0, {{QStringLiteral("wrong"), QRect(10, 5, 40, 20)}}});
+  Page page;
+  page.geometryKey = geometry;
+  page.rasterSize = QSize(200, 30);
+  page.paragraphs = {paragraph};
+  for (const QString& name : {QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")}) {
+    OcrModelResult result;
+    result.model = name;
+    result.geometryKey = geometry;
+    result.paragraphs = {paragraph};
+    if (name != QStringLiteral("tesseract")) {
+      result.paragraphs[0].lines[0].words[0].text = name;
+      result.paragraphs[0].lines[0].words[0].box.translate(2, 0);
+    }
+    page.modelResults.emplace(name, result);
+  }
+  REQUIRE(correctOutputWord(page, 0, 0, 0, QStringLiteral("right"), geometry));
+  CHECK(page.paragraphs[0].lines[0].words[0].text == QStringLiteral("wrong"));
+  CHECK(page.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words[0].text == QStringLiteral("doctr"));
+  for (const OutputModel model : {OutputModel::Tesseract, OutputModel::DocTR, OutputModel::Pero}) {
+    page.outputModel = model;
+    CHECK(unresolvedOcrCorrections(page) == 0);
+    CHECK(outputParagraphs(page)[0].lines[0].words[0].text == QStringLiteral("right"));
+  }
+  REQUIRE(correctOutputWord(page, 0, 0, 0, QStringLiteral("revised"), geometry));
+  REQUIRE(page.corrections.size() == 1);
+  page.outputModel = OutputModel::Tesseract;
+  CHECK(outputParagraphs(page)[0].lines[0].words[0].text == QStringLiteral("revised"));
+  QDomDocument document;
+  const auto restored = fromXml(toXml(page, document));
+  REQUIRE(restored);
+  CHECK(restored->corrections.size() == 1);
+  CHECK(outputParagraphs(*restored)[0].lines[0].words[0].text == QStringLiteral("revised"));
+  Page scaled = *restored;
+  scalePageForRaster(scaled, QSize(400, 60));
+  CHECK(scaled.corrections[0].box == QRect(20, 10, 80, 40));
+  CHECK(unresolvedOcrCorrections(scaled) == 0);
+  Page legacy = page;
+  legacy.modelResults.clear();
+  QDomDocument legacyDocument;
+  const auto restoredLegacy = fromXml(toXml(legacy, legacyDocument));
+  REQUIRE(restoredLegacy);
+  REQUIRE(restoredLegacy->corrections.size() == 1);
+  scalePageForRaster(legacy, QSize(400, 60));
+  CHECK(legacy.corrections[0].box == QRect(20, 10, 80, 40));
+
+  page.outputModel = OutputModel::DocTR;
+  auto& doctrWords = page.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words;
+  doctrWords[0].box = QRect(10, 5, 20, 20);
+  doctrWords.append({QStringLiteral("split"), QRect(30, 5, 20, 20)});
+  CHECK(unresolvedOcrCorrections(page) == 1);
+  CHECK(outputParagraphs(page)[0].lines[0].words[0].text == QStringLiteral("doctr"));
+  CHECK_FALSE(correctOutputWord(page, 0, 0, 0, QStringLiteral("replacement"), geometry));
+  doctrWords.removeLast();
+  doctrWords[0].box = QRect(10, 5, 65, 20);
+  CHECK(unresolvedOcrCorrections(page) == 1);
+  CHECK(outputParagraphs(page)[0].lines[0].words[0].text == QStringLiteral("doctr"));
+  page.outputModel = OutputModel::Tesseract;
+  page.confirmed = true;
+  CHECK_FALSE(correctOutputWord(page, 0, 0, 0, QStringLiteral("replacement"), geometry));
+}
+
+TEST_CASE("OCR consensus does not treat a tie as a majority", "[document-ocr]") {
+  using namespace document_ocr;
+  CHECK_FALSE(resolveConsensusReading({"one", "one", "two", "two"}, {}, {}, {}));
+  const auto chandra = alignChandraWords({"before", "wrong", "after"}, "before right after");
+  REQUIRE(chandra.size() == 3);
+  CHECK(chandra[1] == QStringLiteral("right"));
+  CHECK(alignChandraWords({"before", "wrong", "after"}, "before right after before other after")[1].isEmpty());
+}
+
 TEST_CASE("Document OCR applies only unambiguous majority readings without overwriting edits", "[document-ocr]") {
   using namespace document_ocr;
   const QByteArray geometry = QByteArrayLiteral("current");

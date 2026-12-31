@@ -57,6 +57,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
@@ -803,15 +804,16 @@ void TestUxQt::testDocumentOcrComparisonIsReadOnly() {
   auto* tesseractView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareTesseract"));
   auto* doctrView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
   auto* editedView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
-  auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyDoctrWord"));
-  QVERIFY(tesseractView && doctrView && editedView && apply);
+  auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(tesseractView && doctrView && editedView && issues && apply);
   QCOMPARE(tesseractView->toPlainText(), QStringLiteral("tesseract"));
   QCOMPARE(doctrView->toPlainText(), QStringLiteral("doctr"));
   QCOMPARE(editedView->toPlainText(), QStringLiteral("edited"));
   QVERIFY(!tesseractView->extraSelections().isEmpty());
   QVERIFY(!doctrView->extraSelections().isEmpty());
   QVERIFY(!editedView->extraSelections().isEmpty());
-  QVERIFY(apply->isHidden());
+  QCOMPARE(issues->count(), 1);
   QVERIFY(!apply->isEnabled());
   QTextCursor cursor = doctrView->textCursor();
   cursor.select(QTextCursor::Document);
@@ -829,7 +831,7 @@ void TestUxQt::testDocumentOcrComparisonIsReadOnly() {
   dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
   QVERIFY(dialog);
   doctrView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
-  apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyDoctrWord"));
+  apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
   QVERIFY(doctrView && apply);
   cursor = doctrView->textCursor();
   cursor.select(QTextCursor::Document);
@@ -900,12 +902,22 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   auto* suggestion = dialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
   auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
   QVERIFY(chandraView && suggestion && apply);
+  QVERIFY(dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrComparePero")));
   QCOMPARE(chandraView->toPlainText(), QStringLiteral("Do recovered vody."));
-  QVERIFY(suggestion->text().contains(QStringLiteral("Chandra context suggestion: recovered")));
+  QVERIFY(suggestion->text().contains(QStringLiteral("No majority")));
+  auto* readings = dialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  QVERIFY(readings);
+  const int chandraReading = readings->findData(QStringLiteral("recovered"));
+  QVERIFY(chandraReading > 0);
+  QVERIFY(!apply->isEnabled());
+  readings->setCurrentIndex(chandraReading);
   QVERIFY(apply->isEnabled());
   apply->click();
   QVERIFY(changed);
-  QCOMPARE(changedPage.paragraphs.first().lines.first().words[1].text, QStringLiteral("recovered"));
+  QCOMPARE(changedPage.paragraphs.first().lines.first().words[1].text, QStringLiteral("první"));
+  QCOMPARE(document_ocr::outputParagraphs(changedPage).first().lines.first().words[1].text,
+           QStringLiteral("recovered"));
+  QCOMPARE(changedPage.corrections.size(), 1);
 
   document_ocr::Editor doctrOutputEditor;
   document_ocr::Page doctrOutputPage = page;
@@ -923,6 +935,10 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   auto* doctrApply = doctrDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
   QVERIFY(doctrApply);
   QVERIFY(!doctrApply->isEnabled());
+  auto* doctrReadings = doctrDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  QVERIFY(doctrReadings);
+  doctrReadings->setCurrentIndex(doctrReadings->findData(QStringLiteral("recovered")));
+  QVERIFY(doctrApply->isEnabled());
 
   document_ocr::Editor staleEditor;
   document_ocr::Page stalePage = page;
@@ -941,6 +957,9 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QVERIFY(staleStatus && staleApply);
   QVERIFY(staleStatus->text().contains(QStringLiteral("outdated")));
   QVERIFY(!staleApply->isEnabled());
+  auto* staleReadings = staleDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  QVERIFY(staleReadings);
+  QCOMPARE(staleReadings->findData(QStringLiteral("recovered")), -1);
 
   document_ocr::Editor missingEngineEditor;
   document_ocr::Page missingEnginePage = page;
@@ -957,7 +976,7 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   auto* missingSuggestion = missingDialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
   auto* missingApply = missingDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
   QVERIFY(missingSuggestion && missingApply);
-  QVERIFY(missingSuggestion->text().contains(QStringLiteral("needs current Tesseract")));
+  QVERIFY(missingSuggestion->text().contains(QStringLiteral("No majority")));
   QVERIFY(!missingApply->isEnabled());
 
   document_ocr::Editor staleTesseractEditor;
@@ -974,9 +993,73 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   staleTesseractCompare->click();
   auto* staleTesseractDialog = staleTesseractEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
   QVERIFY(staleTesseractDialog);
-  auto* staleTesseractSuggestion
-      = staleTesseractDialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
-  QVERIFY(staleTesseractSuggestion && staleTesseractSuggestion->text().contains(QStringLiteral("outdated")));
+  auto* staleTesseractApply
+      = staleTesseractDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(staleTesseractApply && !staleTesseractApply->isEnabled());
+
+  document_ocr::Editor chandraOnlyDifference;
+  document_ocr::Page samePage = page;
+  samePage.modelResults.erase(QStringLiteral("pero"));
+  samePage.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words[1].text = QStringLiteral("první");
+  chandraOnlyDifference.display(image, samePage, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {},
+                                markdownPath);
+  chandraOnlyDifference.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* chandraOnlyDialog = chandraOnlyDifference.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(chandraOnlyDialog);
+  auto* chandraOnlyIssues = chandraOnlyDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  QVERIFY(chandraOnlyIssues);
+  QCOMPARE(chandraOnlyIssues->count(), 1);
+  QVERIFY(chandraOnlyIssues->item(0)->text().contains(QStringLiteral("první")));
+
+  document_ocr::Editor progressionEditor;
+  document_ocr::Page progressionPage = samePage;
+  progressionPage.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words[0].text
+      = QStringLiteral("different");
+  progressionEditor.display(image, progressionPage, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")},
+                            {}, markdownPath);
+  progressionEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* progressionDialog = progressionEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(progressionDialog);
+  auto* progressionReadings = progressionDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  auto* progressionApply = progressionDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(progressionReadings && progressionApply);
+  const int alternate = progressionReadings->findData(QStringLiteral("do"));
+  QVERIFY(alternate > 0);
+  progressionReadings->setCurrentIndex(alternate);
+  QVERIFY(progressionApply->isEnabled());
+  progressionApply->click();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  progressionDialog = progressionEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(progressionDialog);
+  auto* progressionIssues = progressionDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  QVERIFY(progressionIssues && progressionIssues->currentItem());
+  QCOMPARE(progressionIssues->currentItem()->text(), QStringLiteral("první"));
+
+  document_ocr::Editor savedChandraEditor;
+  savedChandraEditor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {},
+                             temporaryDirectory.filePath(QStringLiteral("missing.md")));
+  savedChandraEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* savedDialog = savedChandraEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(savedDialog);
+  auto* savedView = savedDialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareChandra"));
+  auto* savedReadings = savedDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  QVERIFY(savedView && savedReadings);
+  QCOMPARE(savedView->toPlainText(), QStringLiteral("Do recovered vody."));
+  QCOMPARE(savedReadings->findData(QStringLiteral("recovered")), -1);
+
+  document_ocr::Editor unmatchedEditor;
+  document_ocr::Page unmatchedPage = page;
+  unmatchedPage.corrections.append({page.geometryKey, QRect(500, 500, 20, 20), QStringLiteral("correction")});
+  unmatchedEditor.display(image, unmatchedPage, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {},
+                          markdownPath);
+  unmatchedEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* unmatchedDialog = unmatchedEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(unmatchedDialog);
+  auto* unmatchedIssues = unmatchedDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* unmatchedCrop = unmatchedDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCrop"));
+  QVERIFY(unmatchedIssues && unmatchedCrop && unmatchedIssues->count() > 0);
+  unmatchedIssues->setCurrentRow(unmatchedIssues->count() - 1);
+  QCOMPARE(unmatchedCrop->text(), QStringLiteral("The scan crop is unavailable."));
 }
 
 void TestUxQt::testDocumentOcrAllowsDoctrWithoutTesseract() {
@@ -1073,7 +1156,7 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
   QVERIFY(dialog);
   auto* doctrView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
-  auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyDoctrWord"));
+  auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
   QVERIFY(doctrView && apply);
   QTextCursor cursor = doctrView->textCursor();
   const QString selectedText = QStringLiteral("docTR-result");
@@ -1082,7 +1165,6 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   cursor.setPosition(selectedStart);
   cursor.setPosition(selectedStart + selectedText.size(), QTextCursor::KeepAnchor);
   doctrView->setTextCursor(cursor);
-  QVERIFY(apply->isHidden());
   QVERIFY(!apply->isEnabled());
   QVERIFY(pageContextUpdates.isEmpty());
   apply->click();
@@ -1163,11 +1245,11 @@ void TestUxQt::testDocumentOcrComparisonUsesGeometry() {
     }
     return result;
   };
-  QCOMPARE(highlighted(originalView),
-           (QStringList{QStringLiteral("spelling"), QStringLiteral("joined"), QStringLiteral("moved")}));
+  QVERIFY(highlighted(originalView).isEmpty());
   QCOMPARE(highlighted(alternativeView), (QStringList{QStringLiteral("spell1ng"), QStringLiteral("join"),
                                                       QStringLiteral("ed"), QStringLiteral("moved")}));
-  QVERIFY(highlighted(editedView).isEmpty());
+  QCOMPARE(highlighted(editedView),
+           (QStringList{QStringLiteral("spelling"), QStringLiteral("joined"), QStringLiteral("moved")}));
 }
 
 void TestUxQt::testDocumentOcrComparisonLargePage() {
@@ -1207,8 +1289,7 @@ void TestUxQt::testDocumentOcrComparisonLargePage() {
   auto* alternativeView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
   QVERIFY(originalView && alternativeView);
   QVERIFY(!dialog->findChild<QLabel*>(QStringLiteral("documentOcrComparisonWarning")));
-  QCOMPARE(originalView->extraSelections().size(), 1);
-  QCOMPARE(originalView->extraSelections().first().cursor.selectedText(), QStringLiteral("text"));
+  QCOMPARE(originalView->extraSelections().size(), 0);
   QCOMPARE(alternativeView->extraSelections().size(), 1);
   QCOMPARE(alternativeView->extraSelections().first().cursor.selectedText(), QStringLiteral("different"));
 }

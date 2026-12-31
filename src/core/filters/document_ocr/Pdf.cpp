@@ -56,6 +56,10 @@ void drawTextLayer(QPainter& painter, const Page& page) {
 
 bool exportPagePdf(const QString& path, const QImage& raster, const Page& page, int dpi, QString& error) {
   error.clear();
+  if (unresolvedOcrCorrections(page) > 0) {
+    error = QStringLiteral("Cannot export: approved OCR corrections cannot be matched to the selected output.");
+    return false;
+  }
   if (raster.isNull() || dpi <= 0 || raster.dotsPerMeterX() <= 0 || raster.dotsPerMeterY() <= 0) {
     error = QStringLiteral("Cannot export a page without a raster and positive resolution.");
     return false;

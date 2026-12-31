@@ -153,6 +153,28 @@ TEST_CASE("Processed pages can be exported as a multi-page PDF", "[processed-pag
         == pdf.mid(secondMediaBox, secondMediaBoxEnd - secondMediaBox));
 }
 
+TEST_CASE("Multi-page PDF preserves the destination when an OCR correction is unresolved", "[processed-pages-export]") {
+  ExportFixture fixture;
+  fixture.addPage(QStringLiteral("/input/page1.tif"), qRgb(40, 100, 160));
+  const PageInfo second = fixture.addPage(QStringLiteral("/input/page2.tif"), qRgb(160, 100, 40));
+  const QString pdfPath = QDir(fixture.tempDir.path()).filePath(QStringLiteral("pages.pdf"));
+  QFile existing(pdfPath);
+  REQUIRE(existing.open(QIODevice::WriteOnly));
+  REQUIRE(existing.write("original") == 8);
+  existing.close();
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.corrections.append({page.geometryKey, QRect(1, 1, 10, 10), QStringLiteral("corrected")});
+  const auto provider = [&](const PageId& id) -> std::optional<document_ocr::Page> {
+    return id == second.id() ? std::optional<document_ocr::Page>(page) : std::nullopt;
+  };
+  QString error;
+  CHECK_FALSE(ProcessedPagesExporter::exportPdf(fixture.pages, fixture.generator, pdfPath, provider, {}, &error));
+  CHECK(error.contains(QStringLiteral("corrections")));
+  REQUIRE(existing.open(QIODevice::ReadOnly));
+  CHECK(existing.readAll() == QByteArrayLiteral("original"));
+}
+
 TEST_CASE("PDF export preserves different page dimensions", "[processed-pages-export]") {
   ExportFixture fixture;
   fixture.addPage(QStringLiteral("/input/page1.tif"), qRgb(40, 100, 160), QSize(20, 30));

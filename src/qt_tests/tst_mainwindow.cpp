@@ -1958,14 +1958,13 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
     QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
     const auto afterLaterEngine = window.m_stages->documentOcrFilter()->pageData(ocrPageId);
     QVERIFY(afterLaterEngine);
-    QCOMPARE(afterLaterEngine->paragraphs.first().lines.first().words.first().text, QStringLiteral("alternativa"));
+    QCOMPARE(afterLaterEngine->paragraphs.first().lines.first().words.first().text, QStringLiteral("wrong"));
     QCOMPARE(afterLaterEngine->modelResults.at(QStringLiteral("tesseract"))
                  .paragraphs.first()
                  .lines.first()
                  .words.first()
                  .text,
              QStringLiteral("wrong"));
-    QVERIFY(window.m_documentOcrChandraLastCompletion.contains(QStringLiteral("Applied 1")));
     document_ocr::Page restorePage = *withChandra;
     restorePage.revision = afterLaterEngine->revision;
     editor()->edited(restorePage);
@@ -2209,7 +2208,7 @@ void TestMainWindowAsync::documentOcrCancellation_data() {
   QTest::addColumn<QString>("buttonName");
   QTest::addColumn<QString>("modelId");
   QTest::newRow("tesseract") << int(document_ocr::OutputModel::Tesseract) << QStringLiteral("documentOcrRecognizePage")
-                            << QStringLiteral("tesseract");
+                             << QStringLiteral("tesseract");
   QTest::newRow("doctr") << int(document_ocr::OutputModel::DocTR) << QStringLiteral("documentOcrRecognizeDoctr")
                          << QStringLiteral("doctr");
   QTest::newRow("pero") << int(document_ocr::OutputModel::Pero) << QStringLiteral("documentOcrRecognizePero")
@@ -2390,9 +2389,8 @@ void TestMainWindowAsync::documentOcrCancellation() {
   QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
   QPointer<document_ocr::Editor> oldEditor(window.findChild<document_ocr::Editor*>());
   window.openProject(projectPath);
-  QTRY_VERIFY_WITH_TIMEOUT(oldEditor.isNull() && !window.m_waitingForCancelledTasks
-                               && window.m_workerThreadPool->isIdle(),
-                           20000);
+  QTRY_VERIFY_WITH_TIMEOUT(
+      oldEditor.isNull() && !window.m_waitingForCancelledTasks && window.m_workerThreadPool->isIdle(), 20000);
   const PageId reopenedFirst = window.newPageSelectionAccessor().allPages().pageAt(0).id();
   const auto persisted = window.m_stages->documentOcrFilter()->pageData(reopenedFirst);
   QVERIFY(persisted && persisted->modelResults.count(modelId) == 1);

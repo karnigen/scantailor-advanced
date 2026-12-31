@@ -84,6 +84,7 @@ std::optional<ConsensusReading> resolveConsensusReading(const QStringList& readi
                                                         const QStringList& contextBefore,
                                                         const QStringList& contextAfter,
                                                         const QString& chandraMarkdown);
+QStringList alignChandraWords(const QStringList& outputWords, const QString& markdown);
 
 struct UncertainReading {
   QString bestReading;
@@ -116,6 +117,12 @@ struct OcrModelResult {
   int premiumRequestCost = 0;
 };
 
+struct OcrCorrection {
+  QByteArray geometryKey;
+  QRect box;
+  QString text;
+};
+
 struct Page {
   qint64 revision = 0;
   QList<Paragraph> paragraphs;
@@ -126,6 +133,7 @@ struct Page {
   int rasterDpiY = 0;
   RecognitionStatistics recognitionStatistics;
   std::map<QString, OcrModelResult> modelResults;
+  QList<OcrCorrection> corrections;
   std::map<QString, OcrAttemptStatus> modelAttempts;
   std::optional<OutputModel> outputModel;
   OcrAttemptStatus lastOcrAttempt = OcrAttemptStatus::NotAttempted;
@@ -140,7 +148,10 @@ bool hasModelText(const Page& page, const QString& model);
 OcrAttemptStatus modelAttemptStatus(const Page& page, const QString& model);
 void setModelAttemptStatus(Page& page, const QString& model, OcrAttemptStatus status);
 OutputModel outputModelForPage(const Page& page);
-const QList<Paragraph>& outputParagraphs(const Page& page);
+QList<Paragraph> outputParagraphs(const Page& page);
+int unresolvedOcrCorrections(const Page& page);
+QList<int> unresolvedOcrCorrectionIndexes(const Page& page);
+bool correctOutputWord(Page& page, int paragraph, int line, int word, const QString& text, const QByteArray& geometry);
 bool hasCurrentOutputText(const Page& page);
 void updateOcrStaleness(Page& page, const QByteArray& geometryKey);
 int applyOcrMajority(Page& page, const QByteArray& geometryKey);

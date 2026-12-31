@@ -335,6 +335,14 @@ bool ProcessedPagesExporter::exportPdf(const PageSequence& pages,
       const QRectF pageRect = writer.pageLayout().paintRectPixels(writer.resolution());
       painter.drawImage(pageRect, image);
       const std::optional<document_ocr::Page> ocrPage = ocrPageProvider ? ocrPageProvider(page.id()) : std::nullopt;
+      if (ocrPage && document_ocr::unresolvedOcrCorrections(*ocrPage) > 0) {
+        painter.end();
+        file.cancelWriting();
+        setError(errorMessage, QStringLiteral("Cannot export %1: approved OCR corrections cannot be matched to the "
+                                              "selected OCR output.")
+                                   .arg(core::toQString(page.imageId().filePath())));
+        return false;
+      }
       if (ocrPage && document_ocr::hasCurrentOutputText(*ocrPage)) {
         const Dpi sourceDpi = page.metadata().dpi();
         const int projectDpi = std::max(sourceDpi.horizontal(), sourceDpi.vertical());
