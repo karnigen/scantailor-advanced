@@ -3,9 +3,11 @@
 
 #include "Model.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
+#include <vector>
 
 #include <QHash>
 #include <QRegularExpression>
@@ -71,11 +73,13 @@ std::optional<QString> majorityReplacement(const QString& original,
          + (source.suffix.isEmpty() ? suffix : source.suffix);
 }
 
-QStringList markdownWords(QString markdown) {
+QStringList markdownWords(QString markdown, bool preservePunctuation = false) {
   markdown.remove(QRegularExpression(QStringLiteral("!\\[[^\\]]*\\]\\([^)]*\\)")));
   markdown.replace(QRegularExpression(QStringLiteral("\\[([^\\]]+)\\]\\([^)]*\\)")), QStringLiteral("\\1"));
   markdown.replace(QRegularExpression(QStringLiteral("<[^>]*>")), QStringLiteral(" "));
-  const QRegularExpression words(QStringLiteral("[\\p{L}\\p{N}]+(?:°[\\p{L}\\p{N}]+)?(?:['’\\-][\\p{L}\\p{N}]+)*"));
+  const QRegularExpression words(
+      preservePunctuation ? QStringLiteral("[\\p{L}\\p{N}]+(?:°[\\p{L}\\p{N}]+)?(?:['’\\-][\\p{L}\\p{N}]+)*[.,!?;:]*")
+                          : QStringLiteral("[\\p{L}\\p{N}]+(?:°[\\p{L}\\p{N}]+)?(?:['’\\-][\\p{L}\\p{N}]+)*"));
   QStringList result;
   auto match = words.globalMatch(markdown);
   while (match.hasNext()) {
@@ -620,6 +624,98 @@ QStringList alignChandraWords(const QStringList& outputWords, const QString& mar
   return aligned;
 }
 
+QList<ChandraGroupReading> alignChandraGroups(const QStringList& outputWords, const QString& markdown, bool* tooLarge) {
+  if (tooLarge) {
+    *tooLarge = false;
+  }
+  struct Candidate {
+    int start;
+    int count;
+    int left;
+    int right;
+    int score;
+    QString text;
+  };
+  const QStringList words = markdownWords(markdown, true);
+  const auto contextKey = [](const QString& left, const QString& right) {
+    const QString a = normalizedWord(left);
+    const QString b = normalizedWord(right);
+    return a.isEmpty() || b.isEmpty() ? QString() : a + QChar(0) + b;
+  };
+  QHash<QString, QList<std::pair<int, int>>> contexts;
+  for (int left = 0; left < words.size(); ++left) {
+    for (int gap = 1; gap <= 3 && left + gap + 1 < words.size(); ++gap) {
+      const int right = left + gap + 1;
+      const QString key = contextKey(words[left], words[right]);
+      if (!key.isEmpty()) {
+        contexts[key].append({left, right});
+      }
+    }
+  }
+  std::vector<Candidate> candidates;
+  qint64 examined = 0;
+  for (int start = 1; start + 1 < outputWords.size(); ++start) {
+    for (int count = 1; count <= 3 && start + count < outputWords.size(); ++count) {
+      const QString key = contextKey(outputWords[start - 1], outputWords[start + count]);
+      if (key.isEmpty()) {
+        continue;
+      }
+      for (const auto& [left, right] : contexts.value(key)) {
+        if (++examined > 2000000 || candidates.size() >= 2048) {
+          if (tooLarge) {
+            *tooLarge = true;
+          }
+          return {};
+        }
+        if (right - left - 1 == count) {
+          continue;
+        }
+        int score = 2;
+        for (int offset = 2; offset <= 3 && start >= offset && left >= offset - 1; ++offset) {
+          if (normalizedWord(outputWords[start - offset]) != normalizedWord(words[left - offset + 1])) {
+            break;
+          }
+          ++score;
+        }
+        for (int offset = 1;
+             offset <= 2 && start + count + offset < outputWords.size() && right + offset < words.size(); ++offset) {
+          if (normalizedWord(outputWords[start + count + offset]) != normalizedWord(words[right + offset])) {
+            break;
+          }
+          ++score;
+        }
+        const QString candidate = words.mid(left + 1, right - left - 1).join(QLatin1Char(' '));
+        if (outputWords.mid(start, count).join(QLatin1Char(' ')) != candidate) {
+          candidates.push_back({start, count, left, right, score, candidate});
+        }
+      }
+    }
+  }
+  QList<ChandraGroupReading> result;
+  for (int i = 0; i < int(candidates.size()); ++i) {
+    const auto& candidate = candidates[std::size_t(i)];
+    bool unique = true;
+    for (int j = 0; j < int(candidates.size()); ++j) {
+      if (i == j) {
+        continue;
+      }
+      const auto& other = candidates[std::size_t(j)];
+      const bool overlaps
+          = candidate.start < other.start + other.count && other.start < candidate.start + candidate.count;
+      const bool sharedChandra = candidate.left + 1 < other.right && other.left + 1 < candidate.right;
+      if ((overlaps || sharedChandra)
+          && (other.score > candidate.score || (other.score == candidate.score && other.count <= candidate.count))) {
+        unique = false;
+        break;
+      }
+    }
+    if (unique) {
+      result.append({candidate.start, candidate.count, candidate.text});
+    }
+  }
+  return result;
+}
+
 int applyOcrMajority(Page& page, const QByteArray& geometryKey) {
   if (geometryKey.isEmpty() || page.confirmed || page.stale || page.geometryKey != geometryKey
       || !page.model.startsWith(QStringLiteral("tesseract")) || outputModelForPage(page) != OutputModel::Tesseract) {
@@ -837,7 +933,12 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
       }
     }
   }
-  std::vector<int> matches(page.corrections.size(), -1);
+  struct Match {
+    int start = -1;
+    int count = 0;
+    QRect box;
+  };
+  std::vector<Match> matches(page.corrections.size());
   std::vector<int> claimed(words.size(), 0);
   const QByteArray geometry = outputGeometryKey(page);
   if (double(page.corrections.size()) * (double(words.size()) + page.corrections.size()) > 20000000) {
@@ -861,49 +962,93 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
     if (geometry.isEmpty() || correction.geometryKey != geometry) {
       continue;
     }
-    int match = -1;
+    Match match;
     bool ambiguous = false;
     for (int w = 0; w < int(words.size()); ++w) {
-      const auto [anchorCoverage, wordCoverage] = coverage(correction.box, words[w].box);
-      if (anchorCoverage >= 0.8 && wordCoverage >= 0.8) {
-        if (match >= 0) {
+      QRect groupBox;
+      const int maxCount = correction.group ? 3 : 1;
+      for (int count = 1; count <= maxCount && w + count <= int(words.size()); ++count) {
+        const auto& position = words[std::size_t(w + count - 1)];
+        if (position.paragraph != words[std::size_t(w)].paragraph || position.line != words[std::size_t(w)].line
+            || position.word != words[std::size_t(w)].word + count - 1) {
+          break;
+        }
+        groupBox = groupBox.united(position.box);
+        const auto [anchorCoverage, wordCoverage] = coverage(correction.box, groupBox);
+        if (anchorCoverage >= 0.8 && wordCoverage >= 0.8) {
+          if (match.start >= 0) {
+            ambiguous = true;
+            break;
+          }
+          match = {w, count, groupBox};
+        }
+      }
+      if (ambiguous) {
+        break;
+      }
+    }
+    if (!ambiguous && match.start >= 0) {
+      for (int w = 0; w < int(words.size()); ++w) {
+        if (w >= match.start && w < match.start + match.count) {
+          continue;
+        }
+        const auto [anchorCoverage, wordCoverage] = coverage(correction.box, words[std::size_t(w)].box);
+        if (anchorCoverage >= 0.05 && wordCoverage >= 0.5) {
           ambiguous = true;
           break;
         }
-        match = w;
-      } else if (anchorCoverage >= 0.05 && wordCoverage >= 0.5) {
-        ambiguous = true;
       }
     }
-    if (!ambiguous && match >= 0) {
+    if (!ambiguous && match.start >= 0) {
       for (int other = 0; other < page.corrections.size(); ++other) {
         if (other == c || page.corrections[other].geometryKey != geometry) {
           continue;
         }
-        const auto [wordCoverage, anchorCoverage] = coverage(words[match].box, page.corrections[other].box);
+        const auto [wordCoverage, anchorCoverage] = coverage(match.box, page.corrections[other].box);
         if (wordCoverage >= 0.2 && anchorCoverage >= 0.5) {
           ambiguous = true;
           break;
         }
       }
     }
-    if (!ambiguous && match >= 0) {
+    if (!ambiguous && match.start >= 0) {
       matches[c] = match;
-      ++claimed[std::size_t(match)];
+      for (int w = match.start; w < match.start + match.count; ++w) {
+        ++claimed[std::size_t(w)];
+      }
     }
   }
   int unresolved = 0;
+  std::vector<int> resolved;
   for (int c = 0; c < page.corrections.size(); ++c) {
-    const int match = matches[c];
-    if (match < 0 || claimed[std::size_t(match)] != 1) {
+    const Match& match = matches[std::size_t(c)];
+    bool unique = match.start >= 0;
+    for (int w = match.start; unique && w < match.start + match.count; ++w) {
+      unique = claimed[std::size_t(w)] == 1;
+    }
+    if (!unique) {
       ++unresolved;
       if (unresolvedIndexes) {
         unresolvedIndexes->append(c);
       }
       continue;
     }
-    const auto& position = words[std::size_t(match)];
-    paragraphs[position.paragraph].lines[position.line].words[position.word].text = page.corrections[c].text;
+    resolved.push_back(c);
+  }
+  std::sort(resolved.begin(), resolved.end(),
+            [&matches](int a, int b) { return matches[std::size_t(a)].start > matches[std::size_t(b)].start; });
+  for (const int c : resolved) {
+    const Match& match = matches[std::size_t(c)];
+    const auto& position = words[std::size_t(match.start)];
+    auto& lineWords = paragraphs[position.paragraph].lines[position.line].words;
+    lineWords[position.word].text = page.corrections[c].text;
+    if (match.count > 1) {
+      lineWords[position.word].box = match.box;
+      lineWords[position.word].confidence.reset();
+      for (int w = match.count - 1; w > 0; --w) {
+        lineWords.removeAt(position.word + w);
+      }
+    }
   }
   return {std::move(paragraphs), unresolved};
 }
@@ -929,17 +1074,32 @@ bool correctOutputWord(Page& page,
                        const int word,
                        const QString& text,
                        const QByteArray& geometry) {
-  if (page.confirmed || page.stale || geometry.isEmpty() || outputGeometryKey(page) != geometry || text.isEmpty()) {
+  return correctOutputGroup(page, paragraph, line, word, 1, text, geometry);
+}
+
+bool correctOutputGroup(Page& page,
+                        const int paragraph,
+                        const int line,
+                        const int word,
+                        const int count,
+                        const QString& text,
+                        const QByteArray& geometry) {
+  if (page.confirmed || page.stale || geometry.isEmpty() || outputGeometryKey(page) != geometry
+      || text.trimmed().isEmpty() || text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'))) {
     return false;
   }
-  const auto& paragraphs = uncorrectedOutputParagraphs(page);
+  const auto paragraphs = outputParagraphs(page);
   if (paragraph < 0 || paragraph >= paragraphs.size() || line < 0 || line >= paragraphs[paragraph].lines.size()
-      || word < 0 || word >= paragraphs[paragraph].lines[line].words.size()) {
+      || word < 0 || count < 1 || count > 3 || word > paragraphs[paragraph].lines[line].words.size() - count) {
     return false;
   }
-  const QRect box = paragraphs[paragraph].lines[line].words[word].box;
-  if (box.isEmpty()) {
-    return false;
+  QRect box;
+  for (int i = 0; i < count; ++i) {
+    const QRect part = paragraphs[paragraph].lines[line].words[word + i].box;
+    if (part.isEmpty()) {
+      return false;
+    }
+    box = box.united(part);
   }
   int existing = -1;
   for (int i = 0; i < page.corrections.size(); ++i) {
@@ -947,8 +1107,8 @@ bool correctOutputWord(Page& page,
     const QRect overlap = correction.box.intersected(box);
     if (correction.geometryKey == geometry && !overlap.isEmpty()) {
       const double area = double(overlap.width()) * overlap.height();
-      if (area >= 0.5 * double(box.width()) * box.height()
-          && area >= 0.5 * double(correction.box.width()) * correction.box.height()) {
+      if (area >= 0.8 * double(box.width()) * box.height()
+          && area >= 0.8 * double(correction.box.width()) * correction.box.height()) {
         if (existing >= 0) {
           return false;
         }
@@ -956,15 +1116,26 @@ bool correctOutputWord(Page& page,
       }
     }
   }
+  const bool multipleWords
+      = std::any_of(text.cbegin(), text.cend(), [](QChar character) { return character.isSpace(); });
   if (existing >= 0) {
-    if (page.corrections[existing].text == text || unresolvedOcrCorrectionIndexes(page).contains(existing)) {
+    const QList<int> previousUnresolved = unresolvedOcrCorrectionIndexes(page);
+    if (count > 1 || page.corrections[existing].text == text || previousUnresolved.contains(existing)) {
       return false;
     }
+    const OcrCorrection previous = page.corrections[existing];
     page.corrections[existing].text = text;
+    page.corrections[existing].group = previous.group || multipleWords;
+    for (const int index : unresolvedOcrCorrectionIndexes(page)) {
+      if (!previousUnresolved.contains(index)) {
+        page.corrections[existing] = previous;
+        return false;
+      }
+    }
     return true;
   }
   const QList<int> previousUnresolved = unresolvedOcrCorrectionIndexes(page);
-  page.corrections.append({geometry, box, text});
+  page.corrections.append({geometry, box, text, count > 1 || multipleWords});
   for (const int index : unresolvedOcrCorrectionIndexes(page)) {
     if (index == page.corrections.size() - 1 || !previousUnresolved.contains(index)) {
       page.corrections.removeLast();
@@ -1104,6 +1275,9 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
     for (const auto& entry : page.corrections) {
       auto correction = boxElement(doc, "correction", entry.box);
       correction.setAttribute("geometry", QString::fromLatin1(entry.geometryKey));
+      if (entry.group) {
+        correction.setAttribute("group", 1);
+      }
       correction.appendChild(doc.createTextNode(entry.text));
       corrections.appendChild(correction);
     }
@@ -1207,7 +1381,8 @@ std::optional<Page> fromXml(const QDomElement& root) {
   for (auto element = corrections.firstChildElement("correction"); !element.isNull();
        element = element.nextSiblingElement("correction")) {
     OcrCorrection correction{element.attribute("geometry").toLatin1(), readBox(element), element.text()};
-    if (correction.geometryKey.isEmpty() || correction.box.isEmpty() || correction.text.isEmpty()) {
+    if (correction.geometryKey.isEmpty() || correction.box.isEmpty() || correction.text.isEmpty()
+        || (element.hasAttribute("group") && !readBoolAttribute(element, "group", correction.group))) {
       return std::nullopt;
     }
     page.corrections.append(std::move(correction));

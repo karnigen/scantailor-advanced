@@ -132,6 +132,92 @@ TEST_CASE("OCR consensus does not treat a tie as a majority", "[document-ocr]") 
   CHECK(alignChandraWords({"before", "wrong", "after"}, "before right after before other after")[1].isEmpty());
 }
 
+TEST_CASE("Chandra context suggests a whole split OCR reading without losing punctuation", "[document-ocr]") {
+  using namespace document_ocr;
+  const QStringList words{"páru", "do", "teplot", "500", "C.", "Výhodou", "je", "nízký"};
+  const auto groups = alignChandraGroups(words, "páru do teplot 500°C. Výhodou je nízký");
+  REQUIRE(groups.size() == 1);
+  CHECK(groups[0].start == 3);
+  CHECK(groups[0].count == 2);
+  CHECK(groups[0].text == QStringLiteral("500°C."));
+  const auto expanded = alignChandraGroups({"the", "word", "NewYork", "today", "is"}, "the word New York today is");
+  REQUIRE(expanded.size() == 1);
+  CHECK(expanded[0].start == 2);
+  CHECK(expanded[0].count == 1);
+  CHECK(expanded[0].text == QStringLiteral("New York"));
+  CHECK(
+      alignChandraGroups({"do", "teplot", "500", "C.", "Výhodou"}, "do teplot 500°C. Výhodou do teplot 600°C. Výhodou")
+          .isEmpty());
+  CHECK(alignChandraGroups({"500", "C.", "Výhodou"}, "500°C. Výhodou").isEmpty());
+  CHECK(
+      alignChandraGroups({"páru", "do", "teplot", "500", "C.", "Výhodou"}, "páru do teplot 500 C. Výhodou").isEmpty());
+}
+
+TEST_CASE("Grouped OCR corrections survive persistence and different segmentation", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.rasterSize = QSize(200, 40);
+  Paragraph paragraph;
+  paragraph.box = QRect(0, 0, 200, 40);
+  paragraph.lines.append(Line{paragraph.box,
+                              0,
+                              0,
+                              {{"teplot", QRect(0, 5, 25, 20)},
+                               {"500", QRect(30, 5, 30, 20)},
+                               {"C.", QRect(62, 5, 10, 20)},
+                               {"Výhodou", QRect(80, 5, 45, 20)}}});
+  page.paragraphs = {paragraph};
+  OcrModelResult doctr;
+  doctr.model = QStringLiteral("doctr");
+  doctr.geometryKey = page.geometryKey;
+  doctr.paragraphs = {paragraph};
+  auto& doctrWords = doctr.paragraphs[0].lines[0].words;
+  doctrWords[1] = {QStringLiteral("incorrect"), QRect(30, 5, 42, 20)};
+  doctrWords.removeAt(2);
+  page.modelResults.emplace(doctr.model, doctr);
+  REQUIRE(correctOutputGroup(page, 0, 0, 1, 2, QStringLiteral("500°C."), page.geometryKey));
+  REQUIRE(page.corrections.size() == 1);
+  CHECK(page.corrections[0].group);
+  REQUIRE(outputParagraphs(page)[0].lines[0].words.size() == 3);
+  CHECK(outputParagraphs(page)[0].lines[0].words[1].text == QStringLiteral("500°C."));
+  CHECK(page.paragraphs[0].lines[0].words.size() == 4);
+  REQUIRE(correctOutputWord(page, 0, 0, 1, QStringLiteral("500°C!"), page.geometryKey));
+  REQUIRE(page.corrections.size() == 1);
+  REQUIRE(correctOutputWord(page, 0, 0, 2, QStringLiteral("Benefit"), page.geometryKey));
+  CHECK(outputParagraphs(page)[0].lines[0].words[2].text == QStringLiteral("Benefit"));
+
+  QDomDocument doc;
+  const auto restored = fromXml(toXml(page, doc));
+  REQUIRE(restored);
+  CHECK(restored->corrections[0].group);
+  CHECK(outputParagraphs(*restored)[0].lines[0].words[1].text == QStringLiteral("500°C!"));
+  Page switched = *restored;
+  switched.outputModel = OutputModel::DocTR;
+  CHECK(unresolvedOcrCorrections(switched) == 0);
+  CHECK(outputParagraphs(switched)[0].lines[0].words[1].text == QStringLiteral("500°C!"));
+  CHECK(outputParagraphs(switched)[0].lines[0].words[2].text == QStringLiteral("Benefit"));
+  switched.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words[1].box = QRect(30, 5, 80, 20);
+  CHECK(unresolvedOcrCorrections(switched) > 0);
+  CHECK_FALSE(correctOutputGroup(page, 0, 0, 2, 2, QStringLiteral("bad"), page.geometryKey));
+
+  Page expanded = *restored;
+  expanded.corrections.clear();
+  expanded.outputModel = OutputModel::DocTR;
+  REQUIRE(correctOutputGroup(expanded, 0, 0, 1, 1, QStringLiteral("five hundred"), page.geometryKey));
+  CHECK(expanded.corrections[0].group);
+  expanded.outputModel = OutputModel::Tesseract;
+  CHECK(unresolvedOcrCorrections(expanded) == 0);
+  CHECK(outputParagraphs(expanded)[0].lines[0].words[1].text == QStringLiteral("five hundred"));
+
+  Page conflict = page;
+  conflict.corrections.clear();
+  REQUIRE(correctOutputWord(conflict, 0, 0, 1, QStringLiteral("500"), page.geometryKey));
+  CHECK_FALSE(correctOutputGroup(conflict, 0, 0, 1, 2, QStringLiteral("500°C."), page.geometryKey));
+  REQUIRE(conflict.corrections.size() == 1);
+  CHECK(outputParagraphs(conflict)[0].lines[0].words[1].text == QStringLiteral("500"));
+}
+
 TEST_CASE("Document OCR applies only unambiguous majority readings without overwriting edits", "[document-ocr]") {
   using namespace document_ocr;
   const QByteArray geometry = QByteArrayLiteral("current");

@@ -85,6 +85,14 @@ std::optional<ConsensusReading> resolveConsensusReading(const QStringList& readi
                                                         const QStringList& contextAfter,
                                                         const QString& chandraMarkdown);
 QStringList alignChandraWords(const QStringList& outputWords, const QString& markdown);
+struct ChandraGroupReading {
+  int start = 0;
+  int count = 0;
+  QString text;
+};
+QList<ChandraGroupReading> alignChandraGroups(const QStringList& outputWords,
+                                              const QString& markdown,
+                                              bool* tooLarge = nullptr);
 
 struct UncertainReading {
   QString bestReading;
@@ -121,6 +129,7 @@ struct OcrCorrection {
   QByteArray geometryKey;
   QRect box;
   QString text;
+  bool group = false;
 };
 
 struct Page {
@@ -152,6 +161,13 @@ QList<Paragraph> outputParagraphs(const Page& page);
 int unresolvedOcrCorrections(const Page& page);
 QList<int> unresolvedOcrCorrectionIndexes(const Page& page);
 bool correctOutputWord(Page& page, int paragraph, int line, int word, const QString& text, const QByteArray& geometry);
+bool correctOutputGroup(Page& page,
+                        int paragraph,
+                        int line,
+                        int word,
+                        int count,
+                        const QString& text,
+                        const QByteArray& geometry);
 bool hasCurrentOutputText(const Page& page);
 void updateOcrStaleness(Page& page, const QByteArray& geometryKey);
 int applyOcrMajority(Page& page, const QByteArray& geometryKey);

@@ -210,4 +210,13 @@ TEST_CASE("Searchable page PDF uses the selected OCR result", "[document-ocr-pdf
   const QByteArray corrected = runPoppler(textTool, {"-enc", "UTF-8", path, "-"});
   CHECK(corrected.contains("ApprovedCorrection"));
   CHECK_FALSE(corrected.contains("DocTRResult"));
+
+  page.corrections.clear();
+  page.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words
+      = {{QStringLiteral("500"), QRect(50, 140, 180, 40)}, {QStringLiteral("C."), QRect(230, 140, 70, 40)}};
+  REQUIRE(document_ocr::correctOutputGroup(page, 0, 0, 0, 2, QStringLiteral("500°C."), page.geometryKey));
+  REQUIRE(document_ocr::exportPagePdf(path, raster, page, 300, error));
+  const QByteArray grouped = runPoppler(textTool, {"-enc", "UTF-8", path, "-"});
+  CHECK(grouped.contains(QStringLiteral("500°C.").toUtf8()));
+  CHECK_FALSE(grouped.contains(" C."));
 }

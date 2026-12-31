@@ -182,6 +182,11 @@ marked in the list and can be revisited.
 Chandra Markdown can contribute only where its words are unambiguously matched
 using surrounding context. Unverified or externally modified Markdown is
 displayed but does not contribute to suggestions.
+When the engines split text differently, a unique context match can suggest a
+whole group, for example replacing `500 C.` with `500°C.`. The displayed crop
+and reading cover the whole group; approval is still required. Group matching
+is limited to up to three words within a single OCR line and needs matching
+context on both sides.
 
 Approved corrections are saved separately from the original engine results
 and apply to the selected PDF output, including after switching engines. The

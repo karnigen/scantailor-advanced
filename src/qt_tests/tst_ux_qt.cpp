@@ -1060,6 +1060,67 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QVERIFY(unmatchedIssues && unmatchedCrop && unmatchedIssues->count() > 0);
   unmatchedIssues->setCurrentRow(unmatchedIssues->count() - 1);
   QCOMPARE(unmatchedCrop->text(), QStringLiteral("The scan crop is unavailable."));
+
+  document_ocr::Editor groupEditor;
+  QImage groupImage(320, 40, QImage::Format_RGB32);
+  groupImage.fill(Qt::white);
+  document_ocr::Page groupPage;
+  groupPage.geometryKey = page.geometryKey;
+  document_ocr::Paragraph groupParagraph;
+  groupParagraph.box = groupImage.rect();
+  groupParagraph.lines.append(document_ocr::Line{groupImage.rect(),
+                                                 0,
+                                                 0,
+                                                 {{"páru", QRect(5, 5, 30, 20)},
+                                                  {"do", QRect(40, 5, 20, 20)},
+                                                  {"teplot", QRect(65, 5, 40, 20)},
+                                                  {"500", QRect(110, 5, 30, 20)},
+                                                  {"C.", QRect(142, 5, 10, 20)},
+                                                  {"Výhodou", QRect(160, 5, 50, 20)},
+                                                  {"je", QRect(215, 5, 15, 20)},
+                                                  {"nízký", QRect(235, 5, 35, 20)}}});
+  groupPage.paragraphs = {groupParagraph};
+  document_ocr::OcrModelResult groupTesseract;
+  groupTesseract.model = QStringLiteral("tesseract");
+  groupTesseract.geometryKey = page.geometryKey;
+  groupTesseract.paragraphs = groupPage.paragraphs;
+  groupPage.modelResults.emplace(groupTesseract.model, groupTesseract);
+  const QString groupMarkdown = QStringLiteral("páru do teplot 500°C. Výhodou je nízký");
+  document_ocr::OcrModelResult groupChandra;
+  groupChandra.model = QStringLiteral("chandra");
+  groupChandra.geometryKey = page.geometryKey;
+  groupChandra.markdown = groupMarkdown;
+  groupPage.modelResults.emplace(groupChandra.model, groupChandra);
+  const QString groupPath = temporaryDirectory.filePath(QStringLiteral("group.md"));
+  QFile groupFile(groupPath);
+  QVERIFY(groupFile.open(QIODevice::WriteOnly));
+  QCOMPARE(groupFile.write(groupMarkdown.toUtf8()), qint64(groupMarkdown.toUtf8().size()));
+  groupFile.close();
+  document_ocr::Page groupChanged;
+  connect(&groupEditor, &document_ocr::Editor::edited, &groupEditor,
+          [&](const document_ocr::Page& changed) { groupChanged = changed; });
+  groupEditor.display(groupImage, groupPage, groupPage.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {},
+                      groupPath);
+  groupEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* groupDialog = groupEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(groupDialog);
+  auto* groupIssues = groupDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* groupReadings = groupDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  auto* groupApply = groupDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(groupIssues && groupReadings && groupApply);
+  QCOMPARE(groupIssues->count(), 1);
+  QVERIFY(groupIssues->currentItem());
+  QCOMPARE(groupIssues->currentItem()->text(), QStringLiteral("500 C."));
+  const int groupReading = groupReadings->findData(QStringLiteral("500°C."));
+  QVERIFY(groupReading > 0);
+  groupReadings->setCurrentIndex(groupReading);
+  QVERIFY(groupApply->isEnabled());
+  groupApply->click();
+  QCOMPARE(groupChanged.corrections.size(), 1);
+  const auto groupOutput = document_ocr::outputParagraphs(groupChanged);
+  QCOMPARE(groupOutput[0].lines[0].words[3].text, QStringLiteral("500°C."));
+  QCOMPARE(groupOutput[0].lines[0].words[4].text, QStringLiteral("Výhodou"));
+  QCOMPARE(groupChanged.paragraphs[0].lines[0].words[4].text, QStringLiteral("C."));
 }
 
 void TestUxQt::testDocumentOcrAllowsDoctrWithoutTesseract() {

@@ -1059,6 +1059,8 @@ class Editor::Impl {
       QRect box;
       QString label;
       int correctionIndex = -1;
+      int outputCount = 1;
+      QString chandraText{};
     };
     std::vector<WordPosition> positions;
     const auto& output = outputParagraphs(page);
@@ -1081,6 +1083,26 @@ class Editor::Impl {
     const bool outputCurrent = !page.stale && !geometryKey.isEmpty() && outputGeometry == geometryKey;
     const QStringList chandraReadings
         = chandraCurrent && outputCurrent ? alignChandraWords(editedText.words, chandraMarkdown) : QStringList{};
+    bool groupTooLarge = false;
+    const auto chandraGroups = chandraCurrent && outputCurrent
+                                   ? alignChandraGroups(editedText.words, chandraMarkdown, &groupTooLarge)
+                                   : QList<ChandraGroupReading>{};
+    tooLarge = tooLarge || groupTooLarge;
+    std::vector<std::optional<ChandraGroupReading>> groups(editedText.words.size());
+    for (const auto& group : chandraGroups) {
+      const auto& first = positions[std::size_t(group.start)];
+      bool sameLine = true;
+      for (int j = 1; j < group.count; ++j) {
+        const auto& next = positions[std::size_t(group.start + j)];
+        if (next.paragraph != first.paragraph || next.line != first.line || next.word != first.word + j) {
+          sameLine = false;
+          break;
+        }
+      }
+      if (sameLine) {
+        groups[std::size_t(group.start)] = group;
+      }
+    }
     int compared = 0;
     if (outputCurrent) {
       for (const auto& model : models) {
@@ -1110,24 +1132,32 @@ class Editor::Impl {
       }
     }
     for (int i = 0; i < editedText.words.size(); ++i) {
+      const auto& group = groups[std::size_t(i)];
+      const int count = group ? group->count : 1;
       const bool chandraDifferent = i < chandraReadings.size() && !chandraReadings[i].isEmpty()
                                     && !resolveConsensusReading({editedText.words[i], chandraReadings[i]}, {}, {}, {});
-      differences[std::size_t(i)] = differences[std::size_t(i)] || chandraDifferent;
+      differences[std::size_t(i)] = differences[std::size_t(i)] || chandraDifferent || group.has_value();
       if (differences[std::size_t(i)]) {
-        QString label = editedText.words[i];
+        QString label = editedText.words.mid(i, count).join(QLatin1Char(' '));
+        QRect issueBox;
+        for (int j = 0; j < count; ++j) {
+          issueBox = issueBox.united(editedText.boxes[i + j]);
+          differences[std::size_t(i + j)] = true;
+        }
         for (int c = 0; c < page.corrections.size(); ++c) {
           const auto& correction = page.corrections[c];
-          const QRect overlap = correction.box.intersected(editedText.boxes[i]);
+          const QRect overlap = correction.box.intersected(issueBox);
           const double area = double(overlap.width()) * overlap.height();
-          if (!unresolved.contains(c) && correction.text == editedText.words[i] && !overlap.isEmpty()
+          if (!unresolved.contains(c) && correction.text == label && !overlap.isEmpty()
               && area >= 0.8 * correction.box.width() * correction.box.height()
-              && area >= 0.8 * editedText.boxes[i].width() * editedText.boxes[i].height()) {
+              && area >= 0.8 * issueBox.width() * issueBox.height()) {
             label = tr("%1 (approved)").arg(label);
             break;
           }
         }
-        issues.push_back({positions[std::size_t(i)], i, editedText.boxes[i], label});
+        issues.push_back({positions[std::size_t(i)], i, issueBox, label, -1, count, group ? group->text : QString()});
       }
+      i += count - 1;
     }
     if (outputCurrent) {
       addHighlights(editedView, editedText, differences, QColor(QStringLiteral("#fff0a8")), editedHighlights);
@@ -1139,7 +1169,9 @@ class Editor::Impl {
     }
     if (tooLarge) {
       auto* warning
-          = new QLabel(tr("Some differences are not highlighted because too many word boxes need comparison."), dialog);
+          = new QLabel(tr("Some differences or Chandra suggestions are unavailable because the page is too large to "
+                          "compare safely."),
+                       dialog);
       warning->setObjectName(QStringLiteral("documentOcrComparisonWarning"));
       warning->setWordWrap(true);
       layout->addWidget(warning);
@@ -1190,10 +1222,8 @@ class Editor::Impl {
     const auto updateApply = [this, list, text, apply, remove, issues, outputCurrent] {
       const int row = list->currentRow();
       const QString value = text->text().trimmed();
-      const bool singleWord
-          = !value.isEmpty() && std::none_of(value.cbegin(), value.cend(), [](QChar c) { return c.isSpace(); });
       apply->setEnabled(outputCurrent && !page.confirmed && row >= 0 && row < int(issues.size())
-                        && issues[std::size_t(row)].outputIndex >= 0 && singleWord);
+                        && issues[std::size_t(row)].outputIndex >= 0 && !value.isEmpty());
       remove->setEnabled(!page.confirmed && row >= 0 && row < int(issues.size())
                          && issues[std::size_t(row)].correctionIndex >= 0);
     };
@@ -1257,7 +1287,8 @@ class Editor::Impl {
             }
             if (match >= 0 && !ambiguous) {
               for (int i = 0; i < editedText.boxes.size(); ++i) {
-                if (i != issue.outputIndex && overlapRatio(editedText.boxes[i], model.text.boxes[match]) >= 0.2) {
+                if ((i < issue.outputIndex || i >= issue.outputIndex + issue.outputCount)
+                    && overlapRatio(editedText.boxes[i], model.text.boxes[match]) >= 0.2) {
                   ambiguous = true;
                   break;
                 }
@@ -1273,8 +1304,10 @@ class Editor::Impl {
               model.view->setTextCursor(cursor);
             }
           }
-          if (issue.outputIndex < chandraReadings.size() && !chandraReadings[issue.outputIndex].isEmpty()) {
-            const QString chandra = chandraReadings[issue.outputIndex];
+          const QString chandra = !issue.chandraText.isEmpty()                 ? issue.chandraText
+                                  : issue.outputIndex < chandraReadings.size() ? chandraReadings[issue.outputIndex]
+                                                                               : QString();
+          if (!chandra.isEmpty()) {
             readings->addItem(tr("Chandra (context): %1").arg(chandra), chandra);
             votes.append(chandra);
           }
@@ -1291,7 +1324,8 @@ class Editor::Impl {
       if (row >= 0 && row < int(issues.size())) {
         const auto& issue = issues[std::size_t(row)];
         const auto& pos = issue.position;
-        if (correctOutputWord(page, pos.paragraph, pos.line, pos.word, text->text().trimmed(), geometryKey)) {
+        if (correctOutputGroup(page, pos.paragraph, pos.line, pos.word, issue.outputCount, text->text().trimmed(),
+                               geometryKey)) {
           changed();
           dialog->accept();
           compareResults(issue.outputIndex);
