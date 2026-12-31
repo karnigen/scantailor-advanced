@@ -67,6 +67,8 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
+#include <QScreen>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QSplitter>
@@ -83,6 +85,7 @@
 #include <QWidget>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <future>
@@ -840,6 +843,92 @@ void TestUxQt::testDocumentOcrComparisonIsReadOnly() {
   QVERIFY(!apply->isEnabled());
 }
 
+void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
+  document_ocr::Editor editor;
+  QImage image(100, 1000, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QRect box(5, 750, 80, 30);
+  document_ocr::Paragraph paragraph;
+  paragraph.box = image.rect();
+  for (int i = 0; i < 60; ++i) {
+    const QRect fillerBox(5, 5 + i * 12, 30, 8);
+    paragraph.lines.append(document_ocr::Line{fillerBox, 0, 0, {{"filler", fillerBox}}});
+  }
+  paragraph.lines.append(document_ocr::Line{
+      box, 0, 0, {{"do", QRect(5, 750, 20, 20)}, {"wrong", QRect(30, 750, 20, 20)}, {"vody", QRect(55, 750, 20, 20)}}});
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.paragraphs = {paragraph};
+  document_ocr::OcrModelResult tesseract;
+  tesseract.geometryKey = page.geometryKey;
+  tesseract.paragraphs = page.paragraphs;
+  page.modelResults.emplace(QStringLiteral("tesseract"), tesseract);
+  document_ocr::OcrModelResult doctr = tesseract;
+  doctr.paragraphs[0].lines[0].words[0].text = QStringLiteral("different");
+  page.modelResults.emplace(QStringLiteral("doctr"), doctr);
+  const QString markdown = QStringLiteral("noise recovered\r\n").repeated(80)
+                           + QStringLiteral("Do [recovered](https://example.invalid/recovered) vody.");
+  document_ocr::OcrModelResult chandra;
+  chandra.geometryKey = page.geometryKey;
+  chandra.markdown = markdown;
+  page.modelResults.emplace(QStringLiteral("chandra"), chandra);
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString path = directory.filePath(QStringLiteral("page.md"));
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  QCOMPARE(file.write(markdown.toUtf8()), qint64(markdown.toUtf8().size()));
+  file.close();
+
+  editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+  editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* chandraView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareChandra"));
+  auto* outputView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
+  auto* status = dialog->findChild<QLabel*>(QStringLiteral("documentOcrChandraStatus"));
+  QVERIFY(issues && chandraView && outputView && status);
+  QCOMPARE(issues->count(), 2);
+  QVERIFY(status->text().contains(QStringLiteral("Could not locate")));
+  QVERIFY(!chandraView->textCursor().hasSelection());
+  if (const QScreen* screen = dialog->screen()) {
+    const QSize available = screen->availableGeometry().size();
+    QVERIFY(dialog->width() <= available.width());
+    QVERIFY(dialog->height() <= available.height());
+    QVERIFY(dialog->width() >= std::min(1600, available.width() * 8 / 10));
+    QVERIFY(dialog->height() >= std::min(1000, available.height() * 8 / 10));
+  }
+  issues->setCurrentRow(1);
+  QCoreApplication::processEvents();
+  QCOMPARE(outputView->textCursor().selectedText(), QStringLiteral("wrong"));
+  QVERIFY(outputView->verticalScrollBar()->value() > 0);
+  QCOMPARE(chandraView->textCursor().selectedText(), QStringLiteral("recovered"));
+  QCOMPARE(chandraView->textCursor().selectionStart(),
+           int(chandraView->toPlainText().indexOf(QStringLiteral("[recovered]")) + 1));
+  QVERIFY(chandraView->verticalScrollBar()->value() > 0);
+  QVERIFY(!status->text().contains(QStringLiteral("Could not locate")));
+  issues->setCurrentRow(0);
+  QVERIFY(!chandraView->textCursor().hasSelection());
+  QVERIFY(status->text().contains(QStringLiteral("Could not locate")));
+
+  document_ocr::Editor initialEditor;
+  document_ocr::Page initialPage = page;
+  initialPage.modelResults.erase(QStringLiteral("doctr"));
+  initialEditor.display(image, initialPage, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+  initialEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* initialDialog = initialEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(initialDialog);
+  auto* initialView = initialDialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareChandra"));
+  auto* initialOutput = initialDialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
+  QVERIFY(initialView && initialOutput);
+  QCoreApplication::processEvents();
+  QCOMPARE(initialView->textCursor().selectedText(), QStringLiteral("recovered"));
+  QVERIFY(initialView->verticalScrollBar()->value() > 0);
+  QCOMPARE(initialOutput->textCursor().selectedText(), QStringLiteral("wrong"));
+  QVERIFY(initialOutput->verticalScrollBar()->value() > 0);
+}
+
 void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   document_ocr::Editor editor;
   QImage image(100, 100, QImage::Format_RGB32);
@@ -1136,10 +1225,12 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   auto* groupIssues = groupDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
   auto* groupReadings = groupDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
   auto* groupApply = groupDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
-  QVERIFY(groupIssues && groupReadings && groupApply);
+  auto* groupChandraView = groupDialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareChandra"));
+  QVERIFY(groupIssues && groupReadings && groupApply && groupChandraView);
   QCOMPARE(groupIssues->count(), 1);
   QVERIFY(groupIssues->currentItem());
   QCOMPARE(groupIssues->currentItem()->text(), QStringLiteral("500 C."));
+  QCOMPARE(groupChandraView->textCursor().selectedText(), QStringLiteral("500°C."));
   const int groupReading = groupReadings->findData(QStringLiteral("500°C."));
   QVERIFY(groupReading > 0);
   groupReadings->setCurrentIndex(groupReading);

@@ -84,11 +84,15 @@ std::optional<ConsensusReading> resolveConsensusReading(const QStringList& readi
                                                         const QStringList& contextBefore,
                                                         const QStringList& contextAfter,
                                                         const QString& chandraMarkdown);
-QStringList alignChandraWords(const QStringList& outputWords, const QString& markdown);
+QStringList alignChandraWords(const QStringList& outputWords,
+                              const QString& markdown,
+                              QList<QPair<int, int>>* markdownRanges = nullptr);
 struct ChandraGroupReading {
   int start = 0;
   int count = 0;
   QString text;
+  int markdownStart = -1;
+  int markdownEnd = -1;
 };
 QList<ChandraGroupReading> alignChandraGroups(const QStringList& outputWords,
                                               const QString& markdown,

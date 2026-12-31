@@ -130,6 +130,17 @@ TEST_CASE("OCR consensus does not treat a tie as a majority", "[document-ocr]") 
   REQUIRE(chandra.size() == 3);
   CHECK(chandra[1] == QStringLiteral("right"));
   CHECK(alignChandraWords({"before", "wrong", "after"}, "before right after before other after")[1].isEmpty());
+
+  const QString markdown = QStringLiteral("right ![image](right) before [right](https://example.invalid/right) after");
+  QList<QPair<int, int>> ranges;
+  const auto linked = alignChandraWords({"before", "wrong", "after"}, markdown, &ranges);
+  REQUIRE(linked[1] == QStringLiteral("right"));
+  REQUIRE(ranges.size() == 3);
+  CHECK((ranges[0] == QPair<int, int>{-1, -1}));
+  CHECK(ranges[1].first == markdown.indexOf(QStringLiteral("[right]")) + 1);
+  CHECK(markdown.mid(ranges[1].first, ranges[1].second - ranges[1].first) == QStringLiteral("right"));
+  alignChandraWords({"before", "wrong", "after"}, "before right after before other after", &ranges);
+  CHECK((ranges[1] == QPair<int, int>{-1, -1}));
 }
 
 TEST_CASE("Chandra context suggests a whole split OCR reading without losing punctuation", "[document-ocr]") {
@@ -140,6 +151,11 @@ TEST_CASE("Chandra context suggests a whole split OCR reading without losing pun
   CHECK(groups[0].start == 3);
   CHECK(groups[0].count == 2);
   CHECK(groups[0].text == QStringLiteral("500°C."));
+  const QString linkedMarkdown = QStringLiteral("páru do teplot [500°C.](unit) Výhodou je nízký");
+  const auto linkedGroups = alignChandraGroups(words, linkedMarkdown);
+  REQUIRE(linkedGroups.size() == 1);
+  CHECK(linkedMarkdown.mid(linkedGroups[0].markdownStart, linkedGroups[0].markdownEnd - linkedGroups[0].markdownStart)
+        == QStringLiteral("500°C."));
   const auto expanded = alignChandraGroups({"the", "word", "NewYork", "today", "is"}, "the word New York today is");
   REQUIRE(expanded.size() == 1);
   CHECK(expanded[0].start == 2);

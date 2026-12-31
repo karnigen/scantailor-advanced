@@ -23,6 +23,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -925,7 +926,12 @@ class Editor::Impl {
     auto* dialog = new QDialog(&owner);
     dialog->setObjectName(QStringLiteral("documentOcrComparisonDialog"));
     dialog->setWindowTitle(tr("Compare OCR results"));
-    dialog->resize(1050, 620);
+    if (const QScreen* screen = dialog->screen()) {
+      const QSize available = screen->availableGeometry().size();
+      dialog->resize(std::min(1600, available.width() * 9 / 10), std::min(1000, available.height() * 9 / 10));
+    } else {
+      dialog->resize(1050, 620);
+    }
     auto* layout = new QVBoxLayout(dialog);
     auto* description = new QLabel(
         tr("Yellow: differences from the selected output. Choose a suspicious word below to inspect the scan and "
@@ -1037,10 +1043,11 @@ class Editor::Impl {
                                                                  : QStringLiteral("documentOcrCompareDoctr"),
                           extraText)
               : nullptr;
-    if (chandraLoaded) {
-      addColumn(chandraCurrent ? tr("Chandra Markdown") : tr("Chandra Markdown (outdated or unverified)"),
-                QStringLiteral("documentOcrCompareChandra"), ComparisonText{chandraMarkdown, {}, {}, {}});
-    }
+    auto* chandraView
+        = chandraLoaded
+              ? addColumn(chandraCurrent ? tr("Chandra Markdown") : tr("Chandra Markdown (outdated or unverified)"),
+                          QStringLiteral("documentOcrCompareChandra"), ComparisonText{chandraMarkdown, {}, {}, {}})
+              : nullptr;
     auto* editedView
         = addColumn(tr("Selected output (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
 
@@ -1063,6 +1070,8 @@ class Editor::Impl {
       int correctionIndex = -1;
       int outputCount = 1;
       QString chandraText{};
+      int chandraStart = -1;
+      int chandraEnd = -1;
     };
     std::vector<WordPosition> positions;
     const auto& output = outputParagraphs(page);
@@ -1083,11 +1092,14 @@ class Editor::Impl {
     const QByteArray outputGeometry
         = outputOriginal != page.modelResults.end() ? outputOriginal->second.geometryKey : page.geometryKey;
     const bool outputCurrent = !page.stale && !geometryKey.isEmpty() && outputGeometry == geometryKey;
-    const QStringList chandraReadings
-        = chandraCurrent && outputCurrent ? alignChandraWords(editedText.words, chandraMarkdown) : QStringList{};
+    const QString displayedChandra = chandraView ? chandraView->toPlainText() : QString();
+    QList<QPair<int, int>> chandraRanges;
+    const QStringList chandraReadings = chandraCurrent && outputCurrent
+                                            ? alignChandraWords(editedText.words, displayedChandra, &chandraRanges)
+                                            : QStringList{};
     bool groupTooLarge = false;
     const auto chandraGroups = chandraCurrent && outputCurrent
-                                   ? alignChandraGroups(editedText.words, chandraMarkdown, &groupTooLarge)
+                                   ? alignChandraGroups(editedText.words, displayedChandra, &groupTooLarge)
                                    : QList<ChandraGroupReading>{};
     tooLarge = tooLarge || groupTooLarge;
     std::vector<std::optional<ChandraGroupReading>> groups(editedText.words.size());
@@ -1157,7 +1169,8 @@ class Editor::Impl {
             break;
           }
         }
-        issues.push_back({positions[std::size_t(i)], i, issueBox, label, -1, count, group ? group->text : QString()});
+        issues.push_back({positions[std::size_t(i)], i, issueBox, label, -1, count, group ? group->text : QString(),
+                          group ? group->markdownStart : -1, group ? group->markdownEnd : -1});
       }
       i += count - 1;
     }
@@ -1234,11 +1247,23 @@ class Editor::Impl {
             [readings, text](int index) { text->setText(readings->itemData(index).toString()); });
     connect(
         list, &QListWidget::currentRowChanged, dialog,
-        [this, issues, models, editedText, chandraReadings, list, crop, suggestion, readings, text,
+        [this, issues, models, editedText, chandraReadings, chandraRanges, chandraView, editedView, chandraStatus,
+         chandraStatusLabel, chandraCurrent, outputCurrent, list, crop, suggestion, readings, text,
          updateApply](int row) {
           readings->clear();
           readings->addItem(tr("Choose an OCR reading"), QString());
           text->clear();
+          chandraStatusLabel->setText(chandraStatus);
+          if (chandraView && chandraView->textCursor().hasSelection()) {
+            QTextCursor cursor = chandraView->textCursor();
+            cursor.clearSelection();
+            chandraView->setTextCursor(cursor);
+          }
+          if (editedView->textCursor().hasSelection()) {
+            QTextCursor cursor = editedView->textCursor();
+            cursor.clearSelection();
+            editedView->setTextCursor(cursor);
+          }
           if (row < 0 || row >= int(issues.size())) {
             crop->clear();
             suggestion->clear();
@@ -1260,6 +1285,26 @@ class Editor::Impl {
                                     : tr("This text has no matching output word. Check the scan and segmentation."));
             updateApply();
             return;
+          }
+          QTextCursor outputCursor = editedView->textCursor();
+          outputCursor.setPosition(editedText.ranges[issue.outputIndex].first);
+          outputCursor.setPosition(editedText.ranges[issue.outputIndex + issue.outputCount - 1].second,
+                                   QTextCursor::KeepAnchor);
+          editedView->setTextCursor(outputCursor);
+          int chandraStart = issue.chandraStart;
+          int chandraEnd = issue.chandraEnd;
+          if (chandraStart < 0 && issue.outputIndex < chandraRanges.size()) {
+            chandraStart = chandraRanges[issue.outputIndex].first;
+            chandraEnd = chandraRanges[issue.outputIndex].second;
+          }
+          if (chandraView && chandraStart >= 0 && chandraEnd > chandraStart) {
+            QTextCursor cursor = chandraView->textCursor();
+            cursor.setPosition(chandraStart);
+            cursor.setPosition(chandraEnd, QTextCursor::KeepAnchor);
+            chandraView->setTextCursor(cursor);
+          } else if (chandraView && chandraCurrent && outputCurrent) {
+            chandraStatusLabel->setText(chandraStatus + QLatin1Char(' ')
+                                        + tr("Could not locate this selection unambiguously in Chandra."));
           }
           QStringList votes;
           for (const auto& model : models) {
