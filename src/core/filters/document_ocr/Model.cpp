@@ -6,11 +6,41 @@
 #include <cmath>
 #include <limits>
 
+#include <QRegularExpression>
 #include <QStringList>
 #include <QtGlobal>
 
 namespace document_ocr {
 namespace {
+QString normalizedWord(QString word) {
+  word = word.normalized(QString::NormalizationForm_C).toCaseFolded();
+  word.replace(QChar(0x2019), QLatin1Char('\''));
+  word.replace(QChar(0x2010), QLatin1Char('-'));
+  word.replace(QChar(0x2011), QLatin1Char('-'));
+  int first = 0;
+  int last = word.size();
+  while (first < last && !word.at(first).isLetterOrNumber()) {
+    ++first;
+  }
+  while (last > first && !word.at(last - 1).isLetterOrNumber()) {
+    --last;
+  }
+  return word.mid(first, last - first);
+}
+
+QStringList markdownWords(QString markdown) {
+  markdown.remove(QRegularExpression(QStringLiteral("!\\[[^\\]]*\\]\\([^)]*\\)")));
+  markdown.replace(QRegularExpression(QStringLiteral("\\[([^\\]]+)\\]\\([^)]*\\)")), QStringLiteral("\\1"));
+  markdown.replace(QRegularExpression(QStringLiteral("<[^>]*>")), QStringLiteral(" "));
+  const QRegularExpression words(QStringLiteral("[\\p{L}\\p{N}]+(?:°[\\p{L}\\p{N}]+)?(?:['’\\-][\\p{L}\\p{N}]+)*"));
+  QStringList result;
+  auto match = words.globalMatch(markdown);
+  while (match.hasNext()) {
+    result.append(match.next().captured());
+  }
+  return result;
+}
+
 QDomElement boxElement(QDomDocument& doc, const QString& tag, const QRect& box) {
   auto element = doc.createElement(tag);
   element.setAttribute("x", box.x());
@@ -434,6 +464,74 @@ QString outputModelName(const OutputModel model) {
       return QStringLiteral("PERO");
   }
   return {};
+}
+
+std::optional<ConsensusReading> resolveConsensusReading(const QStringList& readings,
+                                                        const QStringList& contextBefore,
+                                                        const QStringList& contextAfter,
+                                                        const QString& chandraMarkdown) {
+  for (const QString& reading : readings) {
+    const QString normalized = normalizedWord(reading);
+    if (normalized.isEmpty()) {
+      continue;
+    }
+    int votes = 0;
+    for (const QString& candidate : readings) {
+      if (normalizedWord(candidate) == normalized) {
+        ++votes;
+      }
+    }
+    if (votes >= 2) {
+      return ConsensusReading{reading, ConsensusSource::OcrMajority, votes};
+    }
+  }
+
+  const qsizetype contextCount
+      = std::min<qsizetype>(3, contextBefore.size()) + std::min<qsizetype>(3, contextAfter.size());
+  const qsizetype requiredMatches = std::min<qsizetype>(3, contextCount);
+  if (chandraMarkdown.isEmpty() || requiredMatches < 2) {
+    return std::nullopt;
+  }
+
+  const QStringList words = markdownWords(chandraMarkdown);
+  qsizetype bestIndex = -1;
+  qsizetype bestScore = requiredMatches - 1;
+  bool ambiguous = false;
+  for (qsizetype index = 0; index < words.size(); ++index) {
+    qsizetype beforeMatches = 0;
+    const qsizetype beforeLimit = std::min<qsizetype>(3, contextBefore.size());
+    for (qsizetype offset = 0; offset < beforeLimit && index > offset; ++offset) {
+      if (normalizedWord(words[index - offset - 1])
+          != normalizedWord(contextBefore[contextBefore.size() - offset - 1])) {
+        break;
+      }
+      ++beforeMatches;
+    }
+
+    qsizetype afterMatches = 0;
+    const qsizetype afterLimit = std::min<qsizetype>(3, contextAfter.size());
+    for (qsizetype offset = 0; offset < afterLimit && index + offset + 1 < words.size(); ++offset) {
+      if (normalizedWord(words[index + offset + 1]) != normalizedWord(contextAfter[offset])) {
+        break;
+      }
+      ++afterMatches;
+    }
+    const qsizetype score = beforeMatches + afterMatches;
+    if (score < requiredMatches) {
+      continue;
+    }
+    if (score > bestScore) {
+      bestIndex = index;
+      bestScore = score;
+      ambiguous = false;
+    } else if (score == bestScore) {
+      ambiguous = true;
+    }
+  }
+  if (bestIndex < 0 || ambiguous) {
+    return std::nullopt;
+  }
+  return ConsensusReading{words[bestIndex], ConsensusSource::ChandraMarkdown, 0};
 }
 
 OutputModel outputModelForPage(const Page& page) {

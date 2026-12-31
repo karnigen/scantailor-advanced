@@ -5,6 +5,7 @@
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -538,7 +539,7 @@ class Task::Result final : public FilterResult {
                                                       &OptionsWidget::setPageContext);
     owner->m_selectionConnection = QObject::connect(editor, &Editor::selectionChanged, owner->m_options.get(),
                                                     &OptionsWidget::setSelectedParagraph);
-    editor->display(image, pageForDisplay, key, owner->m_languages, languages, message);
+    editor->display(image, pageForDisplay, key, owner->m_languages, languages, message, chandraMarkdownPath);
     editor->setEnabled(!owner->m_options->recognitionActive());
     const auto request
         = [filter = owner, id = id, key = key, editor](int index, const QString& langs, const OutputModel model) {
@@ -607,6 +608,7 @@ class Task::Result final : public FilterResult {
   bool rasterExport = false;
   QByteArray sourceFileSignature;
   QByteArray outputRasterFileSignature;
+  QString chandraMarkdownPath;
 };
 
 FilterResultPtr Filter::cachedSkipResult(const PageId& id,
@@ -647,6 +649,12 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   const OutputModel model = m_forcedModel.value_or(m_request ? m_request->model : OutputModel::Tesseract);
   const QString modelId = outputModelId(model);
   auto result = std::make_shared<Result>(m_filter, m_id, forcedRecognition);
+  if (!m_outputRasterPath.isEmpty()) {
+    const QFileInfo outputRaster(m_outputRasterPath);
+    const QString pageName = outputRaster.completeBaseName();
+    result->chandraMarkdownPath
+        = QDir(outputRaster.absolutePath()).filePath(QStringLiteral("chandra/%1/%1.md").arg(pageName));
+  }
   result->rasterExport = !m_rasterExportPath.isEmpty();
   if (m_batch && !forcedRecognition && !result->rasterExport) {
     return result;

@@ -25,7 +25,8 @@ class Editor : public QWidget {
                const QByteArray& geometryKey,
                const QString& projectLanguages,
                const QStringList& installedLanguages,
-               const QString& status);
+               const QString& status,
+               const QString& chandraMarkdownPath = {});
   void editProjectLanguages();
   void setActiveModel(const QString& model);
   void recognizePageFromOptions();

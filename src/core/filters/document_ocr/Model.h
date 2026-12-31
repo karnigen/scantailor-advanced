@@ -9,6 +9,7 @@
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 
 #include <map>
 #include <optional>
@@ -66,8 +67,23 @@ enum class OutputModel {
   Pero,
 };
 
+enum class ConsensusSource {
+  OcrMajority,
+  ChandraMarkdown,
+};
+
+struct ConsensusReading {
+  QString text;
+  ConsensusSource source = ConsensusSource::OcrMajority;
+  int votes = 0;
+};
+
 QString outputModelId(OutputModel model);
 QString outputModelName(OutputModel model);
+std::optional<ConsensusReading> resolveConsensusReading(const QStringList& readings,
+                                                        const QStringList& contextBefore,
+                                                        const QStringList& contextAfter,
+                                                        const QString& chandraMarkdown);
 
 struct UncertainReading {
   QString bestReading;

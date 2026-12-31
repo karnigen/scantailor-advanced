@@ -75,10 +75,38 @@ GPU. For CPU inference, use the model bundle's CPU configuration when it
 provides one. Use **Test OCR** to verify the launcher, configuration, and
 model together.
 
+## Chandra Markdown comparison
+
+Chandra currently runs separately from ScanTailor, for example in a dedicated
+GPU environment on a remote machine. ScanTailor does not install Chandra or
+start its inference. After processing an Output raster, place Chandra's
+page-level Markdown and any extracted assets in this layout:
+
+```text
+<output-directory>/
+  <page-name>.tif
+  chandra/
+    <page-name>/
+      <page-name>.md
+      <other Chandra output files and image assets>
+```
+
+For example, `out/scan_0060.tif` uses
+`out/chandra/scan_0060/scan_0060.md`. **Compare OCR results…** loads that
+Markdown when available. For a selected word, ScanTailor suggests a reading
+when two or more current OCR engines agree; if they all differ, it looks for a
+unique match using nearby words from the page. **Apply consensus suggestion**
+replaces only the selected word in editable Tesseract output text; applying is
+disabled while docTR or PERO is the selected PDF output. The separately saved
+engine results remain unchanged. Missing or unreadable Markdown is reported in
+the comparison dialog.
+
 ## Keep the local data separate
 
 The OCR repositories contain only source code and documentation. Keep model
 weights, scan images, OCR output, local engine configuration, and each
 project's `.venv` on the local machine; obtain model files from their
 respective upstream sources. Each launcher uses its own project's `.venv` and
-does not install dependencies automatically.
+does not install dependencies automatically. Chandra Markdown and extracted
+assets are generated data; keep them with the scan output, not in source
+control.

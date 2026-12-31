@@ -26,6 +26,7 @@ class TestUxQt : public QObject {
   void testOutputPdfIncludesOcrTextLayer();
   void testDocumentOcrControls();
   void testDocumentOcrComparisonIsReadOnly();
+  void testDocumentOcrAppliesChandraContextSuggestion();
   void testDocumentOcrAllowsDoctrWithoutTesseract();
   void testDocumentOcrActiveModelSelection();
   void testDocumentOcrComparisonUsesGeometry();

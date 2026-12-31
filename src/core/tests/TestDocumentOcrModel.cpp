@@ -25,6 +25,37 @@ TEST_CASE("Document OCR chooses a stable output default per page", "[document-oc
   CHECK(outputParagraphs(peroOnly).size() == 1);
 }
 
+TEST_CASE("Document OCR prefers an OCR majority before consulting Chandra Markdown", "[document-ocr]") {
+  using namespace document_ocr;
+  const auto majority
+      = resolveConsensusReading({QStringLiteral("Slitiny,"), QStringLiteral("slitiny"), QStringLiteral("SLITINY.")}, {},
+                                {}, QStringLiteral("different"));
+  REQUIRE(majority);
+  CHECK(majority->text == QStringLiteral("Slitiny,"));
+  CHECK(majority->source == ConsensusSource::OcrMajority);
+  CHECK(majority->votes == 3);
+
+  const auto chandra = resolveConsensusReading(
+      {QStringLiteral("soo“c,"), QStringLiteral("soo°¢."), QStringLiteral("500 C.")},
+      {QStringLiteral("do"), QStringLiteral("teplot")}, {QStringLiteral("vody"), QStringLiteral("a")},
+      QStringLiteral("## Page\n\nDo teplot 500°C vody a dalších hodnot.\n\n![Do teplot 500°C vody a graf](plot.webp)"));
+  REQUIRE(chandra);
+  CHECK(chandra->text == QStringLiteral("500°C"));
+  CHECK(chandra->source == ConsensusSource::ChandraMarkdown);
+  CHECK(chandra->votes == 0);
+}
+
+TEST_CASE("Document OCR leaves ambiguous Chandra context unresolved", "[document-ocr]") {
+  using namespace document_ocr;
+  CHECK_FALSE(resolveConsensusReading(
+      {QStringLiteral("první"), QStringLiteral("druhé"), QStringLiteral("třetí")},
+      {QStringLiteral("v"), QStringLiteral("textu")}, {QStringLiteral("na"), QStringLiteral("stránce")},
+      QStringLiteral("V textu jediné řešení na stránce.\n\nV textu jiné řešení na stránce.")));
+  CHECK_FALSE(resolveConsensusReading({QStringLiteral("první"), QStringLiteral("druhé"), QStringLiteral("třetí")},
+                                      {QStringLiteral("bez")}, {QStringLiteral("kontextu")},
+                                      QStringLiteral("Bez kontextu nehledej náhodná slova.")));
+}
+
 TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific results", "[document-ocr]") {
   using namespace document_ocr;
   Page page;

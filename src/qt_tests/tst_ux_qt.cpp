@@ -766,6 +766,89 @@ void TestUxQt::testDocumentOcrComparisonIsReadOnly() {
   QVERIFY(!apply->isEnabled());
 }
 
+void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
+  document_ocr::Editor editor;
+  QImage image(100, 100, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QRect paragraphBox(5, 5, 80, 30);
+  const QRect beforeBox(5, 5, 20, 20);
+  const QRect targetBox(30, 5, 20, 20);
+  const QRect afterBox(55, 5, 20, 20);
+  document_ocr::Paragraph paragraph;
+  paragraph.box = paragraphBox;
+  paragraph.lines.append(document_ocr::Line{
+      paragraphBox,
+      0,
+      0,
+      {{QStringLiteral("do"), beforeBox}, {QStringLiteral("první"), targetBox}, {QStringLiteral("vody"), afterBox}}});
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.paragraphs.append(paragraph);
+  for (const auto& [model, reading] : {std::pair{QStringLiteral("tesseract"), QStringLiteral("první")},
+                                       std::pair{QStringLiteral("doctr"), QStringLiteral("druhé")},
+                                       std::pair{QStringLiteral("pero"), QStringLiteral("třetí")}}) {
+    document_ocr::OcrModelResult result;
+    result.model = model;
+    result.geometryKey = page.geometryKey;
+    result.paragraphs.append(paragraph);
+    result.paragraphs.first().lines.first().words[1].text = reading;
+    page.modelResults.emplace(model, std::move(result));
+  }
+
+  QTemporaryDir temporaryDirectory;
+  QVERIFY(temporaryDirectory.isValid());
+  const QString markdownPath = temporaryDirectory.filePath(QStringLiteral("scan_0060.md"));
+  QFile markdownFile(markdownPath);
+  QVERIFY(markdownFile.open(QIODevice::WriteOnly));
+  const QByteArray markdownText = QByteArrayLiteral("Do recovered vody.");
+  QCOMPARE(markdownFile.write(markdownText), qint64(markdownText.size()));
+  markdownFile.close();
+
+  document_ocr::Page changedPage;
+  bool changed = false;
+  connect(&editor, &document_ocr::Editor::edited, &editor, [&](const document_ocr::Page& edited) {
+    changedPage = edited;
+    changed = true;
+  });
+  editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, markdownPath);
+  auto* words = editor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+  auto* compare = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(words && words->topLevelItem(0) && words->topLevelItem(0)->child(1));
+  QVERIFY(compare);
+  words->setCurrentItem(words->topLevelItem(0)->child(1));
+  compare->click();
+
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* chandraView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareChandra"));
+  auto* suggestion = dialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
+  auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(chandraView && suggestion && apply);
+  QCOMPARE(chandraView->toPlainText(), QStringLiteral("Do recovered vody."));
+  QVERIFY(suggestion->text().contains(QStringLiteral("Chandra context suggestion: recovered")));
+  QVERIFY(apply->isEnabled());
+  apply->click();
+  QVERIFY(changed);
+  QCOMPARE(changedPage.paragraphs.first().lines.first().words[1].text, QStringLiteral("recovered"));
+
+  document_ocr::Editor doctrOutputEditor;
+  document_ocr::Page doctrOutputPage = page;
+  doctrOutputPage.outputModel = document_ocr::OutputModel::DocTR;
+  doctrOutputEditor.display(image, doctrOutputPage, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")},
+                            {}, markdownPath);
+  auto* doctrWords = doctrOutputEditor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+  auto* doctrCompare = doctrOutputEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(doctrWords && doctrWords->topLevelItem(0) && doctrWords->topLevelItem(0)->child(1));
+  QVERIFY(doctrCompare);
+  doctrWords->setCurrentItem(doctrWords->topLevelItem(0)->child(1));
+  doctrCompare->click();
+  auto* doctrDialog = doctrOutputEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(doctrDialog);
+  auto* doctrApply = doctrDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(doctrApply);
+  QVERIFY(!doctrApply->isEnabled());
+}
+
 void TestUxQt::testDocumentOcrAllowsDoctrWithoutTesseract() {
   document_ocr::Editor editor;
   document_ocr::OptionsWidget options;
