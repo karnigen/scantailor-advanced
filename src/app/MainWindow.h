@@ -192,7 +192,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   void showDocumentOcrPeroRecognitionDialog();
   void showDocumentOcrChandraRecognitionDialog();
   void recognizeDocumentOcrChandraPage();
-  void cancelDocumentOcrChandraRecognition();
+  void cancelDocumentOcrRecognition();
   void showDocumentOcrRecognitionDialogFor(document_ocr::OutputModel model);
 
   void showDocumentOcrApplyDialog();
@@ -505,7 +505,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   document_ocr::OutputModel m_documentOcrRecognitionModel = document_ocr::OutputModel::Tesseract;
   bool m_documentOcrSkipExistingResults = true;
   bool m_documentOcrChandraRecognition = false;
-  bool m_documentOcrChandraCancelled = false;
+  bool m_documentOcrRecognitionCancelled = false;
   bool m_documentOcrChandraFullProject = false;
   QStringList m_documentOcrChandraCompletedPages;
   QStringList m_documentOcrChandraFailures;

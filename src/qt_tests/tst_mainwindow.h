@@ -61,6 +61,8 @@ class TestMainWindowAsync : public QObject {
   void dewarpPersistsAndInvalidatesOutput();
   void documentOcrRetainsOtherParagraphs();
   void documentOcrKeepsIndependentModelResults();
+  void documentOcrCancellation_data();
+  void documentOcrCancellation();
   void documentOcrChandraBatchCombinesPages();
   void documentOcrChandraRemoteEndToEnd();
   void documentOcrChandraSymlinkEndToEnd();

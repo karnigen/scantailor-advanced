@@ -79,6 +79,8 @@ class Filter final : public AbstractFilter {
   ConfirmationUpdate setConfirmedPages(const std::set<PageId>& ids, bool confirmed);
   OutputModelUpdate setOutputModelPages(const std::set<PageId>& ids, OutputModel model);
   OptionsWidget* optionsWidget() const { return m_options.get(); }
+  bool interactiveRecognitionActive() const { return bool(m_interactiveRecognition); }
+  void finishInteractiveRecognition();
 
  private:
   friend class Task;
@@ -96,6 +98,7 @@ class Filter final : public AbstractFilter {
   std::map<PageId, std::pair<QByteArray, QByteArray>> m_outputRasterFileSignatures;
   QString m_languages{"ces"};
   std::optional<Request> m_request;
+  std::shared_ptr<std::atomic_bool> m_interactiveRecognition;
   QPointer<Editor> m_editor;
   std::vector<QMetaObject::Connection> m_editorPageConnections;
   QMetaObject::Connection m_pageContextConnection;

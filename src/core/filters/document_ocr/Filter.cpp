@@ -236,8 +236,8 @@ void Filter::performRelinking(const AbstractRelinker& relinker) {
 }
 
 void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& page) {
-  if (m_request && m_request->id != page.id()) {
-    m_request.reset();
+  if (m_interactiveRecognition && (!m_request || m_request->id != page.id())) {
+    finishInteractiveRecognition();
   }
   QObject::disconnect(m_pageContextConnection);
   QObject::disconnect(m_selectionConnection);
@@ -249,6 +249,17 @@ void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& page) {
   m_editorPageConnections.clear();
   m_options->clearPageContext();
   ui->setOptionsWidget(m_options.get(), ui->KEEP_OWNERSHIP);
+}
+
+void Filter::finishInteractiveRecognition() {
+  if (!m_interactiveRecognition) {
+    return;
+  }
+  m_interactiveRecognition->store(false, std::memory_order_relaxed);
+  m_interactiveRecognition.reset();
+  m_request.reset();
+  m_options->setRecognitionActive(false);
+  m_options->setRecognitionCancelable(false);
 }
 
 QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {
@@ -568,6 +579,9 @@ class Task::Result final : public FilterResult {
             filter->m_options->setProgress(Filter::tr("%1 is recognizing the page…").arg(modelName));
 
             const auto progressActive = std::make_shared<std::atomic_bool>(true);
+            filter->m_interactiveRecognition = progressActive;
+            filter->m_options->setRecognitionActive(true);
+            filter->m_options->setRecognitionCancelable(true, modelName);
             const QPointer<OptionsWidget> options(filter->m_options.get());
             RecognitionProgressCallback progress
                 = [progressActive, options](const RecognitionStage stage, const int completed, const int total,

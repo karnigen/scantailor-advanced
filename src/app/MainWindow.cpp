@@ -641,7 +641,7 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
   m_documentOcrRecognitionCompleted = 0;
   m_documentOcrRecognitionModel = document_ocr::OutputModel::Tesseract;
   m_documentOcrChandraRecognition = false;
-  m_documentOcrChandraCancelled = false;
+  m_documentOcrRecognitionCancelled = false;
   m_documentOcrChandraFullProject = false;
   m_documentOcrChandraCompletedPages.clear();
   m_documentOcrChandraFailures.clear();
@@ -1116,9 +1116,15 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
     connect(widget, &FilterOptionsWidget::restoreSavedRequested, this, &MainWindow::restoreSavedPageLayoutSettings);
   }
   if (auto* documentOcrOptions = qobject_cast<document_ocr::OptionsWidget*>(widget)) {
-    documentOcrOptions->setRecognitionActive(!m_documentOcrRecognitionPages.empty());
-    documentOcrOptions->setChandraRecognitionActive(
-        !m_documentOcrRecognitionPages.empty() && m_documentOcrChandraRecognition && !m_documentOcrChandraCancelled);
+    const bool active = !m_documentOcrRecognitionPages.empty();
+    const auto filter = m_stages->documentOcrFilter();
+    if (!filter->interactiveRecognitionActive()) {
+      documentOcrOptions->setRecognitionActive(active);
+      documentOcrOptions->setRecognitionCancelable(
+          active && !m_documentOcrRasterExportInProgress && !m_documentOcrRecognitionCancelled,
+          m_documentOcrChandraRecognition ? QStringLiteral("Chandra")
+                                          : document_ocr::outputModelName(m_documentOcrRecognitionModel));
+    }
     updateDocumentOcrConfirmationStats();
     connect(documentOcrOptions, &document_ocr::OptionsWidget::recognitionDialogRequested, this,
             &MainWindow::showDocumentOcrRecognitionDialog);
@@ -1130,8 +1136,8 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
             &MainWindow::showDocumentOcrChandraRecognitionDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::chandraRecognitionRequested, this,
             &MainWindow::recognizeDocumentOcrChandraPage);
-    connect(documentOcrOptions, &document_ocr::OptionsWidget::cancelChandraRecognitionRequested, this,
-            &MainWindow::cancelDocumentOcrChandraRecognition);
+    connect(documentOcrOptions, &document_ocr::OptionsWidget::cancelRecognitionRequested, this,
+            &MainWindow::cancelDocumentOcrRecognition);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::applyDialogRequested, this,
             &MainWindow::showDocumentOcrApplyDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::outputModelChanged, this,
@@ -2168,11 +2174,19 @@ void MainWindow::recognizeDocumentOcrChandraPage() {
   }
 }
 
-void MainWindow::cancelDocumentOcrChandraRecognition() {
-  if (!m_documentOcrChandraRecognition || m_documentOcrRecognitionPages.empty()) {
+void MainWindow::cancelDocumentOcrRecognition() {
+  const auto filter = m_stages->documentOcrFilter();
+  if (filter->interactiveRecognitionActive()) {
+    filter->finishInteractiveRecognition();
+    m_interactiveQueue->cancelAndClear();
+    reloadRequested();
     return;
   }
-  m_documentOcrChandraCancelled = true;
+  if (m_documentOcrRasterExportInProgress || m_documentOcrRecognitionPages.empty()
+      || m_documentOcrRecognitionCancelled) {
+    return;
+  }
+  m_documentOcrRecognitionCancelled = true;
   for (const PageInfo& page : m_documentOcrPendingPages) {
     m_documentOcrRecognitionPages.erase(page.id());
   }
@@ -2335,7 +2349,7 @@ void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requested
   m_documentOcrRasterExportInProgress = false;
   m_documentOcrRecognitionModel = model;
   m_documentOcrChandraRecognition = chandra;
-  m_documentOcrChandraCancelled = false;
+  m_documentOcrRecognitionCancelled = false;
   m_documentOcrChandraFullProject = false;
   m_documentOcrChandraCompletedPages.clear();
   m_documentOcrChandraFailures.clear();
@@ -2414,7 +2428,7 @@ void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requeste
 
   m_documentOcrRecognitionModel = document_ocr::OutputModel::Tesseract;
   m_documentOcrChandraRecognition = false;
-  m_documentOcrChandraCancelled = false;
+  m_documentOcrRecognitionCancelled = false;
   m_documentOcrChandraFullProject = false;
   m_documentOcrChandraCompletedPages.clear();
   m_documentOcrChandraFailures.clear();
@@ -2719,7 +2733,7 @@ void MainWindow::feedDocumentOcrRecognitionQueue() {
               ? std::nullopt
               : std::optional<document_ocr::OutputModel>(m_documentOcrRecognitionModel);
     QStringList chandraMergePages;
-    if (m_documentOcrChandraRecognition && m_documentOcrPendingPages.empty() && !m_documentOcrChandraCancelled
+    if (m_documentOcrChandraRecognition && m_documentOcrPendingPages.empty() && !m_documentOcrRecognitionCancelled
         && m_documentOcrRecognitionFailed == 0) {
       chandraMergePages = m_documentOcrChandraCompletedPages;
       chandraMergePages.append(QFileInfo(core::toQString(m_outFileNameGen.filePathFor(page.id()))).completeBaseName());
@@ -2757,7 +2771,11 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
   auto* options = m_stages->documentOcrFilter()->optionsWidget();
   const bool active = !m_documentOcrRecognitionPages.empty();
   options->setRecognitionActive(active);
-  options->setChandraRecognitionActive(active && m_documentOcrChandraRecognition && !m_documentOcrChandraCancelled);
+  const QString modelName = m_documentOcrChandraRecognition
+                                ? QStringLiteral("Chandra")
+                                : document_ocr::outputModelName(m_documentOcrRecognitionModel);
+  options->setRecognitionCancelable(active && !m_documentOcrRasterExportInProgress && !m_documentOcrRecognitionCancelled,
+                                    modelName);
   updateDocumentOcrRasterExportProgress();
   if (m_curFilter == m_stages->documentOcrFilterIdx()) {
     if (auto* editor = qobject_cast<document_ocr::Editor*>(m_imageFrameLayout->currentWidget())) {
@@ -2770,13 +2788,12 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
     }
     return;
   }
-  const QString modelName = m_documentOcrChandraRecognition
-                                ? QStringLiteral("Chandra")
-                                : document_ocr::outputModelName(m_documentOcrRecognitionModel);
   QString progress
-      = m_documentOcrChandraCancelled
-            ? active ? tr("Cancelling Chandra; the remote inference may finish and enter the cache.")
-                     : tr("Chandra cancelled. Completed results were kept.")
+      = m_documentOcrRecognitionCancelled
+            ? active ? m_documentOcrChandraRecognition || m_documentOcrRecognitionModel == document_ocr::OutputModel::DocTR
+                           ? tr("Cancelling %1; the server may finish the current request.").arg(modelName)
+                           : tr("Cancelling %1…").arg(modelName)
+                     : tr("%1 cancelled. Completed results were kept.").arg(modelName)
         : m_documentOcrRasterExportInProgress
             ? active ? tr("Exported %1 of %2 OCR input images.")
                            .arg(m_documentOcrRecognitionCompleted)
@@ -3064,7 +3081,7 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
       updateDocumentOcrRecognitionControls();
     } else if (rasterExport && m_documentOcrRasterExportCancelled) {
       finishDocumentOcrRasterExport(true);
-    } else if (m_documentOcrChandraRecognition && m_documentOcrChandraCancelled) {
+    } else if (m_documentOcrRecognitionCancelled) {
       updateDocumentOcrRecognitionControls();
     }
 
@@ -3113,6 +3130,9 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
 
   // Cancelled or not, we must mark it as finished.
   m_interactiveQueue->processingFinished(task);
+  if (m_interactiveTask.lock() == task && m_stages) {
+    m_stages->documentOcrFilter()->finishInteractiveRecognition();
+  }
   if (m_batchQueue) {
     m_batchQueue->processingFinished(task);
   }
@@ -4259,8 +4279,8 @@ void MainWindow::disconnectFilterOptionsWidget() {
                &MainWindow::showDocumentOcrChandraRecognitionDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::chandraRecognitionRequested, this,
                &MainWindow::recognizeDocumentOcrChandraPage);
-    disconnect(documentOcrOptions, &document_ocr::OptionsWidget::cancelChandraRecognitionRequested, this,
-               &MainWindow::cancelDocumentOcrChandraRecognition);
+    disconnect(documentOcrOptions, &document_ocr::OptionsWidget::cancelRecognitionRequested, this,
+               &MainWindow::cancelDocumentOcrRecognition);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::applyDialogRequested, this,
                &MainWindow::showDocumentOcrApplyDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::outputModelChanged, this,

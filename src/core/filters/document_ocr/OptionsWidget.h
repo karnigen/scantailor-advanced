@@ -54,7 +54,7 @@ class OptionsWidget : public FilterOptionsWidget {
   OptionsWidget();
 
   void setRecognitionActive(bool active);
-  void setChandraRecognitionActive(bool active);
+  void setRecognitionCancelable(bool active, const QString& modelName = {});
   bool recognitionActive() const { return m_recognitionActive; }
   void setProgress(const QString& text, int completed = -1, int total = -1);
   void clearProgress();
@@ -81,7 +81,7 @@ class OptionsWidget : public FilterOptionsWidget {
   void doctrRecognitionRequested();
   void peroRecognitionRequested();
   void chandraRecognitionRequested();
-  void cancelChandraRecognitionRequested();
+  void cancelRecognitionRequested();
   void paragraphLanguagesRequested();
   void paragraphRecognitionRequested();
   void confirmationChanged(bool confirmed);
@@ -106,7 +106,7 @@ class OptionsWidget : public FilterOptionsWidget {
   QPushButton* m_recognizeDoctr;
   QPushButton* m_recognizePero;
   QPushButton* m_recognizeChandra;
-  QPushButton* m_cancelChandra;
+  QPushButton* m_cancelRecognition;
   QPushButton* m_paragraphLanguages;
   QPushButton* m_recognizeParagraph;
   QPushButton* m_exportRasters;

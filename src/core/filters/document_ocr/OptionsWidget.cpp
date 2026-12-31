@@ -91,7 +91,7 @@ OptionsWidget::OptionsWidget()
       m_recognizeDoctr(new QPushButton(tr("docTR"), this)),
       m_recognizePero(new QPushButton(tr("PERO"), this)),
       m_recognizeChandra(new QPushButton(tr("Chandra"), this)),
-      m_cancelChandra(new QPushButton(tr("Cancel Chandra"), this)),
+      m_cancelRecognition(new QPushButton(tr("Cancel OCR"), this)),
       m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
       m_exportRasters(new QPushButton(tr("Export PNG…"), this)),
@@ -182,15 +182,13 @@ OptionsWidget::OptionsWidget()
   pageBatchRecognitionButtons->addWidget(m_recognizePeroPages, 0, 2);
   pageBatchRecognitionButtons->addWidget(m_recognizeChandraPages, 1, 0);
   pageLayout->addLayout(pageBatchRecognitionButtons);
-  m_cancelChandra->setObjectName(QStringLiteral("documentOcrCancelChandra"));
-  m_cancelChandra->setToolTip(
-      tr("Stop the remaining pages. An active remote inference may finish and enter the cache."));
-  m_cancelChandra->hide();
-  pageLayout->addWidget(m_cancelChandra);
+  m_cancelRecognition->setObjectName(QStringLiteral("documentOcrCancelRecognition"));
+  m_cancelRecognition->hide();
   pageLayout->addWidget(m_status);
   pageLayout->addWidget(m_review);
   pageLayout->addWidget(m_runStats);
   layout->addWidget(m_pageGroup);
+  layout->addWidget(m_cancelRecognition);
 
   m_paragraphGroup->setObjectName(QStringLiteral("documentOcrParagraphGroup"));
   m_paragraphGroup->setToolTip(tr("Choose OCR languages or rerun OCR for the selected paragraph."));
@@ -292,7 +290,7 @@ OptionsWidget::OptionsWidget()
   connect(m_recognizeDoctr, &QPushButton::clicked, this, &OptionsWidget::doctrRecognitionRequested);
   connect(m_recognizePero, &QPushButton::clicked, this, &OptionsWidget::peroRecognitionRequested);
   connect(m_recognizeChandra, &QPushButton::clicked, this, &OptionsWidget::chandraRecognitionRequested);
-  connect(m_cancelChandra, &QPushButton::clicked, this, &OptionsWidget::cancelChandraRecognitionRequested);
+  connect(m_cancelRecognition, &QPushButton::clicked, this, &OptionsWidget::cancelRecognitionRequested);
   connect(m_paragraphLanguages, &QPushButton::clicked, this, &OptionsWidget::paragraphLanguagesRequested);
   connect(m_recognizeParagraph, &QPushButton::clicked, this, &OptionsWidget::paragraphRecognitionRequested);
   connect(m_confirm, &QCheckBox::toggled, this, &OptionsWidget::confirmationChanged);
@@ -311,9 +309,12 @@ void OptionsWidget::setRecognitionActive(const bool active) {
   refreshPageControls();
 }
 
-void OptionsWidget::setChandraRecognitionActive(const bool active) {
-  m_cancelChandra->setVisible(active);
-  m_cancelChandra->setEnabled(active);
+void OptionsWidget::setRecognitionCancelable(const bool active, const QString& modelName) {
+  m_cancelRecognition->setText(modelName.isEmpty() ? tr("Cancel OCR") : tr("Cancel %1").arg(modelName));
+  m_cancelRecognition->setToolTip(
+      tr("Stop recognition and keep completed results. A remote or shared server may finish its current request."));
+  m_cancelRecognition->setVisible(active);
+  m_cancelRecognition->setEnabled(active);
 }
 
 void OptionsWidget::setProgress(const QString& text, const int completed, const int total) {

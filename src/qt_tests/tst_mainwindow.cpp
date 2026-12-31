@@ -2204,6 +2204,201 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
 #endif
 }
 
+void TestMainWindowAsync::documentOcrCancellation_data() {
+  QTest::addColumn<int>("model");
+  QTest::addColumn<QString>("buttonName");
+  QTest::addColumn<QString>("modelId");
+  QTest::newRow("tesseract") << int(document_ocr::OutputModel::Tesseract) << QStringLiteral("documentOcrRecognizePage")
+                            << QStringLiteral("tesseract");
+  QTest::newRow("doctr") << int(document_ocr::OutputModel::DocTR) << QStringLiteral("documentOcrRecognizeDoctr")
+                         << QStringLiteral("doctr");
+  QTest::newRow("pero") << int(document_ocr::OutputModel::Pero) << QStringLiteral("documentOcrRecognizePero")
+                        << QStringLiteral("pero");
+}
+
+void TestMainWindowAsync::documentOcrCancellation() {
+#if defined(Q_OS_WIN)
+  QSKIP("The fixture uses a POSIX executable script.");
+#else
+  QFETCH(int, model);
+  QFETCH(QString, buttonName);
+  QFETCH(QString, modelId);
+  const auto ocrModel = static_cast<document_ocr::OutputModel>(model);
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString executable = directory.filePath(QStringLiteral("fake-ocr"));
+  const QString logPath = directory.filePath(QStringLiteral("calls"));
+  const QString slowPath = directory.filePath(QStringLiteral("slow"));
+  const QString readyPath = directory.filePath(QStringLiteral("ready"));
+  const auto pythonString = [](const QString& value) {
+    const QByteArray json = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
+    return json.mid(1, json.size() - 2);
+  };
+  QFile script(executable);
+  QVERIFY(script.open(QIODevice::WriteOnly));
+  const QByteArray contents
+      = "#!/usr/bin/env python3\n"
+        "import json, pathlib, struct, sys, time\n"
+        "if '--list-langs' in sys.argv:\n"
+        "    print('List of available languages (1):\\nces')\n"
+        "    sys.exit(0)\n"
+        "log = pathlib.Path(" + pythonString(logPath) + ")\n"
+        "with log.open('a') as f: f.write('x')\n"
+        "count = log.stat().st_size\n"
+        "if count == int(pathlib.Path(" + pythonString(slowPath) + ").read_text()):\n"
+        "    pathlib.Path(" + pythonString(readyPath) + ").write_text('ready')\n"
+        "    while True: time.sleep(0.1)\n"
+        "if sys.argv[1] == 'stdin':\n"
+        "    sys.stdin.buffer.read()\n"
+        "    print('<html><body><div class=\"ocr_page\"><div class=\"ocr_carea\">"
+        "<p class=\"ocr_par\" title=\"bbox 10 10 80 40\"><span class=\"ocr_line\" title=\"bbox 10 10 80 40\">"
+        "<span class=\"ocrx_word\" title=\"bbox 10 10 80 40\">text</span>"
+        "</span></p></div></div></body></html>')\n"
+        "else:\n"
+        "    with open(sys.argv[1], 'rb') as f: width, height = struct.unpack('>II', f.read(24)[16:24])\n"
+        "    word = {'value':'text', 'confidence':0.9, 'geometry':[[0.1,0.1],[0.5,0.5]]}\n"
+        "    line = {'geometry':[[0.1,0.1],[0.5,0.5]], 'words':[word]}\n"
+        "    block = {'geometry':[[0.1,0.1],[0.5,0.5]], 'lines':[line]}\n"
+        "    result = {'pages':[{'dimensions':[height,width], 'blocks':[block]}]}\n"
+        "    pathlib.Path(sys.argv[sys.argv.index('--output')+1]).write_text(json.dumps(result))\n";
+  QCOMPARE(script.write(contents), qint64(contents.size()));
+  script.close();
+  QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+  const auto writeFile = [](const QString& path, const QByteArray& data) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(data) == data.size();
+  };
+  QVERIFY(writeFile(slowPath, "1"));
+  const ExternalToolSettings originalTools = ApplicationSettings::getInstance().getExternalToolSettings();
+  struct RestoreTools {
+    ExternalToolSettings original;
+    ~RestoreTools() { ApplicationSettings::getInstance().setExternalToolSettings(original); }
+  } restoreTools{originalTools};
+  ExternalToolSettings tools = originalTools;
+  tools.tesseract = executable;
+  tools.doctr = executable;
+  tools.pero = executable;
+  tools.peroConfig = directory.filePath(QStringLiteral("config.ini"));
+  tools.peroDevice = QStringLiteral("cpu");
+  QVERIFY(writeFile(tools.peroConfig, ""));
+  QVERIFY(ApplicationSettings::getInstance().setExternalToolSettings(tools));
+  QImage scan(240, 320, QImage::Format_RGB32);
+  scan.fill(Qt::white);
+  std::vector<ImageInfo> images;
+  for (int i = 1; i <= 3; ++i) {
+    const QString path = directory.filePath(QStringLiteral("page-%1.png").arg(i));
+    QVERIFY(scan.save(path));
+    images.emplace_back(ImageId(core::toFileSystemPath(path)), ImageMetadata(scan.size(), Dpi(300, 300)), 1, false,
+                        false);
+  }
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  QTRY_VERIFY_WITH_TIMEOUT(window.findChild<document_ocr::Editor*>(), 20000);
+  const PageSequence pages(window.newPageSelectionAccessor().allPages());
+  QCOMPARE(pages.numPages(), 3);
+  const PageId first = pages.pageAt(0).id();
+  const PageId second = pages.pageAt(1).id();
+  const PageId third = pages.pageAt(2).id();
+  auto* recognize = window.findChild<QPushButton*>(buttonName);
+  auto* cancel = window.findChild<QPushButton*>(QStringLiteral("documentOcrCancelRecognition"));
+  QVERIFY(recognize && recognize->isEnabled() && cancel);
+  recognize->click();
+  QVERIFY(cancel->isEnabled() && !cancel->isHidden());
+  cancel->click();
+  QTRY_VERIFY_WITH_TIMEOUT(!window.m_waitingForCancelledTasks && window.m_workerThreadPool->isIdle()
+                               && window.findChild<document_ocr::Editor*>()
+                               && window.findChild<document_ocr::Editor*>()->isEnabled(),
+                           20000);
+  QVERIFY(!QFileInfo::exists(logPath));
+  recognize = window.findChild<QPushButton*>(buttonName);
+  QVERIFY(recognize && recognize->isEnabled());
+  recognize->click();
+  QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(readyPath), 20000);
+  QVERIFY(cancel->isEnabled() && !cancel->isHidden());
+  cancel->click();
+  QTRY_VERIFY_WITH_TIMEOUT(!window.m_waitingForCancelledTasks && window.m_workerThreadPool->isIdle()
+                               && window.findChild<document_ocr::Editor*>()
+                               && window.findChild<document_ocr::Editor*>()->isEnabled(),
+                           20000);
+  QVERIFY(!window.m_stages->documentOcrFilter()->pageData(first));
+  QVERIFY(cancel->isHidden());
+
+  QVERIFY(writeFile(slowPath, "0"));
+  QVERIFY(writeFile(logPath, ""));
+  window.requestDocumentOcrRecognition({second}, ocrModel, false);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_documentOcrRecognitionPages.empty(), 20000);
+  const auto previous = window.m_stages->documentOcrFilter()->pageData(second);
+  QVERIFY(previous && previous->modelResults.count(modelId) == 1);
+  const auto previousRevision = previous->revision;
+  QVERIFY(QFile::remove(readyPath));
+  QVERIFY(writeFile(logPath, ""));
+  QVERIFY(writeFile(slowPath, "2"));
+  window.requestDocumentOcrRecognition({first, second, third}, ocrModel, false);
+  QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(readyPath), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionCompleted, 1);
+  QVERIFY(cancel->isEnabled() && !cancel->isHidden());
+  cancel->click();
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_documentOcrRecognitionPages.empty(), 20000);
+  QVERIFY(window.m_documentOcrRecognitionCancelled);
+  QCOMPARE(QFileInfo(logPath).size(), qint64(2));
+  const auto completed = window.m_stages->documentOcrFilter()->pageData(first);
+  const auto interrupted = window.m_stages->documentOcrFilter()->pageData(second);
+  QVERIFY(completed && completed->modelResults.count(modelId) == 1);
+  QVERIFY(interrupted && interrupted->revision == previousRevision && interrupted->modelResults.count(modelId) == 1);
+  QVERIFY(!window.m_stages->documentOcrFilter()->pageData(third));
+  QVERIFY(writeFile(slowPath, "0"));
+  QVERIFY(writeFile(logPath, ""));
+  window.requestDocumentOcrRecognition({first, second, third}, ocrModel, true);
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_documentOcrRecognitionPages.empty(), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 2);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(QFileInfo(logPath).size(), qint64(1));
+  const auto resumed = window.m_stages->documentOcrFilter()->pageData(third);
+  QVERIFY(resumed && resumed->modelResults.count(modelId) == 1);
+  if (ocrModel != document_ocr::OutputModel::Pero) {
+    auto* editor = window.findChild<document_ocr::Editor*>();
+    QVERIFY(editor);
+    QSignalSpy refreshed(editor, &document_ocr::Editor::pageControlsChanged);
+    window.reloadRequested();
+    QTRY_VERIFY_WITH_TIMEOUT(refreshed.count() > 0 && editor->isEnabled(), 20000);
+    QVERIFY(QFile::remove(readyPath));
+    QVERIFY(writeFile(logPath, ""));
+    QVERIFY(writeFile(slowPath, "1"));
+    auto* pageGroup = window.findChild<CollapsibleGroupBox*>(QStringLiteral("documentOcrPageGroup"));
+    QVERIFY(pageGroup);
+    pageGroup->setCollapsed(true);
+    if (ocrModel == document_ocr::OutputModel::Tesseract) {
+      editor->recognizeParagraph(0, QStringLiteral("ces"));
+    } else {
+      editor->recognizeDoctrParagraph(0);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(readyPath), 20000);
+    QVERIFY(cancel->isVisible() && cancel->isEnabled());
+    cancel->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!window.m_waitingForCancelledTasks && window.m_workerThreadPool->isIdle()
+                                 && window.findChild<document_ocr::Editor*>()
+                                 && window.findChild<document_ocr::Editor*>()->isEnabled(),
+                             20000);
+    pageGroup->setCollapsed(false);
+    const auto afterParagraph = window.m_stages->documentOcrFilter()->pageData(first);
+    QVERIFY(afterParagraph && afterParagraph->revision == completed->revision);
+  }
+  const QString projectPath = directory.filePath(QStringLiteral("cancel.ScanTailor"));
+  QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  QPointer<document_ocr::Editor> oldEditor(window.findChild<document_ocr::Editor*>());
+  window.openProject(projectPath);
+  QTRY_VERIFY_WITH_TIMEOUT(oldEditor.isNull() && !window.m_waitingForCancelledTasks
+                               && window.m_workerThreadPool->isIdle(),
+                           20000);
+  const PageId reopenedFirst = window.newPageSelectionAccessor().allPages().pageAt(0).id();
+  const auto persisted = window.m_stages->documentOcrFilter()->pageData(reopenedFirst);
+  QVERIFY(persisted && persisted->modelResults.count(modelId) == 1);
+#endif
+}
+
 void TestMainWindowAsync::documentOcrChandraBatchCombinesPages() {
 #if defined(Q_OS_WIN)
   QSKIP("The fixture uses a POSIX executable script.");
@@ -2477,11 +2672,11 @@ void TestMainWindowAsync::documentOcrChandraBatchCombinesPages() {
   script.close();
   window.requestDocumentOcrRecognition({firstId, secondId}, document_ocr::OutputModel::Tesseract, false, true);
   QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(readyPath), 20000);
-  auto* cancel = window.findChild<QPushButton*>(QStringLiteral("documentOcrCancelChandra"));
+  auto* cancel = window.findChild<QPushButton*>(QStringLiteral("documentOcrCancelRecognition"));
   QVERIFY(cancel && cancel->isEnabled());
   cancel->click();
   QTRY_VERIFY_WITH_TIMEOUT(window.m_documentOcrRecognitionPages.empty(), 20000);
-  QVERIFY(window.m_documentOcrChandraCancelled);
+  QVERIFY(window.m_documentOcrRecognitionCancelled);
   QVERIFY(QFileInfo::exists(stoppedPath));
   QVERIFY(document.open(QIODevice::ReadOnly));
   QCOMPARE(document.readAll(), text);

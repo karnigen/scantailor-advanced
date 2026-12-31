@@ -4,6 +4,12 @@ ScanTailor can run docTR and PERO as external OCR programs. Neither engine,
 its Python environment, nor its model weights are included with ScanTailor or
 its C++ build. Install and configure each OCR project separately.
 
+In Document OCR, **Cancel** stops the current recognition and any remaining
+pages. Previously completed page results are kept; the interrupted page is
+not applied. A docTR server may still finish a request after its client is
+stopped. The documented launchers replace their shell with the OCR client;
+custom launchers should do the same so cancellation can stop the client.
+
 ## Shared requirements
 
 - Python 3.12
