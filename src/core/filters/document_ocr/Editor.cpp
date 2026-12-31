@@ -919,7 +919,9 @@ class Editor::Impl {
     return ambiguous ? std::nullopt : best;
   }
 
-  void compareResults(int reviewAfter = -1) {
+  void compareResults(int reviewAfter = -1,
+                      const QByteArray& previousGeometry = {},
+                      const QByteArray& previousColumns = {}) {
     auto* dialog = new QDialog(&owner);
     dialog->setObjectName(QStringLiteral("documentOcrComparisonDialog"));
     dialog->setWindowTitle(tr("Compare OCR results"));
@@ -1319,16 +1321,19 @@ class Editor::Impl {
                                         : tr("No majority. Compare the readings with the scan."));
           updateApply();
         });
-    connect(apply, &QPushButton::clicked, dialog, [this, dialog, list, text, issues] {
+    connect(apply, &QPushButton::clicked, dialog, [this, dialog, columns, list, text, issues] {
       const int row = list->currentRow();
       if (row >= 0 && row < int(issues.size())) {
         const auto& issue = issues[std::size_t(row)];
         const auto& pos = issue.position;
         if (correctOutputGroup(page, pos.paragraph, pos.line, pos.word, issue.outputCount, text->text().trimmed(),
                                geometryKey)) {
+          const QByteArray geometry = dialog->saveGeometry();
+          const QByteArray columnState = columns->saveState();
+          const int nextIndex = issue.outputIndex;
           changed();
           dialog->accept();
-          compareResults(issue.outputIndex);
+          compareResults(nextIndex, geometry, columnState);
         } else {
           QMessageBox::warning(dialog, tr("Correction not applied"),
                                tr("The word cannot be matched unambiguously, or the correction is unchanged."));
@@ -1373,6 +1378,12 @@ class Editor::Impl {
         suggestion->setText(tr("No further output words to review. Select any item to revisit it."));
       }
       updateApply();
+    }
+    if (!previousGeometry.isEmpty() && !dialog->restoreGeometry(previousGeometry)) {
+      qWarning("Could not restore the OCR comparison dialog geometry.");
+    }
+    if (!previousColumns.isEmpty() && !columns->restoreState(previousColumns)) {
+      qWarning("Could not restore the OCR comparison column sizes.");
     }
     open(dialog);
   }

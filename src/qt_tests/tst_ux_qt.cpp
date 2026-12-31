@@ -69,6 +69,7 @@
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QSplitter>
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QTcpServer>
@@ -1020,6 +1021,14 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   progressionEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
   auto* progressionDialog = progressionEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
   QVERIFY(progressionDialog);
+  progressionDialog->resize(760, 700);
+  auto* progressionColumns = progressionDialog->findChild<QSplitter*>();
+  QVERIFY(progressionColumns);
+  progressionColumns->setSizes({80, 120, 300, 160});
+  QCoreApplication::processEvents();
+  const QSize reviewSize = progressionDialog->size();
+  const QList<int> reviewColumns = progressionColumns->sizes();
+  QVERIFY(reviewSize != QSize(1050, 620));
   auto* progressionReadings = progressionDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
   auto* progressionApply = progressionDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
   QVERIFY(progressionReadings && progressionApply);
@@ -1031,9 +1040,29 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
   progressionDialog = progressionEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
   QVERIFY(progressionDialog);
+  QCOMPARE(progressionDialog->size(), reviewSize);
+  progressionColumns = progressionDialog->findChild<QSplitter*>();
+  QVERIFY(progressionColumns);
+  QCOMPARE(progressionColumns->sizes(), reviewColumns);
   auto* progressionIssues = progressionDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
   QVERIFY(progressionIssues && progressionIssues->currentItem());
   QCOMPARE(progressionIssues->currentItem()->text(), QStringLiteral("první"));
+
+  progressionDialog->showMaximized();
+  QCoreApplication::processEvents();
+  QVERIFY(progressionDialog->isMaximized());
+  progressionReadings = progressionDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  progressionApply = progressionDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(progressionReadings && progressionApply);
+  const int recovered = progressionReadings->findData(QStringLiteral("recovered"));
+  QVERIFY(recovered > 0);
+  progressionReadings->setCurrentIndex(recovered);
+  QVERIFY(progressionApply->isEnabled());
+  progressionApply->click();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  progressionDialog = progressionEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(progressionDialog);
+  QVERIFY(progressionDialog->isMaximized());
 
   document_ocr::Editor savedChandraEditor;
   savedChandraEditor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {},
