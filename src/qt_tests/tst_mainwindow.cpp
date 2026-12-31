@@ -19,6 +19,7 @@
 #include <ProcessingTaskQueue.h>
 #include <ProjectPages.h>
 #include <StageSequence.h>
+#include <TiffReader.h>
 #include <TiffWriter.h>
 #include <Units.h>
 #include <UnitsProvider.h>
@@ -48,6 +49,7 @@
 #include <QColor>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QCoreApplication>
 #include <QCursor>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -64,6 +66,8 @@
 #include <QImage>
 #include <QImageWriter>
 #include <QItemSelectionModel>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -73,12 +77,15 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPalette>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollBar>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QStackedLayout>
+#include <QStandardPaths>
 #include <QTabWidget>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -1860,6 +1867,83 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
   QCOMPARE(invocationCount(peroInvocationLog), qint64(1));
 
+  if (!QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty()) {
+    const QString fakeSsh = directory.filePath(QStringLiteral("ssh"));
+    const QByteArray fakeSshScript
+        = "#!/usr/bin/env python3\n"
+          "import json, sys\n"
+          "hello = json.loads(sys.stdin.readline())\n"
+          "assert 'worker_sha256' in hello\n"
+          "print(json.dumps({'ok':True, 'need_worker':False}), flush=True)\n"
+          "request = json.loads(sys.stdin.readline())\n"
+          "assert request['command'] == 'lookup' and 'image' not in request\n"
+          "bundle = {'markdown':'Chandra test', 'html':'<p>Chandra test</p>', 'chunks':[], 'images':{}, "
+          "'metadata':{'image_sha256':request['sha256'],'identity':{'revision':'test'}}}\n"
+          "print(json.dumps({'ok':True, 'hit':True, 'bundle':bundle}), flush=True)\n";
+    QVERIFY(writeExecutable(fakeSsh, fakeSshScript));
+    const QByteArray previousPath = qgetenv("PATH");
+    struct RestorePath {
+      QByteArray path;
+      ~RestorePath() { qputenv("PATH", path); }
+    } restorePath{previousPath};
+    qputenv("PATH", directory.path().toUtf8() + ':' + previousPath);
+    tools.chandraHost = QStringLiteral("fake-host");
+    tools.chandraProject = QStringLiteral("/fake/project");
+    QVERIFY(ApplicationSettings::getInstance().setExternalToolSettings(tools));
+    auto* chandraButton = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeChandra"));
+    QVERIFY(chandraButton && chandraButton->isEnabled());
+    chandraButton->click();
+    QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+    QVERIFY2(window.m_documentOcrRecognitionFailed == 0, qPrintable(window.QMainWindow::statusBar()->currentMessage()));
+    const auto withChandra = stored();
+    QVERIFY(withChandra);
+    QVERIFY(withChandra->modelResults.find(QStringLiteral("chandra")) != withChandra->modelResults.end());
+    QCOMPARE(withChandra->modelResults.at(QStringLiteral("chandra")).markdown, QStringLiteral("Chandra test"));
+    QCOMPARE(withChandra->paragraphs.first().lines.first().words.first().text, QStringLiteral("Opravené"));
+    const QFileInfo processedPage(core::toQString(window.m_outFileNameGen.filePathFor(ocrPageId)));
+    const QString chandraDirectory = QDir(processedPage.absolutePath()).filePath(QStringLiteral("chandra"));
+    QVERIFY(QFileInfo::exists(QDir(chandraDirectory).filePath(QStringLiteral("selection.md"))));
+    QVERIFY(QFileInfo::exists(QDir(chandraDirectory)
+                                  .filePath(processedPage.completeBaseName() + QLatin1Char('/')
+                                            + processedPage.completeBaseName() + QStringLiteral(".md"))));
+    auto* chandraProgress = window.findChild<QLabel*>(QStringLiteral("documentOcrProgressLabel"));
+    QVERIFY(chandraProgress && chandraProgress->text().contains(QStringLiteral("cache")));
+
+    document_ocr::Page majorityPage = *withChandra;
+    const QRect matchingBox
+        = majorityPage.modelResults.at(QStringLiteral("doctr")).paragraphs.first().lines.first().words.first().box;
+    auto& originalWord
+        = majorityPage.modelResults.at(QStringLiteral("tesseract")).paragraphs.first().lines.first().words.first();
+    originalWord.box = matchingBox;
+    originalWord.text = QStringLiteral("wrong");
+    auto& editableWord = majorityPage.paragraphs.first().lines.first().words.first();
+    editableWord.box = matchingBox;
+    editableWord.text = QStringLiteral("wrong");
+    auto& peroWord
+        = majorityPage.modelResults.at(QStringLiteral("pero")).paragraphs.first().lines.first().words.first();
+    peroWord.box = matchingBox;
+    peroWord.text = QStringLiteral("alternativa");
+    editor()->edited(majorityPage);
+    window.requestDocumentOcrRecognition({ocrPageId}, document_ocr::OutputModel::DocTR, false);
+    QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 20000);
+    QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+    const auto afterLaterEngine = window.m_stages->documentOcrFilter()->pageData(ocrPageId);
+    QVERIFY(afterLaterEngine);
+    QCOMPARE(afterLaterEngine->paragraphs.first().lines.first().words.first().text, QStringLiteral("alternativa"));
+    QCOMPARE(afterLaterEngine->modelResults.at(QStringLiteral("tesseract"))
+                 .paragraphs.first()
+                 .lines.first()
+                 .words.first()
+                 .text,
+             QStringLiteral("wrong"));
+    QVERIFY(window.m_documentOcrChandraLastCompletion.contains(QStringLiteral("Applied 1")));
+    document_ocr::Page restorePage = *withChandra;
+    restorePage.revision = afterLaterEngine->revision;
+    editor()->edited(restorePage);
+  } else {
+    qWarning("Skipping optional Chandra integration checks because python3 is unavailable.");
+  }
+
   const PageId secondOcrPageId = window.allPages().pageAt(1).id();
   window.m_projectModifiedTimer.stop();
   int updatesBeforeNavigation = pageContextUpdateCount;
@@ -2088,6 +2172,241 @@ void TestMainWindowAsync::documentOcrKeepsIndependentModelResults() {
   QVERIFY(restoredDoctr != reopened->modelResults.end());
   QCOMPARE(restoredDoctr->second.recognitionModel, QString("cs"));
   QCOMPARE(restoredDoctr->second.paragraphs.first().lines.first().words.first().text, QString("paragraph-update"));
+#endif
+}
+
+void TestMainWindowAsync::documentOcrChandraBatchCombinesPages() {
+#if defined(Q_OS_WIN)
+  QSKIP("The fixture uses a POSIX executable script.");
+#else
+  if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty()) {
+    QSKIP("Python 3 is required for the optional Chandra client.");
+  }
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString fakeSsh = directory.filePath(QStringLiteral("ssh"));
+  QFile script(fakeSsh);
+  QVERIFY(script.open(QIODevice::WriteOnly));
+  const QByteArray scriptText
+      = "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        "json.loads(sys.stdin.readline())\n"
+        "print(json.dumps({'ok':True,'need_worker':False}), flush=True)\n"
+        "request = json.loads(sys.stdin.readline())\n"
+        "bundle = {'markdown':'page text', 'html':'<p>page text</p>', 'chunks':[], 'images':{}, "
+        "'metadata':{'image_sha256':request['sha256'],'identity':{'revision':'test'}}}\n"
+        "print(json.dumps({'ok':True,'hit':True,'bundle':bundle}), flush=True)\n";
+  QCOMPARE(script.write(scriptText), qint64(scriptText.size()));
+  script.close();
+  QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+  const QByteArray previousPath = qgetenv("PATH");
+  struct RestorePath {
+    QByteArray path;
+    ~RestorePath() { qputenv("PATH", path); }
+  } restorePath{previousPath};
+  qputenv("PATH", directory.path().toUtf8() + ':' + previousPath);
+
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const ExternalToolSettings originalTools = settings.getExternalToolSettings();
+  struct RestoreTools {
+    ApplicationSettings& settings;
+    ExternalToolSettings tools;
+    ~RestoreTools() { settings.setExternalToolSettings(tools); }
+  } restoreTools{settings, originalTools};
+  ExternalToolSettings tools = originalTools;
+  tools.chandraHost = QStringLiteral("fake-host");
+  tools.chandraProject = QStringLiteral("/fake/project");
+  QVERIFY(settings.setExternalToolSettings(tools));
+  QImage first(240, 320, QImage::Format_RGB32);
+  first.fill(Qt::white);
+  QImage second(240, 320, QImage::Format_RGB32);
+  second.fill(Qt::lightGray);
+  const QString firstPath = directory.filePath(QStringLiteral("page-1.png"));
+  const QString secondPath = directory.filePath(QStringLiteral("page-2.png"));
+  QVERIFY(first.save(firstPath));
+  QVERIFY(second.save(secondPath));
+  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(firstPath)),
+                                                ImageMetadata(first.size(), Dpi(300, 300)), 1, false, false),
+                                      ImageInfo(ImageId(core::toFileSystemPath(secondPath)),
+                                                ImageMetadata(second.size(), Dpi(300, 300)), 1, false, false)};
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  QTRY_VERIFY_WITH_TIMEOUT(window.findChild<document_ocr::Editor*>(), 20000);
+  const PageSequence pageSequence(window.newPageSelectionAccessor().allPages());
+  std::set<PageId> allPageIds;
+  for (const PageInfo& page : pageSequence) {
+    allPageIds.insert(page.id());
+  }
+  QVERIFY(allPageIds.size() >= 2);
+  const PageId firstId = pageSequence.pageAt(0).id();
+  const PageId secondId = pageSequence.pageAt(1).id();
+  window.requestDocumentOcrRecognition(allPageIds, document_ocr::OutputModel::Tesseract, false, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
+  QVERIFY2(window.m_documentOcrRecognitionFailed == 0, qPrintable(window.QMainWindow::statusBar()->currentMessage()));
+  QFile document(directory.filePath(QStringLiteral("chandra/document.md")));
+  QVERIFY2(
+      document.open(QIODevice::ReadOnly),
+      qPrintable(QStringLiteral("full=%1 skipped=%2 last=%3 files=%4")
+                     .arg(window.m_documentOcrChandraFullProject)
+                     .arg(window.m_documentOcrRecognitionSkipped)
+                     .arg(window.m_documentOcrChandraLastCompletion,
+                          QDir(directory.filePath(QStringLiteral("chandra"))).entryList().join(QLatin1Char(',')))));
+  const QByteArray text = document.readAll();
+  document.close();
+  const QByteArray firstName
+      = QFileInfo(core::toQString(window.m_outFileNameGen.filePathFor(firstId))).completeBaseName().toUtf8();
+  const QByteArray secondName
+      = QFileInfo(core::toQString(window.m_outFileNameGen.filePathFor(secondId))).completeBaseName().toUtf8();
+  QVERIFY(text.indexOf(firstName) >= 0);
+  QVERIFY(text.indexOf(secondName) > text.indexOf(firstName));
+  const auto secondPage = window.m_stages->documentOcrFilter()->pageData(secondId);
+  QVERIFY(secondPage && secondPage->modelResults.count(QStringLiteral("chandra")) == 1);
+
+  const QString readyPath = directory.filePath(QStringLiteral("ssh-ready"));
+  const QString stoppedPath = directory.filePath(QStringLiteral("ssh-stopped"));
+  QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  const QByteArray slowScript
+      = "#!/usr/bin/env python3\n"
+        "import json, pathlib, signal, sys, time\n"
+        "def stop(*args):\n"
+        "    pathlib.Path(" + QByteArray("'") + stoppedPath.toUtf8() + QByteArray("')") + ".write_text('stopped')\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "json.loads(sys.stdin.readline())\n"
+        "print(json.dumps({'ok':True,'need_worker':False}), flush=True)\n"
+        "json.loads(sys.stdin.readline())\n"
+        "print(json.dumps({'ok':True,'hit':False}), flush=True)\n"
+        "json.loads(sys.stdin.readline())\n"
+        "pathlib.Path(" + QByteArray("'") + readyPath.toUtf8() + QByteArray("')") + ".write_text('ready')\n"
+        "while True: time.sleep(1)\n";
+  QCOMPARE(script.write(slowScript), qint64(slowScript.size()));
+  script.close();
+  window.requestDocumentOcrRecognition({firstId, secondId}, document_ocr::OutputModel::Tesseract, false, true);
+  QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(readyPath), 20000);
+  auto* cancel = window.findChild<QPushButton*>(QStringLiteral("documentOcrCancelChandra"));
+  QVERIFY(cancel && cancel->isEnabled());
+  cancel->click();
+  QTRY_VERIFY_WITH_TIMEOUT(window.m_documentOcrRecognitionPages.empty(), 20000);
+  QVERIFY(window.m_documentOcrChandraCancelled);
+  QVERIFY(QFileInfo::exists(stoppedPath));
+  QVERIFY(document.open(QIODevice::ReadOnly));
+  QCOMPARE(document.readAll(), text);
+#endif
+}
+
+void TestMainWindowAsync::documentOcrChandraRemoteEndToEnd() {
+  const QString host = qEnvironmentVariable("SCANTAILOR_TEST_CHANDRA_HOST");
+  const QString remoteProject = qEnvironmentVariable("SCANTAILOR_TEST_CHANDRA_PROJECT");
+  const QString imagePath = qEnvironmentVariable("SCANTAILOR_TEST_CHANDRA_IMAGE");
+  if (host.isEmpty() || remoteProject.isEmpty() || imagePath.isEmpty()) {
+    QSKIP("Set SCANTAILOR_TEST_CHANDRA_HOST, _PROJECT and _IMAGE for the remote GPU integration test.");
+  }
+  if (qEnvironmentVariableIsSet("SCANTAILOR_TEST_CHANDRA_LINK_PROCESS")) {
+    QVERIFY(QFileInfo(QCoreApplication::applicationFilePath()).isSymLink());
+  }
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  QFile file(imagePath);
+  QVERIFY(file.open(QIODevice::ReadOnly));
+  const QImage scan = TiffReader::readImage(file);
+  QVERIFY(!scan.isNull());
+
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const ExternalToolSettings originalTools = settings.getExternalToolSettings();
+  struct RestoreTools {
+    ApplicationSettings& settings;
+    ExternalToolSettings tools;
+    ~RestoreTools() { settings.setExternalToolSettings(tools); }
+  } restore{settings, originalTools};
+  ExternalToolSettings tools = originalTools;
+  tools.chandraHost = host;
+  tools.chandraProject = remoteProject;
+  QVERIFY(settings.setExternalToolSettings(tools));
+  const std::vector<ImageInfo> images{ImageInfo(ImageId(core::toFileSystemPath(imagePath)),
+                                                ImageMetadata(scan.size(), Dpi(300, 300)), 1, false, false)};
+  MainWindow window;
+  window.show();
+  window.switchToNewProject(std::make_shared<ProjectPages>(images, Qt::LeftToRight),
+                            core::toFileSystemPath(directory.path()));
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  QTRY_VERIFY_WITH_TIMEOUT(window.findChild<document_ocr::Editor*>(), 30000);
+  const PageId pageId = window.allPages().pageAt(0).id();
+  auto* chandra = window.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeChandra"));
+  QVERIFY(chandra && chandra->isEnabled());
+  chandra->click();
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 180000);
+  QVERIFY2(window.m_documentOcrRecognitionFailed == 0, qPrintable(window.QMainWindow::statusBar()->currentMessage()));
+  const auto page = window.m_stages->documentOcrFilter()->pageData(pageId);
+  QVERIFY(page);
+  const auto recognized = page->modelResults.find(QStringLiteral("chandra"));
+  QVERIFY(recognized != page->modelResults.end());
+  QVERIFY(!recognized->second.markdown.isEmpty());
+  QCOMPARE(recognized->second.geometryKey, page->geometryKey);
+  const QByteArray firstGeometry = recognized->second.geometryKey;
+  const QString pageName = QFileInfo(core::toQString(window.m_outFileNameGen.filePathFor(pageId))).completeBaseName();
+  const QString metadataPath = directory.filePath(QStringLiteral("chandra/%1/%1_metadata.json").arg(pageName));
+  const auto cachedImageHash = [&metadataPath] {
+    QFile metadata(metadataPath);
+    if (!metadata.open(QIODevice::ReadOnly)) {
+      return QString();
+    }
+    return QJsonDocument::fromJson(metadata.readAll()).object().value(QStringLiteral("image_sha256")).toString();
+  };
+  const QString firstImageHash = cachedImageHash();
+  QVERIFY(!firstImageHash.isEmpty());
+  QVERIFY(QFileInfo::exists(directory.filePath(QStringLiteral("chandra/document.md"))));
+  const QString projectPath = directory.filePath(QStringLiteral("remote-test.ScanTailor"));
+  QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  const auto restored = document_ocr::loadSidecarPage(
+      core::toFileSystemPath(projectPath), document_ocr::pageStorageKey(pageId, core::toFileSystemPath(projectPath)),
+      page->revision, nullptr);
+  QVERIFY(restored);
+  QCOMPARE(restored->modelResults.at(QStringLiteral("chandra")).markdown, recognized->second.markdown);
+
+  QVERIFY(chandra->isEnabled());
+  chandra->click();
+  QVERIFY(!window.m_documentOcrRecognitionPages.empty());
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 180000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  const auto repeatedPage = window.m_stages->documentOcrFilter()->pageData(pageId);
+  QVERIFY(repeatedPage);
+  QCOMPARE(repeatedPage->modelResults.at(QStringLiteral("chandra")).geometryKey, firstGeometry);
+  QCOMPARE(cachedImageHash(), firstImageHash);
+  QVERIFY2(window.m_documentOcrChandraLastCompletion.contains(QStringLiteral("cache")),
+           qPrintable(window.m_documentOcrChandraLastCompletion));
+}
+
+void TestMainWindowAsync::documentOcrChandraSymlinkEndToEnd() {
+#if defined(Q_OS_WIN)
+  QSKIP("The fixture uses POSIX symbolic links.");
+#else
+  if (qEnvironmentVariableIsEmpty("SCANTAILOR_TEST_CHANDRA_HOST")
+      || qEnvironmentVariableIsEmpty("SCANTAILOR_TEST_CHANDRA_PROJECT")
+      || qEnvironmentVariableIsEmpty("SCANTAILOR_TEST_CHANDRA_IMAGE")) {
+    QSKIP("Set SCANTAILOR_TEST_CHANDRA_HOST, _PROJECT and _IMAGE for the remote GPU integration test.");
+  }
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString linkedExecutable = directory.filePath(QStringLiteral("qt-tests-link"));
+  QVERIFY(QFile::link(QCoreApplication::applicationFilePath(), linkedExecutable));
+  QProcess process;
+  QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+  environment.insert(QStringLiteral("SCANTAILOR_BATCH_BENCH_PROJECT"), QStringLiteral("1"));
+  environment.insert(QStringLiteral("SCANTAILOR_TEST_CHANDRA_LINK_PROCESS"), QStringLiteral("1"));
+  process.setProcessEnvironment(environment);
+  process.start(linkedExecutable, {QStringLiteral("documentOcrChandraRemoteEndToEnd")});
+  QVERIFY2(process.waitForStarted(5000), qPrintable(process.errorString()));
+  const bool finished = process.waitForFinished(180000);
+  if (!finished) {
+    process.kill();
+    process.waitForFinished();
+  }
+  QVERIFY2(finished, "The linked Chandra integration test timed out.");
+  const QByteArray output = process.readAllStandardOutput() + process.readAllStandardError();
+  QVERIFY2(process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0, output.constData());
 #endif
 }
 

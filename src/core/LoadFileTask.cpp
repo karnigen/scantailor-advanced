@@ -272,6 +272,8 @@ class ThumbnailInvalidationResult : public FilterResult {
 
   QString skippedDescription() const override { return m_result->skippedDescription(); }
 
+  QString completionDescription() const override { return m_result->completionDescription(); }
+
   std::shared_ptr<AbstractFilter> filter() override { return m_result->filter(); }
 
  private:

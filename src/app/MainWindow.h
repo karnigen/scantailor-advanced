@@ -190,6 +190,9 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   void showDocumentOcrRecognitionDialog();
   void showDocumentOcrDoctrRecognitionDialog();
   void showDocumentOcrPeroRecognitionDialog();
+  void showDocumentOcrChandraRecognitionDialog();
+  void recognizeDocumentOcrChandraPage();
+  void cancelDocumentOcrChandraRecognition();
   void showDocumentOcrRecognitionDialogFor(document_ocr::OutputModel model);
 
   void showDocumentOcrApplyDialog();
@@ -201,7 +204,8 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void requestDocumentOcrRecognition(const std::set<PageId>& pages,
                                      document_ocr::OutputModel model = document_ocr::OutputModel::Tesseract,
-                                     bool skipExistingResults = true);
+                                     bool skipExistingResults = true,
+                                     bool chandra = false);
 
   void requestDocumentOcrRasterExport(const std::set<PageId>& pages, bool clearExistingPngs = false);
 
@@ -437,7 +441,10 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
                                         bool forcePageNumberRecognition = false,
                                         QString documentOcrRasterOutputPath = {},
                                         std::optional<document_ocr::OutputModel> forceDocumentOcrModel = std::nullopt,
-                                        bool skipExistingDocumentOcrResults = false);
+                                        bool skipExistingDocumentOcrResults = false,
+                                        bool forceChandra = false,
+                                        QStringList chandraMergePages = {},
+                                        bool chandraFullProject = false);
 
   std::shared_ptr<CompositeCacheDrivenTask> createCompositeCacheDrivenTask(int lastFilterIdx);
 
@@ -497,6 +504,12 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   int m_documentOcrRecognitionCompleted = 0;
   document_ocr::OutputModel m_documentOcrRecognitionModel = document_ocr::OutputModel::Tesseract;
   bool m_documentOcrSkipExistingResults = true;
+  bool m_documentOcrChandraRecognition = false;
+  bool m_documentOcrChandraCancelled = false;
+  bool m_documentOcrChandraFullProject = false;
+  QStringList m_documentOcrChandraCompletedPages;
+  QStringList m_documentOcrChandraFailures;
+  QString m_documentOcrChandraLastCompletion;
   int m_documentOcrRecognitionSkipped = 0;
   int m_documentOcrRecognitionFailed = 0;
   QString m_documentOcrRasterExportDirectory;

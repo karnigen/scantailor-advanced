@@ -54,6 +54,7 @@ class OptionsWidget : public FilterOptionsWidget {
   OptionsWidget();
 
   void setRecognitionActive(bool active);
+  void setChandraRecognitionActive(bool active);
   bool recognitionActive() const { return m_recognitionActive; }
   void setProgress(const QString& text, int completed = -1, int total = -1);
   void clearProgress();
@@ -72,12 +73,15 @@ class OptionsWidget : public FilterOptionsWidget {
   void recognitionDialogRequested();
   void doctrBatchRecognitionRequested();
   void peroBatchRecognitionRequested();
+  void chandraBatchRecognitionRequested();
   void applyDialogRequested();
   void outputModelChanged(OutputModel model);
   void projectLanguagesRequested();
   void pageRecognitionRequested();
   void doctrRecognitionRequested();
   void peroRecognitionRequested();
+  void chandraRecognitionRequested();
+  void cancelChandraRecognitionRequested();
   void paragraphLanguagesRequested();
   void paragraphRecognitionRequested();
   void confirmationChanged(bool confirmed);
@@ -96,10 +100,13 @@ class OptionsWidget : public FilterOptionsWidget {
   QPushButton* m_recognize;
   QPushButton* m_recognizeDoctrPages;
   QPushButton* m_recognizePeroPages;
+  QPushButton* m_recognizeChandraPages;
   QPushButton* m_projectLanguagesButton;
   QPushButton* m_recognizePage;
   QPushButton* m_recognizeDoctr;
   QPushButton* m_recognizePero;
+  QPushButton* m_recognizeChandra;
+  QPushButton* m_cancelChandra;
   QPushButton* m_paragraphLanguages;
   QPushButton* m_recognizeParagraph;
   QPushButton* m_exportRasters;

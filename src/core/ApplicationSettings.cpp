@@ -125,7 +125,9 @@ ExternalToolSettings ApplicationSettings::getExternalToolSettings() const {
                              settings.stringValue(getKey("doctr_executable")),
                              settings.stringValue(getKey("pero_executable")),
                              settings.stringValue(getKey("pero_config")),
-                             settings.stringValue(getKey("pero_device"), QStringLiteral("cpu"))};
+                             settings.stringValue(getKey("pero_device"), QStringLiteral("cpu")),
+                             settings.stringValue(getKey("chandra_host")),
+                             settings.stringValue(getKey("chandra_project"))};
   if (settings.hasError()) {
     qWarning() << "Unable to read external tool settings.";
   }
@@ -143,6 +145,8 @@ bool ApplicationSettings::setExternalToolSettings(const ExternalToolSettings& to
   settings.setValue(getKey("pero_config"), tools.peroConfig.trimmed());
   settings.setValue(getKey("pero_device"),
                     tools.peroDevice == QStringLiteral("gpu") ? QStringLiteral("gpu") : QStringLiteral("cpu"));
+  settings.setValue(getKey("chandra_host"), tools.chandraHost.trimmed());
+  settings.setValue(getKey("chandra_project"), tools.chandraProject.trimmed());
   settings.sync();
   if (settings.hasError()) {
     qWarning() << "Unable to save external tool settings.";

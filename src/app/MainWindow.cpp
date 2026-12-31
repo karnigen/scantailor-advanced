@@ -640,6 +640,12 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
   m_documentOcrRecognitionTotal = 0;
   m_documentOcrRecognitionCompleted = 0;
   m_documentOcrRecognitionModel = document_ocr::OutputModel::Tesseract;
+  m_documentOcrChandraRecognition = false;
+  m_documentOcrChandraCancelled = false;
+  m_documentOcrChandraFullProject = false;
+  m_documentOcrChandraCompletedPages.clear();
+  m_documentOcrChandraFailures.clear();
+  m_documentOcrChandraLastCompletion.clear();
   m_documentOcrRecognitionSkipped = 0;
   m_documentOcrRecognitionFailed = 0;
   m_documentOcrRasterExportDirectory.clear();
@@ -1111,6 +1117,8 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   }
   if (auto* documentOcrOptions = qobject_cast<document_ocr::OptionsWidget*>(widget)) {
     documentOcrOptions->setRecognitionActive(!m_documentOcrRecognitionPages.empty());
+    documentOcrOptions->setChandraRecognitionActive(
+        !m_documentOcrRecognitionPages.empty() && m_documentOcrChandraRecognition && !m_documentOcrChandraCancelled);
     updateDocumentOcrConfirmationStats();
     connect(documentOcrOptions, &document_ocr::OptionsWidget::recognitionDialogRequested, this,
             &MainWindow::showDocumentOcrRecognitionDialog);
@@ -1118,6 +1126,12 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
             &MainWindow::showDocumentOcrDoctrRecognitionDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::peroBatchRecognitionRequested, this,
             &MainWindow::showDocumentOcrPeroRecognitionDialog);
+    connect(documentOcrOptions, &document_ocr::OptionsWidget::chandraBatchRecognitionRequested, this,
+            &MainWindow::showDocumentOcrChandraRecognitionDialog);
+    connect(documentOcrOptions, &document_ocr::OptionsWidget::chandraRecognitionRequested, this,
+            &MainWindow::recognizeDocumentOcrChandraPage);
+    connect(documentOcrOptions, &document_ocr::OptionsWidget::cancelChandraRecognitionRequested, this,
+            &MainWindow::cancelDocumentOcrChandraRecognition);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::applyDialogRequested, this,
             &MainWindow::showDocumentOcrApplyDialog);
     connect(documentOcrOptions, &document_ocr::OptionsWidget::outputModelChanged, this,
@@ -2127,6 +2141,47 @@ void MainWindow::showDocumentOcrPeroRecognitionDialog() {
   showDocumentOcrRecognitionDialogFor(document_ocr::OutputModel::Pero);
 }
 
+void MainWindow::showDocumentOcrChandraRecognitionDialog() {
+  if (!isProjectLoaded() || isBatchProcessingInProgress() || !m_documentOcrRecognitionPages.empty()) {
+    return;
+  }
+  const PageInfo currentPage(m_thumbSequence->selectionLeader());
+  if (currentPage.isNull()) {
+    return;
+  }
+  const PageSelectionAccessor selection(newPageSelectionAccessor());
+  document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::Recognition,
+                                   false, {}, document_ocr::ApplyDialog::RecognitionMethod::Chandra);
+  if (dialog.exec() == QDialog::Accepted) {
+    requestDocumentOcrRecognition(dialog.selectedPages(), document_ocr::OutputModel::Tesseract, false, true);
+  }
+}
+
+void MainWindow::recognizeDocumentOcrChandraPage() {
+  if (!isProjectLoaded() || !m_thumbSequence) {
+    return;
+  }
+  const PageInfo currentPage(m_thumbSequence->selectionLeader());
+  if (!currentPage.isNull()) {
+    requestDocumentOcrRecognition({currentPage.id()}, document_ocr::OutputModel::Tesseract, false, true);
+  }
+}
+
+void MainWindow::cancelDocumentOcrChandraRecognition() {
+  if (!m_documentOcrChandraRecognition || m_documentOcrRecognitionPages.empty()) {
+    return;
+  }
+  m_documentOcrChandraCancelled = true;
+  for (const PageInfo& page : m_documentOcrPendingPages) {
+    m_documentOcrRecognitionPages.erase(page.id());
+  }
+  m_documentOcrPendingPages.clear();
+  if (m_activeDocumentOcrRecognitionTask) {
+    m_activeDocumentOcrRecognitionTask->cancel();
+  }
+  updateDocumentOcrRecognitionControls();
+}
+
 void MainWindow::showDocumentOcrRecognitionDialogFor(const document_ocr::OutputModel model) {
   if (!isProjectLoaded() || isBatchProcessingInProgress() || !m_documentOcrRecognitionPages.empty()) {
     return;
@@ -2269,7 +2324,8 @@ QString MainWindow::projectDirectoryPath() const {
 
 void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requestedPages,
                                                const document_ocr::OutputModel model,
-                                               const bool skipExistingResults) {
+                                               const bool skipExistingResults,
+                                               const bool chandra) {
   if (!isProjectLoaded() || isBatchProcessingInProgress() || requestedPages.empty()
       || !m_documentOcrRecognitionPages.empty()) {
     return;
@@ -2277,6 +2333,12 @@ void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requested
 
   m_documentOcrRasterExportInProgress = false;
   m_documentOcrRecognitionModel = model;
+  m_documentOcrChandraRecognition = chandra;
+  m_documentOcrChandraCancelled = false;
+  m_documentOcrChandraFullProject = false;
+  m_documentOcrChandraCompletedPages.clear();
+  m_documentOcrChandraFailures.clear();
+  m_documentOcrChandraLastCompletion.clear();
   m_documentOcrSkipExistingResults = skipExistingResults;
   m_documentOcrRecognitionSkipped = 0;
   m_documentOcrRecognitionFailed = 0;
@@ -2284,13 +2346,15 @@ void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requested
   const auto filter = m_stages->documentOcrFilter();
   const PageSequence sequence(newPageSelectionAccessor().allPages());
   int requestedCount = 0;
+  int projectCount = 0;
   for (const PageInfo& page : sequence) {
+    ++projectCount;
     if (requestedPages.find(page.id()) == requestedPages.end()) {
       continue;
     }
     ++requestedCount;
     if (filter->pageConfirmed(page.id())) {
-      if (model != document_ocr::OutputModel::Tesseract) {
+      if (model != document_ocr::OutputModel::Tesseract || chandra) {
         ++m_documentOcrRecognitionSkipped;
         ++m_documentOcrRecognitionCompleted;
       }
@@ -2299,12 +2363,13 @@ void MainWindow::requestDocumentOcrRecognition(const std::set<PageId>& requested
     m_documentOcrRecognitionPages.insert(page.id());
     m_documentOcrPendingPages.push_back(page);
   }
+  m_documentOcrChandraFullProject = chandra && requestedCount == projectCount && m_documentOcrRecognitionSkipped == 0;
 
-  m_documentOcrRecognitionTotal = model != document_ocr::OutputModel::Tesseract
+  m_documentOcrRecognitionTotal = model != document_ocr::OutputModel::Tesseract || chandra
                                       ? requestedCount
                                       : static_cast<int>(m_documentOcrRecognitionPages.size());
   if (m_documentOcrRecognitionPages.empty()) {
-    if (model != document_ocr::OutputModel::Tesseract) {
+    if (model != document_ocr::OutputModel::Tesseract || chandra) {
       updateDocumentOcrRecognitionControls();
     } else {
       QMainWindow::statusBar()->showMessage(tr("No pages to recognize; confirmed pages are skipped."), 5000);
@@ -2347,6 +2412,12 @@ void MainWindow::requestDocumentOcrRasterExport(const std::set<PageId>& requeste
   }
 
   m_documentOcrRecognitionModel = document_ocr::OutputModel::Tesseract;
+  m_documentOcrChandraRecognition = false;
+  m_documentOcrChandraCancelled = false;
+  m_documentOcrChandraFullProject = false;
+  m_documentOcrChandraCompletedPages.clear();
+  m_documentOcrChandraFailures.clear();
+  m_documentOcrChandraLastCompletion.clear();
   m_documentOcrRecognitionSkipped = 0;
   m_documentOcrRecognitionFailed = 0;
   m_documentOcrRasterExportInProgress = true;
@@ -2625,6 +2696,9 @@ void MainWindow::feedDocumentOcrRecognitionQueue() {
     m_documentOcrPendingPages.pop_front();
     if (!m_documentOcrRasterExportInProgress && filter->pageConfirmed(page.id())) {
       ++m_documentOcrRecognitionSkipped;
+      if (m_documentOcrChandraRecognition) {
+        m_documentOcrChandraFullProject = false;
+      }
       m_documentOcrRecognitionPages.erase(page.id());
       ++m_documentOcrRecognitionCompleted;
       updateDocumentOcrRecognitionControls();
@@ -2640,11 +2714,20 @@ void MainWindow::feedDocumentOcrRecognitionQueue() {
     const bool rasterExport = m_documentOcrRasterExportInProgress;
     const bool skipExistingResults = !rasterExport && m_documentOcrSkipExistingResults;
     const std::optional<document_ocr::OutputModel> forcedModel
-        = rasterExport ? std::nullopt : std::optional<document_ocr::OutputModel>(m_documentOcrRecognitionModel);
+        = rasterExport || m_documentOcrChandraRecognition
+              ? std::nullopt
+              : std::optional<document_ocr::OutputModel>(m_documentOcrRecognitionModel);
+    QStringList chandraMergePages;
+    if (m_documentOcrChandraRecognition && m_documentOcrPendingPages.empty() && !m_documentOcrChandraCancelled
+        && m_documentOcrRecognitionFailed == 0) {
+      chandraMergePages = m_documentOcrChandraCompletedPages;
+      chandraMergePages.append(QFileInfo(core::toQString(m_outFileNameGen.filePathFor(page.id()))).completeBaseName());
+    }
     m_documentOcrRecognitionQueue->addProcessingTask(
         page, createCompositeTask(page, m_stages->documentOcrFilterIdx(), /*batch=*/false, /*debug=*/false, {},
                                   /*forcePageNumberRecognition=*/false, std::move(rasterOutputPath), forcedModel,
-                                  skipExistingResults));
+                                  skipExistingResults, m_documentOcrChandraRecognition, std::move(chandraMergePages),
+                                  m_documentOcrChandraFullProject));
     m_activeDocumentOcrRecognitionTask = m_documentOcrRecognitionQueue->takeForProcessing();
     break;
   }
@@ -2652,6 +2735,17 @@ void MainWindow::feedDocumentOcrRecognitionQueue() {
     m_documentOcrRecognitionWorkerPool->submitTask(m_activeDocumentOcrRecognitionTask);
   } else {
     updateDocumentOcrRecognitionControls();
+    if (m_documentOcrChandraRecognition && !m_documentOcrChandraFailures.isEmpty()) {
+      auto* warning = new QMessageBox(QMessageBox::Warning, tr("Chandra OCR incomplete"),
+                                      tr("Chandra failed on %1 page(s). Completed page results were kept; "
+                                         "the combined Markdown may not have been updated.")
+                                          .arg(m_documentOcrChandraFailures.size()),
+                                      QMessageBox::Ok, this);
+      warning->setAttribute(Qt::WA_DeleteOnClose);
+      warning->setDetailedText(m_documentOcrChandraFailures.join(QLatin1Char('\n')));
+      m_documentOcrChandraFailures.clear();
+      warning->open();
+    }
   }
 }
 
@@ -2662,6 +2756,7 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
   auto* options = m_stages->documentOcrFilter()->optionsWidget();
   const bool active = !m_documentOcrRecognitionPages.empty();
   options->setRecognitionActive(active);
+  options->setChandraRecognitionActive(active && m_documentOcrChandraRecognition && !m_documentOcrChandraCancelled);
   updateDocumentOcrRasterExportProgress();
   if (m_curFilter == m_stages->documentOcrFilterIdx()) {
     if (auto* editor = qobject_cast<document_ocr::Editor*>(m_imageFrameLayout->currentWidget())) {
@@ -2674,14 +2769,19 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
     }
     return;
   }
-  const QString modelName = document_ocr::outputModelName(m_documentOcrRecognitionModel);
-  const QString progress
-      = m_documentOcrRasterExportInProgress
+  const QString modelName = m_documentOcrChandraRecognition
+                                ? QStringLiteral("Chandra")
+                                : document_ocr::outputModelName(m_documentOcrRecognitionModel);
+  QString progress
+      = m_documentOcrChandraCancelled
+            ? active ? tr("Cancelling Chandra; the remote inference may finish and enter the cache.")
+                     : tr("Chandra cancelled. Completed results were kept.")
+        : m_documentOcrRasterExportInProgress
             ? active ? tr("Exported %1 of %2 OCR input images.")
                            .arg(m_documentOcrRecognitionCompleted)
                            .arg(m_documentOcrRecognitionTotal)
                      : tr("Exported %1 OCR input image(s).").arg(m_documentOcrRecognitionCompleted)
-        : m_documentOcrRecognitionModel != document_ocr::OutputModel::Tesseract
+        : m_documentOcrChandraRecognition || m_documentOcrRecognitionModel != document_ocr::OutputModel::Tesseract
             ? active ? tr("%1 processed %2 of %3 pages.")
                            .arg(modelName)
                            .arg(m_documentOcrRecognitionCompleted)
@@ -2697,6 +2797,9 @@ void MainWindow::updateDocumentOcrRecognitionControls() {
             : tr("Tesseract finished: %1 processed, %2 skipped.")
                   .arg(m_documentOcrRecognitionCompleted - m_documentOcrRecognitionSkipped)
                   .arg(m_documentOcrRecognitionSkipped);
+  if (!m_documentOcrChandraLastCompletion.isEmpty()) {
+    progress += QLatin1Char('\n') + m_documentOcrChandraLastCompletion;
+  }
   options->setProgress(progress, m_documentOcrRecognitionCompleted, m_documentOcrRecognitionTotal);
 }
 
@@ -2925,12 +3028,28 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
       if (skipped && failure.isEmpty() && errorMessage.isEmpty()) {
         ++m_documentOcrRecognitionSkipped;
       }
+      if (m_documentOcrChandraRecognition && !skipped && failure.isEmpty() && errorMessage.isEmpty()) {
+        const QString pageName
+            = QFileInfo(core::toQString(m_outFileNameGen.filePathFor(documentOcrPage.id()))).completeBaseName();
+        m_documentOcrChandraCompletedPages.append(pageName);
+      }
+      const auto completedPage = m_stages->documentOcrFilter()->pageData(documentOcrPage.id());
+      if (!skipped && failure.isEmpty() && errorMessage.isEmpty() && result
+          && !result->completionDescription().isEmpty() && completedPage
+          && completedPage->modelResults.find(QStringLiteral("chandra")) != completedPage->modelResults.end()) {
+        const QString pageName
+            = QFileInfo(core::toQString(m_outFileNameGen.filePathFor(documentOcrPage.id()))).completeBaseName();
+        m_documentOcrChandraLastCompletion = QStringLiteral("%1: %2").arg(pageName, result->completionDescription());
+      }
       if (!failure.isEmpty() || !errorMessage.isEmpty()) {
         const QString details = failure.isEmpty() ? errorMessage : failure;
-        if (m_documentOcrRecognitionModel != document_ocr::OutputModel::Tesseract) {
+        if (m_documentOcrChandraRecognition || m_documentOcrRecognitionModel != document_ocr::OutputModel::Tesseract) {
           ++m_documentOcrRecognitionFailed;
         }
         const QString filePath = core::toQString(documentOcrPage.imageId().filePath());
+        if (m_documentOcrChandraRecognition) {
+          m_documentOcrChandraFailures.append(QStringLiteral("%1: %2").arg(filePath, details));
+        }
         if (rasterExport) {
           m_documentOcrRasterExportFailures.append(QStringLiteral("%1: %2").arg(filePath, details));
         } else {
@@ -2943,6 +3062,8 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
       updateDocumentOcrRecognitionControls();
     } else if (rasterExport && m_documentOcrRasterExportCancelled) {
       finishDocumentOcrRasterExport(true);
+    } else if (m_documentOcrChandraRecognition && m_documentOcrChandraCancelled) {
+      updateDocumentOcrRecognitionControls();
     }
 
     feedDocumentOcrRecognitionQueue();
@@ -4132,6 +4253,12 @@ void MainWindow::disconnectFilterOptionsWidget() {
                &MainWindow::showDocumentOcrDoctrRecognitionDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::peroBatchRecognitionRequested, this,
                &MainWindow::showDocumentOcrPeroRecognitionDialog);
+    disconnect(documentOcrOptions, &document_ocr::OptionsWidget::chandraBatchRecognitionRequested, this,
+               &MainWindow::showDocumentOcrChandraRecognitionDialog);
+    disconnect(documentOcrOptions, &document_ocr::OptionsWidget::chandraRecognitionRequested, this,
+               &MainWindow::recognizeDocumentOcrChandraPage);
+    disconnect(documentOcrOptions, &document_ocr::OptionsWidget::cancelChandraRecognitionRequested, this,
+               &MainWindow::cancelDocumentOcrChandraRecognition);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::applyDialogRequested, this,
                &MainWindow::showDocumentOcrApplyDialog);
     disconnect(documentOcrOptions, &document_ocr::OptionsWidget::outputModelChanged, this,
@@ -5337,7 +5464,10 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
                                                   const bool forcePageNumberRecognition,
                                                   QString documentOcrRasterOutputPath,
                                                   const std::optional<document_ocr::OutputModel> forceDocumentOcrModel,
-                                                  const bool skipExistingDocumentOcrResults) {
+                                                  const bool skipExistingDocumentOcrResults,
+                                                  const bool forceChandra,
+                                                  QStringList chandraMergePages,
+                                                  const bool chandraFullProject) {
   std::shared_ptr<fix_orientation::Task> fixOrientationTask;
   std::shared_ptr<page_split::Task> pageSplitTask;
   std::shared_ptr<deskew::Task> deskewTask;
@@ -5356,7 +5486,7 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     const QString outputRasterPath = core::toQString(m_outFileNameGen.filePathFor(page.id()));
     documentOcrTask = m_stages->documentOcrFilter()->createTask(
         page.id(), batch, forceDocumentOcrModel, outputRasterPath, std::move(documentOcrRasterOutputPath),
-        skipExistingDocumentOcrResults);
+        skipExistingDocumentOcrResults, forceChandra, std::move(chandraMergePages), chandraFullProject);
     debug = false;
   }
   if (lastFilterIdx >= m_stages->outputFilterIdx()) {

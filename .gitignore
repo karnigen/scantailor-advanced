@@ -44,6 +44,10 @@ CMakeUserPresets.json
 *.gcda
 *.gcov
 
+# Python helper bytecode
+__pycache__/
+*.py[cod]
+
 # Qt
 *.pro.user
 *.pro.user.*

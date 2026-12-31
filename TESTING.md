@@ -19,6 +19,27 @@ The test targets cover typed settings round-trips, relative and invalid
 configuration directories, legacy INI copying, profile placement, and the
 configuration dialog.
 
+On Unix, the vcpkg test run also executes the Chandra helper tests when Python
+3.10 or newer is available. To run the transport, cache, deployment, and
+Markdown merge tests separately without a GPU or SSH host:
+
+```bash
+python3 -m unittest discover -s scripts/chandra -p 'test_*.py' -v
+```
+
+These tests use simulated inference and transport; a separate run against a
+configured remote worker is required to exercise the GPU and real scans.
+To enable the opt-in C++ and GUI integration tests, set
+`SCANTAILOR_TEST_CHANDRA_HOST`, `SCANTAILOR_TEST_CHANDRA_PROJECT`,
+`SCANTAILOR_TEST_CHANDRA_IMAGE` (a TIFF), and
+`SCANTAILOR_TEST_CHANDRA_CLIENT` (the built `share/scantailor2/chandra/client.py`
+path) before running `./build-vcpkg.sh --tests`. The GUI test creates a
+temporary project and checks that a repeated page is a remote cache hit.
+An additional opt-in comparison test uses `SCANTAILOR_TEST_OCR_IMAGE`,
+`SCANTAILOR_TEST_DOCTR`, `SCANTAILOR_TEST_PERO`, and
+`SCANTAILOR_TEST_PERO_CONFIG` for the real local OCR engines; the image must be
+a TIFF and Tesseract needs its Czech language data.
+
 CI workflows build/package the application with unit tests disabled. The
 macOS workflow also runs a packaged-application smoke test; it does not run the
 unit-test suites.

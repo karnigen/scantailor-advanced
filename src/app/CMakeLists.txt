@@ -98,8 +98,10 @@ endif()
 
 if (APPLE AND CMAKE_MACOSX_BUNDLE)
   set(pdf_helpers_build_dir "$<TARGET_FILE_DIR:${target_name}>/../Resources/pdf-tools")
+  set(chandra_helpers_build_dir "$<TARGET_FILE_DIR:${target_name}>/../Resources/chandra")
 else()
   set(pdf_helpers_build_dir "$<TARGET_FILE_DIR:${target_name}>/share/${APPLICATION_NAME}/pdf-tools")
+  set(chandra_helpers_build_dir "$<TARGET_FILE_DIR:${target_name}>/share/${APPLICATION_NAME}/chandra")
 endif()
 add_custom_command(
     TARGET ${target_name}
@@ -111,6 +113,15 @@ add_custom_command(
             "${CMAKE_SOURCE_DIR}/scripts/pdf/README.md" "${pdf_helpers_build_dir}"
     COMMENT "Copy PDF helper scripts beside the application"
     VERBATIM)
+add_custom_command(
+    TARGET ${target_name}
+    POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${chandra_helpers_build_dir}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${SCANTAILOR_CHANDRA_HELPER_FILES}
+            "${chandra_helpers_build_dir}"
+    COMMENT "Copy Chandra helper scripts beside the application"
+    VERBATIM)
+set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS ${SCANTAILOR_CHANDRA_HELPER_FILES})
 
 translation_sources(${target_name} ${gui_only_sources} ${gui_only_ui_files})
 

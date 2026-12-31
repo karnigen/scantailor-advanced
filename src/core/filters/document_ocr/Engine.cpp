@@ -8,8 +8,11 @@
 #include <foundation/TaskStatus.h>
 
 #include <QBuffer>
+#include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -17,10 +20,13 @@
 #include <QJsonParseError>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace document_ocr {
@@ -81,16 +87,22 @@ bool readLine(const QDomElement& element, const QRect& region, Line& line) {
 
 class ProcessCleanup {
  public:
-  explicit ProcessCleanup(QProcess& process) : m_process(process) {}
+  explicit ProcessCleanup(QProcess& process, const bool graceful = false) : m_process(process), m_graceful(graceful) {}
   ~ProcessCleanup() {
     if (m_process.state() != QProcess::NotRunning) {
-      m_process.kill();
-      m_process.waitForFinished();
+      if (m_graceful) {
+        m_process.terminate();
+      }
+      if (!m_graceful || !m_process.waitForFinished(3000)) {
+        m_process.kill();
+        m_process.waitForFinished();
+      }
     }
   }
 
  private:
   QProcess& m_process;
+  bool m_graceful;
 };
 
 int wordCount(const QList<Paragraph>& paragraphs) {
@@ -442,6 +454,209 @@ bool recognizePero(const QImage& page,
   }
   return runJsonOcr(page, executable, {QStringLiteral("--config"), configPath, QStringLiteral("--device"), device},
                     QStringLiteral("PERO"), result, error, status, &parsePeroJson);
+}
+
+QString chandraClientPath() {
+  return chandraClientPath(QCoreApplication::applicationFilePath());
+}
+
+QString chandraClientPath(const QString& applicationFilePath) {
+  const QFileInfo executable(applicationFilePath);
+  QStringList applicationDirs{executable.absolutePath()};
+  const QString resolvedPath = executable.canonicalFilePath();
+  if (!resolvedPath.isEmpty()) {
+    const QString resolvedDir = QFileInfo(resolvedPath).absolutePath();
+    if (!applicationDirs.contains(resolvedDir)) {
+      applicationDirs.append(resolvedDir);
+    }
+  }
+  for (const QString& path : applicationDirs) {
+    const QDir applicationDir(path);
+    const QStringList candidates{applicationDir.filePath(QStringLiteral("share/scantailor2/chandra/client.py")),
+                                 applicationDir.filePath(QStringLiteral("../share/scantailor2/chandra/client.py")),
+                                 applicationDir.filePath(QStringLiteral("../Resources/chandra/client.py"))};
+    for (const QString& candidate : candidates) {
+      if (QFileInfo(candidate).isFile()) {
+        return QFileInfo(candidate).absoluteFilePath();
+      }
+    }
+  }
+  return {};
+}
+
+bool recognizeChandra(const QImage& page,
+                      const QString& clientPath,
+                      const QString& host,
+                      const QString& remoteProject,
+                      const QString& outputRasterPath,
+                      OcrModelResult& result,
+                      QString& cacheStatus,
+                      QString& error,
+                      const TaskStatus& status) {
+  result = {};
+  cacheStatus.clear();
+  error.clear();
+  if (host.trimmed().isEmpty() || remoteProject.trimmed().isEmpty()) {
+    error = QStringLiteral("Configure the Chandra SSH host and remote project in External tools.");
+    return false;
+  }
+  if (clientPath.isEmpty() || !QFileInfo(clientPath).isFile()) {
+    error = QStringLiteral("The bundled Chandra client was not found.");
+    return false;
+  }
+  QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
+  if (python.isEmpty()) {
+    python = QStandardPaths::findExecutable(QStringLiteral("python"));
+  }
+  if (python.isEmpty()) {
+    error = QStringLiteral("Python 3 is required to run the Chandra client.");
+    return false;
+  }
+  const QFileInfo outputRaster(outputRasterPath);
+  const QString pageName = outputRaster.completeBaseName();
+  if (outputRasterPath.isEmpty() || pageName.isEmpty()) {
+    error = QStringLiteral("The page has no Output raster path for Chandra.");
+    return false;
+  }
+  QTemporaryDir directory;
+  if (!directory.isValid()) {
+    error = QStringLiteral("Could not create temporary files for Chandra.");
+    return false;
+  }
+  const QString imagePath = directory.filePath(QStringLiteral("page.png"));
+  const QImage rgb = page.convertToFormat(QImage::Format_RGB32);
+  QImage canonical(page.size(), QImage::Format_RGB32);
+  if (rgb.isNull() || canonical.isNull()) {
+    error = QStringLiteral("Could not allocate the Chandra input image.");
+    return false;
+  }
+  canonical.setDotsPerMeterX(page.dotsPerMeterX());
+  canonical.setDotsPerMeterY(page.dotsPerMeterY());
+  for (int y = 0; y < rgb.height(); ++y) {
+    status.throwIfCancelled();
+    std::memcpy(canonical.scanLine(y), rgb.constScanLine(y), std::size_t(rgb.width()) * 4);
+  }
+  if (!canonical.save(imagePath, "PNG")) {
+    error = QStringLiteral("Could not write the Chandra input image.");
+    return false;
+  }
+  status.throwIfCancelled();
+  const QString resultDirectory
+      = QDir(outputRaster.absolutePath()).filePath(QStringLiteral("chandra/%1").arg(pageName));
+  QProcess process;
+  ProcessCleanup cleanup(process, true);
+  process.start(
+      python, {clientPath, imagePath, QStringLiteral("--host"), host, QStringLiteral("--remote-project"), remoteProject,
+               QStringLiteral("--output-dir"), resultDirectory, QStringLiteral("--page-name"), pageName});
+  if (!process.waitForStarted(5000)) {
+    error = QStringLiteral("Could not start the Chandra client: %1").arg(process.errorString());
+    return false;
+  }
+  QElapsedTimer timer;
+  timer.start();
+  while (process.state() != QProcess::NotRunning) {
+    status.throwIfCancelled();
+    if (timer.elapsed() > 1800000) {
+      error = QStringLiteral("Chandra timed out after 30 minutes.");
+      return false;
+    }
+    process.waitForFinished(50);
+  }
+  if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+    error = QString::fromUtf8(process.readAllStandardError()).trimmed();
+    if (error.isEmpty()) {
+      error = QStringLiteral("Chandra client failed (exit code %1): %2")
+                  .arg(process.exitCode())
+                  .arg(process.errorString());
+    }
+    return false;
+  }
+  QJsonParseError parseError;
+  const QJsonDocument response = QJsonDocument::fromJson(process.readAllStandardOutput(), &parseError);
+  const QString cache = response.object().value(QStringLiteral("cache")).toString();
+  if (parseError.error != QJsonParseError::NoError
+      || (cache != QStringLiteral("hit") && cache != QStringLiteral("miss"))) {
+    error = QStringLiteral("The Chandra client returned an invalid status.");
+    return false;
+  }
+  QFile markdown(QDir(resultDirectory).filePath(pageName + QStringLiteral(".md")));
+  if (!markdown.open(QIODevice::ReadOnly)) {
+    error = QStringLiteral("Could not read the Chandra Markdown: %1").arg(markdown.errorString());
+    return false;
+  }
+  const QByteArray text = markdown.readAll();
+  if (markdown.error() != QFileDevice::NoError) {
+    error = QStringLiteral("Could not read the Chandra Markdown: %1").arg(markdown.errorString());
+    return false;
+  }
+  result.model = QStringLiteral("chandra");
+  result.markdown = QString::fromUtf8(text);
+  cacheStatus = cache;
+  return true;
+}
+
+bool mergeChandraPages(const QString& clientPath,
+                       const QString& outputRasterPath,
+                       const QStringList& pageNames,
+                       const bool fullProject,
+                       QString& error,
+                       const TaskStatus& status) {
+  const QString script = QFileInfo(clientPath).dir().filePath(QStringLiteral("merge.py"));
+  QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
+  if (python.isEmpty()) {
+    python = QStandardPaths::findExecutable(QStringLiteral("python"));
+  }
+  if (python.isEmpty() || !QFileInfo(script).isFile() || pageNames.isEmpty()) {
+    error = QStringLiteral("The Chandra Markdown merge helper, Python, or page list is unavailable.");
+    return false;
+  }
+  QTemporaryFile pages;
+  if (!pages.open()) {
+    error = QStringLiteral("Could not create the Chandra page list: %1").arg(pages.errorString());
+    return false;
+  }
+  const QByteArray json = QJsonDocument(QJsonArray::fromStringList(pageNames)).toJson(QJsonDocument::Compact);
+  if (pages.write(json) != json.size() || !pages.flush()) {
+    error = QStringLiteral("Could not write the Chandra page list: %1").arg(pages.errorString());
+    return false;
+  }
+  pages.close();
+  const QString root = QDir(QFileInfo(outputRasterPath).absolutePath()).filePath(QStringLiteral("chandra"));
+  const QString outputName = fullProject ? QStringLiteral("document.md") : QStringLiteral("selection.md");
+  QProcess process;
+  ProcessCleanup cleanup(process, true);
+  process.start(python, {script, QStringLiteral("--root"), root, QStringLiteral("--pages"), pages.fileName(),
+                         QStringLiteral("--output-name"), outputName});
+  if (!process.waitForStarted(5000)) {
+    error = QStringLiteral("Could not start the Chandra Markdown merge: %1").arg(process.errorString());
+    return false;
+  }
+  QElapsedTimer timer;
+  timer.start();
+  while (process.state() != QProcess::NotRunning) {
+    status.throwIfCancelled();
+    if (timer.elapsed() > 120000) {
+      error = QStringLiteral("Chandra Markdown merge timed out after 120 seconds.");
+      return false;
+    }
+    process.waitForFinished(50);
+  }
+  if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+    error = QString::fromUtf8(process.readAllStandardError()).trimmed();
+    if (error.isEmpty()) {
+      error = QStringLiteral("Chandra Markdown merge failed (exit code %1).").arg(process.exitCode());
+    }
+    return false;
+  }
+  QJsonParseError parseError;
+  const QJsonObject result = QJsonDocument::fromJson(process.readAllStandardOutput(), &parseError).object();
+  if (parseError.error != QJsonParseError::NoError
+      || result.value(QStringLiteral("pages")).toInt(-1) != pageNames.size()
+      || !result.value(QStringLiteral("written")).isBool()) {
+    error = QStringLiteral("The Chandra Markdown merge returned an invalid status.");
+    return false;
+  }
+  return true;
 }
 
 bool parseHocr(const QByteArray& hocr,

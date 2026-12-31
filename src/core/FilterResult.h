@@ -22,6 +22,9 @@ class FilterResult {
   /** Returns a user-readable reason when this result represents a skipped page. */
   virtual QString skippedDescription() const { return QString(); }
 
+  /** Returns a user-readable description of a successful result, if available. */
+  virtual QString completionDescription() const { return QString(); }
+
   /**
    * \brief Return the filter that generated this result.
    * \note Returning a null smart pointer indicates that the result

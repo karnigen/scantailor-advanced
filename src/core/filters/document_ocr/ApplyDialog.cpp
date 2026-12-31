@@ -116,7 +116,11 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     layout->addWidget(m_clearExistingRasterPngs);
   }
 
-  if (recognition) {
+  if (recognition && recognitionMethod == RecognitionMethod::Chandra) {
+    auto* cacheHint = new QLabel(tr("Unchanged pages are loaded from the remote Chandra cache."), this);
+    cacheHint->setWordWrap(true);
+    layout->addWidget(cacheHint);
+  } else if (recognition) {
     const QString method = recognitionMethod == RecognitionMethod::DocTR  ? tr("docTR")
                            : recognitionMethod == RecognitionMethod::Pero ? tr("PERO")
                                                                           : tr("Tesseract");

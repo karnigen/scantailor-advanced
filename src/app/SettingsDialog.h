@@ -69,6 +69,8 @@ class SettingsDialog : public QDialog {
   QLineEdit* m_tessdataEdit = nullptr;
   QLineEdit* m_peroConfigEdit = nullptr;
   QComboBox* m_peroDevice = nullptr;
+  QLineEdit* m_chandraHostEdit = nullptr;
+  QLineEdit* m_chandraProjectEdit = nullptr;
   QPushButton* m_doctrStop = nullptr;
   ExternalToolSettings m_originalToolSettings;
   bool m_externalToolsChecked = false;

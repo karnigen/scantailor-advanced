@@ -54,4 +54,24 @@ bool recognizePero(const QImage& page,
                    OcrModelResult& result,
                    QString& error,
                    const TaskStatus& status);
+
+QString chandraClientPath();
+QString chandraClientPath(const QString& applicationFilePath);
+
+bool recognizeChandra(const QImage& page,
+                      const QString& clientPath,
+                      const QString& host,
+                      const QString& remoteProject,
+                      const QString& outputRasterPath,
+                      OcrModelResult& result,
+                      QString& cacheStatus,
+                      QString& error,
+                      const TaskStatus& status);
+
+bool mergeChandraPages(const QString& clientPath,
+                       const QString& outputRasterPath,
+                       const QStringList& pageNames,
+                       bool fullProject,
+                       QString& error,
+                       const TaskStatus& status);
 }  // namespace document_ocr

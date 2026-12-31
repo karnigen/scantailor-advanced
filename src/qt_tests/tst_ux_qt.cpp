@@ -608,22 +608,25 @@ void TestUxQt::testDocumentOcrControls() {
   auto* recognizePage = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage"));
   auto* recognizeDoctr = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeDoctr"));
   auto* recognizePero = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePero"));
+  auto* recognizeChandra = options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeChandra"));
   auto* currentPageLabel = options.findChild<QLabel*>(QStringLiteral("documentOcrThisPageLabel"));
   auto* batchPagesLabel = options.findChild<QLabel*>(QStringLiteral("documentOcrBatchPagesLabel"));
   auto* projectLanguages = options.findChild<QPushButton*>(QStringLiteral("documentOcrProjectLanguages"));
   auto* pageRecognitionButtons = options.findChild<QGridLayout*>(QStringLiteral("documentOcrPageRecognitionButtons"));
-  QVERIFY(recognizePage && recognizeDoctr && recognizePero && currentPageLabel && batchPagesLabel && projectLanguages
-          && pageRecognitionButtons);
-  QCOMPARE(pageRecognitionButtons->count(), 3);
+  QVERIFY(recognizePage && recognizeDoctr && recognizePero && recognizeChandra && currentPageLabel && batchPagesLabel
+          && projectLanguages && pageRecognitionButtons);
+  QCOMPARE(pageRecognitionButtons->count(), 4);
   QCOMPARE(pageRecognitionButtons->indexOf(recognizePage), 0);
   QCOMPARE(pageRecognitionButtons->indexOf(recognizeDoctr), 1);
   QCOMPARE(pageRecognitionButtons->indexOf(recognizePero), 2);
+  QCOMPARE(pageRecognitionButtons->indexOf(recognizeChandra), 3);
   QCOMPARE(currentPageLabel->text(), QStringLiteral("This page:"));
   QCOMPARE(batchPagesLabel->text(), QStringLiteral("Choose pages:"));
   QCOMPARE(projectLanguages->text(), QStringLiteral("Tesseract languages: not set…"));
   QCOMPARE(recognizePage->text(), QStringLiteral("Tesseract"));
   QCOMPARE(recognizeDoctr->text(), QStringLiteral("docTR"));
   QCOMPARE(recognizePero->text(), QStringLiteral("PERO"));
+  QCOMPARE(recognizeChandra->text(), QStringLiteral("Chandra"));
   QVERIFY(options.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizeParagraph")));
   QVERIFY(options.findChild<QCheckBox*>(QStringLiteral("documentOcrConfirmed")));
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrRecognizePage")));
@@ -638,15 +641,26 @@ void TestUxQt::testDocumentOcrControls() {
   auto* tesseractBatch = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognize"));
   auto* doctrBatch = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognizeDoctr"));
   auto* peroBatch = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognizePero"));
+  auto* chandraBatch = options.findChild<QPushButton*>(QStringLiteral("documentOcrBatchRecognizeChandra"));
   auto* batchButtons = options.findChild<QGridLayout*>(QStringLiteral("documentOcrBatchRecognitionButtons"));
-  QVERIFY(tesseractBatch && doctrBatch && peroBatch && batchButtons);
-  QCOMPARE(batchButtons->count(), 3);
+  QVERIFY(tesseractBatch && doctrBatch && peroBatch && chandraBatch && batchButtons);
+  QCOMPARE(batchButtons->count(), 4);
   QCOMPARE(batchButtons->indexOf(tesseractBatch), 0);
   QCOMPARE(batchButtons->indexOf(doctrBatch), 1);
   QCOMPARE(batchButtons->indexOf(peroBatch), 2);
+  QCOMPARE(batchButtons->indexOf(chandraBatch), 3);
   QCOMPARE(tesseractBatch->text(), QStringLiteral("Tesseract"));
   QCOMPARE(doctrBatch->text(), QStringLiteral("docTR"));
   QCOMPARE(peroBatch->text(), QStringLiteral("PERO"));
+  QCOMPARE(chandraBatch->text(), QStringLiteral("Chandra"));
+  auto* cancelChandra = options.findChild<QPushButton*>(QStringLiteral("documentOcrCancelChandra"));
+  QVERIFY(cancelChandra && cancelChandra->isHidden());
+  QSignalSpy cancelRequested(&options, &document_ocr::OptionsWidget::cancelChandraRecognitionRequested);
+  options.setChandraRecognitionActive(true);
+  QVERIFY(!cancelChandra->isHidden());
+  cancelChandra->click();
+  QCOMPARE(cancelRequested.count(), 1);
+  options.setChandraRecognitionActive(false);
   pageGroup->setCollapsed(true);
   QVERIFY(pageGroup->isCollapsed());
   QVERIFY(!editor.findChild<QPushButton*>(QStringLiteral("documentOcrGptButton")));
@@ -803,6 +817,11 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   const QByteArray markdownText = QByteArrayLiteral("Do recovered vody.");
   QCOMPARE(markdownFile.write(markdownText), qint64(markdownText.size()));
   markdownFile.close();
+  document_ocr::OcrModelResult chandra;
+  chandra.model = QStringLiteral("chandra");
+  chandra.geometryKey = page.geometryKey;
+  chandra.markdown = QString::fromUtf8(markdownText);
+  page.modelResults.emplace(chandra.model, chandra);
 
   document_ocr::Page changedPage;
   bool changed = false;
@@ -847,6 +866,60 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   auto* doctrApply = doctrDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
   QVERIFY(doctrApply);
   QVERIFY(!doctrApply->isEnabled());
+
+  document_ocr::Editor staleEditor;
+  document_ocr::Page stalePage = page;
+  stalePage.modelResults.at(QStringLiteral("chandra")).geometryKey = QByteArrayLiteral("old");
+  staleEditor.display(image, stalePage, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {},
+                      markdownPath);
+  auto* staleWords = staleEditor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+  auto* staleCompare = staleEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(staleWords && staleWords->topLevelItem(0) && staleWords->topLevelItem(0)->child(1) && staleCompare);
+  staleWords->setCurrentItem(staleWords->topLevelItem(0)->child(1));
+  staleCompare->click();
+  auto* staleDialog = staleEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(staleDialog);
+  auto* staleStatus = staleDialog->findChild<QLabel*>(QStringLiteral("documentOcrChandraStatus"));
+  auto* staleApply = staleDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(staleStatus && staleApply);
+  QVERIFY(staleStatus->text().contains(QStringLiteral("outdated")));
+  QVERIFY(!staleApply->isEnabled());
+
+  document_ocr::Editor missingEngineEditor;
+  document_ocr::Page missingEnginePage = page;
+  missingEnginePage.modelResults.erase(QStringLiteral("pero"));
+  missingEngineEditor.display(image, missingEnginePage, page.geometryKey, QStringLiteral("ces"),
+                              {QStringLiteral("ces")}, {}, markdownPath);
+  auto* missingWords = missingEngineEditor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+  auto* missingCompare = missingEngineEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(missingWords && missingWords->topLevelItem(0) && missingWords->topLevelItem(0)->child(1) && missingCompare);
+  missingWords->setCurrentItem(missingWords->topLevelItem(0)->child(1));
+  missingCompare->click();
+  auto* missingDialog = missingEngineEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(missingDialog);
+  auto* missingSuggestion = missingDialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
+  auto* missingApply = missingDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(missingSuggestion && missingApply);
+  QVERIFY(missingSuggestion->text().contains(QStringLiteral("needs current Tesseract")));
+  QVERIFY(!missingApply->isEnabled());
+
+  document_ocr::Editor staleTesseractEditor;
+  document_ocr::Page staleTesseractPage = page;
+  staleTesseractPage.modelResults.at(QStringLiteral("tesseract")).geometryKey = QByteArrayLiteral("old");
+  staleTesseractEditor.display(image, staleTesseractPage, page.geometryKey, QStringLiteral("ces"),
+                               {QStringLiteral("ces")}, {}, markdownPath);
+  auto* staleTesseractWords = staleTesseractEditor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+  auto* staleTesseractCompare
+      = staleTesseractEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(staleTesseractWords && staleTesseractWords->topLevelItem(0) && staleTesseractWords->topLevelItem(0)->child(1)
+          && staleTesseractCompare);
+  staleTesseractWords->setCurrentItem(staleTesseractWords->topLevelItem(0)->child(1));
+  staleTesseractCompare->click();
+  auto* staleTesseractDialog = staleTesseractEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(staleTesseractDialog);
+  auto* staleTesseractSuggestion
+      = staleTesseractDialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
+  QVERIFY(staleTesseractSuggestion && staleTesseractSuggestion->text().contains(QStringLiteral("outdated")));
 }
 
 void TestUxQt::testDocumentOcrAllowsDoctrWithoutTesseract() {
@@ -1475,6 +1548,8 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   auto* peroEdit = dialog.findChild<QLineEdit*>(QStringLiteral("peroExecutableEdit"));
   auto* peroConfigEdit = dialog.findChild<QLineEdit*>(QStringLiteral("peroConfigEdit"));
   auto* peroDevice = dialog.findChild<QComboBox*>(QStringLiteral("peroDeviceCombo"));
+  auto* chandraHost = dialog.findChild<QLineEdit*>(QStringLiteral("chandraHostEdit"));
+  auto* chandraProject = dialog.findChild<QLineEdit*>(QStringLiteral("chandraProjectEdit"));
   auto* checkTesseract = dialog.findChild<QPushButton*>(QStringLiteral("tesseractCheckButton"));
   auto* checkPdf = dialog.findChild<QPushButton*>(QStringLiteral("pdfImagesCheckButton"));
   auto* checkDoctr = dialog.findChild<QPushButton*>(QStringLiteral("doctrCheckButton"));
@@ -1486,9 +1561,9 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   auto* peroStatus = dialog.findChild<QLabel*>(QStringLiteral("peroStatusLabel"));
   auto* tesseractStatusIcon = dialog.findChild<QLabel*>(QStringLiteral("tesseractStatusIcon"));
   auto* pdfStatusIcon = dialog.findChild<QLabel*>(QStringLiteral("pdfImagesStatusIcon"));
-  QVERIFY(tesseractEdit && dataEdit && pdfEdit && doctrEdit && peroEdit && peroConfigEdit && peroDevice
-          && checkTesseract && checkPdf && checkDoctr && checkPero && stopDoctr && tesseractStatus && pdfStatus
-          && doctrStatus && peroStatus && tesseractStatusIcon && pdfStatusIcon);
+  QVERIFY(tesseractEdit && dataEdit && pdfEdit && doctrEdit && peroEdit && peroConfigEdit && peroDevice && chandraHost
+          && chandraProject && checkTesseract && checkPdf && checkDoctr && checkPero && stopDoctr && tesseractStatus
+          && pdfStatus && doctrStatus && peroStatus && tesseractStatusIcon && pdfStatusIcon);
   tesseractEdit->setText(tesseract);
   dataEdit->setText(dataPath);
   pdfEdit->setText(pdfImages);
@@ -1498,6 +1573,8 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   peroEdit->setText(pero);
   peroConfigEdit->setText(peroConfig);
   peroDevice->setCurrentIndex(peroDevice->findData(QStringLiteral("gpu")));
+  chandraHost->setText(QStringLiteral("gls-test"));
+  chandraProject->setText(QStringLiteral("/home/test/chandra"));
   checkPero->click();
   QTRY_VERIFY(peroStatus->text().startsWith(QStringLiteral("OK:")));
   QVERIFY(peroStatus->text().contains(QStringLiteral("PERO OCR test succeeded")));
@@ -1536,6 +1613,8 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   QCOMPARE(settings.getExternalToolSettings().peroExecutable(), peroEdit->text());
   QCOMPARE(settings.getExternalToolSettings().peroConfig, peroConfig);
   QCOMPARE(settings.getExternalToolSettings().peroDevice, QStringLiteral("gpu"));
+  QCOMPARE(settings.getExternalToolSettings().chandraHost, QStringLiteral("gls-test"));
+  QCOMPARE(settings.getExternalToolSettings().chandraProject, QStringLiteral("/home/test/chandra"));
 
   QString error;
   QCOMPARE(page_number::OcrEngine::availableLanguages(&error), QStringList{QStringLiteral("ces")});
@@ -1555,6 +1634,9 @@ void TestUxQt::testExternalToolSettingsAndChecks() {
   QCOMPARE(reopened.findChild<QLineEdit*>(QStringLiteral("peroConfigEdit"))->text(), peroConfig);
   QCOMPARE(reopened.findChild<QComboBox*>(QStringLiteral("peroDeviceCombo"))->currentData().toString(),
            QStringLiteral("gpu"));
+  QCOMPARE(reopened.findChild<QLineEdit*>(QStringLiteral("chandraHostEdit"))->text(), QStringLiteral("gls-test"));
+  QCOMPARE(reopened.findChild<QLineEdit*>(QStringLiteral("chandraProjectEdit"))->text(),
+           QStringLiteral("/home/test/chandra"));
 
   const QString invalidTesseract = directory.filePath(QStringLiteral("invalid tesseract"));
   QVERIFY(writeExecutable(invalidTesseract, "#!/bin/sh\ncat >/dev/null\nprintf 'plain text\\n'\n"));

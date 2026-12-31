@@ -2,17 +2,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "../NullTaskStatus.h"
+#include "../TiffReader.h"
 #include "../filters/document_ocr/Engine.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QPainter>
+#include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <iostream>
 #include <vector>
 
 TEST_CASE("Document OCR converts docTR JSON geometry and validates its input", "[document-ocr]") {
@@ -200,6 +206,126 @@ TEST_CASE("Document OCR invokes PERO with the selected model and device", "[docu
 #endif
 }
 
+TEST_CASE("Document OCR finds Chandra helpers when launched through a symbolic link", "[document-ocr]") {
+#if defined(Q_OS_WIN)
+  SKIP("The fixture uses POSIX symbolic links.");
+#else
+  QTemporaryDir directory;
+  REQUIRE(directory.isValid());
+  const QDir root(directory.path());
+  REQUIRE(root.mkpath(QStringLiteral("build/share/scantailor2/chandra")));
+  REQUIRE(root.mkpath(QStringLiteral("links")));
+  const QString executable = root.filePath(QStringLiteral("build/scantailor2"));
+  QFile executableFile(executable);
+  REQUIRE(executableFile.open(QIODevice::WriteOnly));
+  executableFile.close();
+  const QString client = root.filePath(QStringLiteral("build/share/scantailor2/chandra/client.py"));
+  QFile clientFile(client);
+  REQUIRE(clientFile.open(QIODevice::WriteOnly));
+  clientFile.close();
+  const QString linkedExecutable = root.filePath(QStringLiteral("links/scantailor2"));
+  REQUIRE(QFile::link(executable, linkedExecutable));
+
+  CHECK(document_ocr::chandraClientPath(executable) == client);
+  CHECK(document_ocr::chandraClientPath(linkedExecutable) == client);
+  REQUIRE(clientFile.remove());
+  CHECK(document_ocr::chandraClientPath(linkedExecutable).isEmpty());
+#endif
+}
+
+TEST_CASE("Document OCR runs the Chandra client and reads its page Markdown", "[document-ocr]") {
+  if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty()
+      && QStandardPaths::findExecutable(QStringLiteral("python")).isEmpty()) {
+    SKIP("Python is required for the optional Chandra client test.");
+  }
+  QTemporaryDir directory;
+  REQUIRE(directory.isValid());
+  const QString client = directory.filePath(QStringLiteral("fake client.py"));
+  QFile script(client);
+  REQUIRE(script.open(QIODevice::WriteOnly));
+  const QByteArray contents
+      = "import hashlib, json, pathlib, sys\n"
+        "args = sys.argv[1:]\n"
+        "assert pathlib.Path(args[0]).is_file()\n"
+        "assert args[1:5] == ['--host', 'test-host', '--remote-project', '/remote/project']\n"
+        "assert args[5] == '--output-dir' and args[7] == '--page-name'\n"
+        "with pathlib.Path(__file__).with_name('hashes').open('a') as log:\n"
+        "    log.write(hashlib.sha256(pathlib.Path(args[0]).read_bytes()).hexdigest() + '\\n')\n"
+        "folder = pathlib.Path(args[6]); folder.mkdir(parents=True, exist_ok=True)\n"
+        "(folder / (args[8] + '.md')).write_text('Chandra text', encoding='utf-8')\n"
+        "print(json.dumps({'cache': 'hit'}))\n";
+  REQUIRE(script.write(contents) == contents.size());
+  script.close();
+  QImage image(10, 20, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  image.setText(QStringLiteral("source"), QStringLiteral("first"));
+  NullTaskStatus status;
+  document_ocr::OcrModelResult result;
+  QString cache;
+  QString error;
+  const QString output = directory.filePath(QStringLiteral("scan_0060.tif"));
+  REQUIRE(document_ocr::recognizeChandra(image, client, QStringLiteral("test-host"), QStringLiteral("/remote/project"),
+                                         output, result, cache, error, status));
+  CHECK(result.model == QStringLiteral("chandra"));
+  CHECK(result.markdown == QStringLiteral("Chandra text"));
+  CHECK(cache == QStringLiteral("hit"));
+  QImage equivalent(10, 20, QImage::Format_ARGB32);
+  equivalent.fill(Qt::white);
+  equivalent.setDotsPerMeterX(image.dotsPerMeterX());
+  equivalent.setDotsPerMeterY(image.dotsPerMeterY());
+  equivalent.setText(QStringLiteral("source"), QStringLiteral("different metadata"));
+  REQUIRE(document_ocr::recognizeChandra(equivalent, client, QStringLiteral("test-host"),
+                                         QStringLiteral("/remote/project"), output, result, cache, error, status));
+  QFile hashes(directory.filePath(QStringLiteral("hashes")));
+  REQUIRE(hashes.open(QIODevice::ReadOnly));
+  const QList<QByteArray> lines = hashes.readAll().trimmed().split('\n');
+  REQUIRE(lines.size() == 2);
+  CHECK(lines[0] == lines[1]);
+  CHECK(image.text(QStringLiteral("source")) == QStringLiteral("first"));
+  REQUIRE_FALSE(document_ocr::recognizeChandra(image, client, {}, QStringLiteral("/remote/project"), output, result,
+                                               cache, error, status));
+  CHECK_FALSE(error.isEmpty());
+}
+
+TEST_CASE("Document OCR runs Chandra on a configured SSH host and reuses the result", "[document-ocr-integration]") {
+  const QString host = qEnvironmentVariable("SCANTAILOR_TEST_CHANDRA_HOST");
+  const QString project = qEnvironmentVariable("SCANTAILOR_TEST_CHANDRA_PROJECT");
+  const QString imagePath = qEnvironmentVariable("SCANTAILOR_TEST_CHANDRA_IMAGE");
+  const QString client = qEnvironmentVariable("SCANTAILOR_TEST_CHANDRA_CLIENT");
+  if (host.isEmpty() || project.isEmpty() || imagePath.isEmpty() || client.isEmpty()) {
+    SKIP("Set SCANTAILOR_TEST_CHANDRA_HOST, _PROJECT, _IMAGE and _CLIENT for the remote GPU integration test.");
+  }
+  QFile imageFile(imagePath);
+  REQUIRE(imageFile.open(QIODevice::ReadOnly));
+  const QImage image = TiffReader::readImage(imageFile);
+  REQUIRE_FALSE(image.isNull());
+  QTemporaryDir directory;
+  REQUIRE(directory.isValid());
+  const QString output = directory.filePath(QStringLiteral("page.tif"));
+  REQUIRE(QFileInfo::exists(client));
+  NullTaskStatus status;
+  document_ocr::OcrModelResult result;
+  QString cache;
+  QString error;
+  REQUIRE(document_ocr::recognizeChandra(image, client, host, project, output, result, cache, error, status));
+  REQUIRE_FALSE(result.markdown.isEmpty());
+  const QString markdown = result.markdown;
+  REQUIRE(document_ocr::recognizeChandra(image, client, host, project, output, result, cache, error, status));
+  CHECK(cache == QStringLiteral("hit"));
+  CHECK(result.markdown == markdown);
+  REQUIRE(document_ocr::mergeChandraPages(client, output, {QStringLiteral("page")}, true, error, status));
+  QFile combined(directory.filePath(QStringLiteral("chandra/document.md")));
+  REQUIRE(combined.open(QIODevice::ReadOnly));
+  const QString combinedText = QString::fromUtf8(combined.readAll());
+  CHECK(combinedText.contains(QStringLiteral("<!-- Page 1: page -->")));
+  const QRegularExpression imageLink(QStringLiteral(R"(!\[[^\]]*\]\(([^)]+)\))"));
+  auto matches = imageLink.globalMatch(combinedText);
+  while (matches.hasNext()) {
+    const QString relative = matches.next().captured(1);
+    CHECK(QFile::exists(directory.filePath(QStringLiteral("chandra/") + relative)));
+  }
+}
+
 TEST_CASE("Document OCR runs the configured local docTR helper", "[document-ocr-integration]") {
   const QString executable = qEnvironmentVariable("SCANTAILOR_TEST_DOCTR");
   if (executable.isEmpty()) {
@@ -237,6 +363,73 @@ TEST_CASE("Document OCR runs the configured local docTR helper", "[document-ocr-
   if (!sampleImagePath.isEmpty()) {
     CHECK(result.paragraphs.size() > 1);
   }
+}
+
+TEST_CASE("Document OCR compares configured real local engines on one page", "[document-ocr-integration]") {
+  const QString imagePath = qEnvironmentVariable("SCANTAILOR_TEST_OCR_IMAGE");
+  const QString doctr = qEnvironmentVariable("SCANTAILOR_TEST_DOCTR");
+  const QString pero = qEnvironmentVariable("SCANTAILOR_TEST_PERO");
+  const QString peroConfig = qEnvironmentVariable("SCANTAILOR_TEST_PERO_CONFIG");
+  if (imagePath.isEmpty() || doctr.isEmpty() || pero.isEmpty() || peroConfig.isEmpty()) {
+    SKIP("Set SCANTAILOR_TEST_OCR_IMAGE, SCANTAILOR_TEST_DOCTR, _PERO and _PERO_CONFIG.");
+  }
+  QFile file(imagePath);
+  REQUIRE(file.open(QIODevice::ReadOnly));
+  const QImage image = TiffReader::readImage(file);
+  REQUIRE_FALSE(image.isNull());
+  NullTaskStatus status;
+  QString error;
+  QList<document_ocr::Paragraph> tesseract;
+  const bool tesseractOk
+      = document_ocr::recognize(image, image.rect(), QStringLiteral("ces"), false, tesseract, error, status);
+  INFO(error.toStdString());
+  REQUIRE(tesseractOk);
+  REQUIRE_FALSE(tesseract.isEmpty());
+  document_ocr::OcrModelResult doctrResult;
+  const bool doctrOk = document_ocr::recognizeDoctr(image, doctr, doctrResult, error, status);
+  INFO(error.toStdString());
+  REQUIRE(doctrOk);
+  REQUIRE_FALSE(doctrResult.paragraphs.isEmpty());
+  document_ocr::OcrModelResult peroResult;
+  const bool peroOk
+      = document_ocr::recognizePero(image, pero, peroConfig, QStringLiteral("cpu"), peroResult, error, status);
+  INFO(error.toStdString());
+  REQUIRE(peroOk);
+  REQUIRE_FALSE(peroResult.paragraphs.isEmpty());
+
+  const QByteArray geometry = QByteArrayLiteral("real-ocr-test");
+  document_ocr::Page page;
+  page.geometryKey = geometry;
+  page.paragraphs = tesseract;
+  document_ocr::OcrModelResult original;
+  original.model = QStringLiteral("tesseract");
+  original.geometryKey = geometry;
+  original.paragraphs = tesseract;
+  page.modelResults.emplace(original.model, original);
+  doctrResult.geometryKey = geometry;
+  peroResult.geometryKey = geometry;
+  page.modelResults.emplace(QStringLiteral("doctr"), doctrResult);
+  page.modelResults.emplace(QStringLiteral("pero"), peroResult);
+  REQUIRE_FALSE(page.paragraphs.first().lines.isEmpty());
+  REQUIRE_FALSE(page.paragraphs.first().lines.first().words.isEmpty());
+  page.paragraphs.first().lines.first().words.first().text = QStringLiteral("manual-edit");
+  const int changed = document_ocr::applyOcrMajority(page, geometry);
+  REQUIRE(changed >= 0);
+  CHECK(page.paragraphs.first().lines.first().words.first().text == QStringLiteral("manual-edit"));
+  CHECK(page.modelResults.at(QStringLiteral("tesseract")).paragraphs.first().lines.first().words.first().text
+        == tesseract.first().lines.first().words.first().text);
+  const auto countWords = [](const QList<document_ocr::Paragraph>& paragraphs) {
+    qsizetype count = 0;
+    for (const auto& paragraph : paragraphs) {
+      for (const auto& line : paragraph.lines) {
+        count += line.words.size();
+      }
+    }
+    return count;
+  };
+  std::cout << "Real OCR words (Tesseract/docTR/PERO): " << countWords(tesseract) << '/'
+            << countWords(doctrResult.paragraphs) << '/' << countWords(peroResult.paragraphs)
+            << "; majority changes: " << changed << '\n';
 }
 
 TEST_CASE("Document OCR preserves reading order, block identity and crop geometry") {

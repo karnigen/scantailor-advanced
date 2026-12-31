@@ -143,6 +143,7 @@ OutputModel outputModelForPage(const Page& page);
 const QList<Paragraph>& outputParagraphs(const Page& page);
 bool hasCurrentOutputText(const Page& page);
 void updateOcrStaleness(Page& page, const QByteArray& geometryKey);
+int applyOcrMajority(Page& page, const QByteArray& geometryKey);
 QRect scaleRectForRaster(const QRect& rect, const QSize& sourceSize, const QSize& targetSize);
 void scalePageForRaster(Page& page, const QSize& targetSize);
 

@@ -369,7 +369,10 @@ std::shared_ptr<Task> Filter::createTask(const PageId& id,
                                          const std::optional<OutputModel> forcedModel,
                                          QString outputRasterPath,
                                          QString rasterExportPath,
-                                         const bool skipExistingResults) {
+                                         const bool skipExistingResults,
+                                         const bool forceChandra,
+                                         QStringList chandraMergePages,
+                                         const bool chandraFullProject) {
   auto task = std::make_shared<Task>();
   task->m_filter = std::static_pointer_cast<Filter>(shared_from_this());
   task->m_id = id;
@@ -378,8 +381,11 @@ std::shared_ptr<Task> Filter::createTask(const PageId& id,
   task->m_batch = batch;
   task->m_forcedModel = forcedModel;
   task->m_skipExistingResults = skipExistingResults;
+  task->m_forceChandra = forceChandra;
+  task->m_chandraMergePages = std::move(chandraMergePages);
+  task->m_chandraFullProject = chandraFullProject;
   task->m_forceLanguages = m_languages;
-  if (!batch || forcedModel) {
+  if (!batch || forcedModel || forceChandra) {
     if (const auto it = m_pages.find(id); it != m_pages.end()) {
       task->m_page = it->second;
     }
@@ -493,6 +499,7 @@ class Task::Result final : public FilterResult {
 
   QString failureDescription() const override { return failed ? message : QString(); }
   QString skippedDescription() const override { return skipped ? message : QString(); }
+  QString completionDescription() const override { return !failed && !skipped ? message : QString(); }
 
   void updateUI(FilterUiInterface* ui) override {
     if (rasterExport) {
@@ -513,6 +520,15 @@ class Task::Result final : public FilterResult {
     if (changed) {
       const auto current = owner->m_pages.find(id);
       if (backgroundRecognition && current != owner->m_pages.end() && current->second.confirmed) {
+        if (chandraRecognition) {
+          failed = true;
+          message = Filter::tr("The OCR page was confirmed during Chandra recognition. Its results were not applied.");
+        }
+        return;
+      }
+      if (chandraRecognition && current != owner->m_pages.end() && current->second.revision != page.revision) {
+        failed = true;
+        message = Filter::tr("The OCR page changed during Chandra recognition. Run it again.");
         return;
       }
       owner->m_pages[id] = page;
@@ -606,6 +622,7 @@ class Task::Result final : public FilterResult {
   bool skipped = false;
   bool backgroundRecognition = false;
   bool rasterExport = false;
+  bool chandraRecognition = false;
   QByteArray sourceFileSignature;
   QByteArray outputRasterFileSignature;
   QString chandraMarkdownPath;
@@ -645,10 +662,11 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   } progressDeactivation{m_request ? m_request->progressActive : nullptr};
 
   status.throwIfCancelled();
-  const bool forcedRecognition = m_forcedModel.has_value();
+  const bool forcedRecognition = m_forcedModel.has_value() || m_forceChandra;
   const OutputModel model = m_forcedModel.value_or(m_request ? m_request->model : OutputModel::Tesseract);
-  const QString modelId = outputModelId(model);
+  const QString modelId = m_forceChandra ? QStringLiteral("chandra") : outputModelId(model);
   auto result = std::make_shared<Result>(m_filter, m_id, forcedRecognition);
+  result->chandraRecognition = m_forceChandra;
   if (!m_outputRasterPath.isEmpty()) {
     const QFileInfo outputRaster(m_outputRasterPath);
     const QString pageName = outputRaster.completeBaseName();
@@ -724,7 +742,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     result->sourceFileSignature = sourceFileSignatureBefore;
     result->outputRasterFileSignature = outputRasterFileSignatureBefore;
   };
-  if (m_skipExistingResults && forcedRecognition) {
+  if (m_skipExistingResults && forcedRecognition && !m_forceChandra) {
     const QString modelId = outputModelId(model);
     if (hasCurrentModelResult(page, modelId, result->key)) {
       rememberCurrentRasterSignatures(modelId);
@@ -762,6 +780,57 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     if (m_request && result->key != m_request->geometry) {
       result->message = Filter::tr("The OCR input changed. Review the current page and try again.");
       recordAttemptFailure();
+    } else if (m_forceChandra) {
+      OcrModelResult recognized;
+      QString cacheStatus;
+      QString error;
+      QElapsedTimer timer;
+      timer.start();
+      const ExternalToolSettings tools = ApplicationSettings::getInstance().getExternalToolSettings();
+      if (!recognizeChandra(result->image, chandraClientPath(), tools.chandraHost, tools.chandraProject,
+                            m_outputRasterPath, recognized, cacheStatus, error, status)) {
+        result->message = error;
+        result->failed = true;
+        recordAttemptFailure();
+      } else if ((!sourceFileSignatureBefore.isEmpty()
+                  && sourceFileSignatureBefore != Filter::outputRasterFileSignature(sourceFilePath))
+                 || (!outputRasterFileSignatureBefore.isEmpty()
+                     && outputRasterFileSignatureBefore != Filter::outputRasterFileSignature(m_outputRasterPath))) {
+        result->message = Filter::tr("The page changed during Chandra recognition. Run it again.");
+        result->failed = true;
+        recordAttemptFailure();
+      } else {
+        recognized.geometryKey = result->key;
+        recognized.rasterSize = result->image.size();
+        recognized.elapsedMilliseconds = timer.elapsed();
+        const bool hasText = !recognized.markdown.trimmed().isEmpty();
+        page.modelResults.insert_or_assign(modelId, std::move(recognized));
+        if (page.geometryKey.isEmpty()) {
+          const Dpi dpi(Dpm(result->image));
+          page.geometryKey = result->key;
+          page.rasterSize = result->image.size();
+          page.rasterDpiX = dpi.horizontal();
+          page.rasterDpiY = dpi.vertical();
+        }
+        setModelAttemptStatus(page, modelId, hasText ? OcrAttemptStatus::TextFound : OcrAttemptStatus::NoText);
+        result->message = cacheStatus == QStringLiteral("hit") ? Filter::tr("Chandra result loaded from cache.")
+                                                               : Filter::tr("Chandra recognition completed.");
+        if (!hasText) {
+          result->message += Filter::tr(" Chandra found no text.");
+        }
+        result->changed = true;
+        if (!m_chandraMergePages.isEmpty()) {
+          QString mergeError;
+          if (!mergeChandraPages(chandraClientPath(), m_outputRasterPath, m_chandraMergePages, m_chandraFullProject,
+                                 mergeError, status)) {
+            result->message += Filter::tr(" Could not combine Chandra Markdown: %1").arg(mergeError);
+            result->failed = true;
+          } else {
+            result->message += m_chandraFullProject ? Filter::tr(" Combined document.md was updated.")
+                                                    : Filter::tr(" Combined selection.md was updated.");
+          }
+        }
+      }
     } else if (model == OutputModel::DocTR) {
       auto& results = page.modelResults;
       auto existing = results.find(outputModelId(model));
@@ -967,6 +1036,28 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
         }
         result->message.append(summary);
       }
+    }
+  }
+  const auto chandra = page.modelResults.find(QStringLiteral("chandra"));
+  if ((m_request || forcedRecognition) && fullPageAttempt && result->changed && !result->failed && !result->skipped
+      && chandra != page.modelResults.end() && chandra->second.geometryKey == result->key
+      && (m_forceChandra || modelAttemptStatus(page, modelId) == OcrAttemptStatus::TextFound)) {
+    const int majorityChanges = applyOcrMajority(page, result->key);
+    if (majorityChanges > 0) {
+      result->message += Filter::tr(" Applied %1 OCR majority correction(s).").arg(majorityChanges);
+    } else if (majorityChanges < 0) {
+      result->message += Filter::tr(" OCR majority comparison was skipped because the page has too many words.");
+    } else if (m_forceChandra
+               && (page.stale || page.geometryKey != result->key || !page.model.startsWith(QStringLiteral("tesseract"))
+                   || outputModelForPage(page) != OutputModel::Tesseract)) {
+      result->message += Filter::tr(" Majority corrections require current Tesseract PDF output.");
+    } else if (m_forceChandra
+               && (!hasCurrentModelResult(page, QStringLiteral("tesseract"), result->key)
+                   || (!hasCurrentModelResult(page, QStringLiteral("doctr"), result->key)
+                       && !hasCurrentModelResult(page, QStringLiteral("pero"), result->key)))) {
+      result->message += Filter::tr(" Run Tesseract and another OCR engine to enable majority comparison.");
+    } else if (m_forceChandra) {
+      result->message += Filter::tr(" No OCR majority corrections were applied.");
     }
   }
   if (fullDocumentOcrAttempt) {

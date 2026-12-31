@@ -63,7 +63,10 @@ class Filter final : public AbstractFilter {
                                    std::optional<OutputModel> forcedModel = std::nullopt,
                                    QString outputRasterPath = {},
                                    QString rasterExportPath = {},
-                                   bool skipExistingResults = false);
+                                   bool skipExistingResults = false,
+                                   bool forceChandra = false,
+                                   QStringList chandraMergePages = {},
+                                   bool chandraFullProject = false);
   static QByteArray outputRasterFileSignature(const QString& path);
   FilterResultPtr cachedSkipResult(const PageId& id,
                                    const QString& model,
@@ -118,5 +121,8 @@ class Task {
   bool m_batch = false;
   std::optional<OutputModel> m_forcedModel;
   bool m_skipExistingResults = false;
+  bool m_forceChandra = false;
+  QStringList m_chandraMergePages;
+  bool m_chandraFullProject = false;
 };
 }  // namespace document_ocr

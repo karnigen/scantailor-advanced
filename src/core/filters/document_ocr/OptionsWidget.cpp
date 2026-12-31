@@ -85,10 +85,13 @@ OptionsWidget::OptionsWidget()
       m_recognize(new QPushButton(tr("Tesseract"), this)),
       m_recognizeDoctrPages(new QPushButton(tr("docTR"), this)),
       m_recognizePeroPages(new QPushButton(tr("PERO"), this)),
+      m_recognizeChandraPages(new QPushButton(tr("Chandra"), this)),
       m_projectLanguagesButton(new QPushButton(this)),
       m_recognizePage(new QPushButton(tr("Tesseract"), this)),
       m_recognizeDoctr(new QPushButton(tr("docTR"), this)),
       m_recognizePero(new QPushButton(tr("PERO"), this)),
+      m_recognizeChandra(new QPushButton(tr("Chandra"), this)),
+      m_cancelChandra(new QPushButton(tr("Cancel Chandra"), this)),
       m_paragraphLanguages(new QPushButton(tr("Paragraph OCR languages…"), this)),
       m_recognizeParagraph(new QPushButton(tr("Recognize this paragraph"), this)),
       m_exportRasters(new QPushButton(tr("Export PNG…"), this)),
@@ -108,11 +111,11 @@ OptionsWidget::OptionsWidget()
   auto* layout = new QVBoxLayout(this);
 
   m_pageGroup->setObjectName(QStringLiteral("documentOcrPageGroup"));
-  m_pageGroup->setToolTip(tr("Run full-page OCR with Tesseract, docTR, or PERO, or manage Tesseract languages."));
+  m_pageGroup->setToolTip(tr("Run full-page OCR or manage Tesseract languages."));
   auto* pageLayout = new QVBoxLayout(m_pageGroup);
   auto* hint = new QLabel(tr("Tesseract OCR uses one local pass with Otsu thresholding."));
   hint->setWordWrap(true);
-  hint->setToolTip(tr("OCR is run locally; confirmed pages are skipped by the batch action."));
+  hint->setToolTip(tr("Chandra runs on the configured SSH host; confirmed pages are skipped by the batch action."));
   pageLayout->addWidget(hint);
 
   m_recognize->setObjectName(QStringLiteral("documentOcrBatchRecognize"));
@@ -124,6 +127,8 @@ OptionsWidget::OptionsWidget()
   m_recognizePeroPages->setObjectName(QStringLiteral("documentOcrBatchRecognizePero"));
   m_recognizePeroPages->setToolTip(
       tr("Choose pages for PERO. Confirmed pages and pages with current PERO results are skipped by default."));
+  m_recognizeChandraPages->setObjectName(QStringLiteral("documentOcrBatchRecognizeChandra"));
+  m_recognizeChandraPages->setToolTip(tr("Choose pages for Chandra OCR on the configured SSH host."));
   m_status->setObjectName(QStringLiteral("documentOcrStatus"));
   m_status->setTextFormat(Qt::PlainText);
   m_status->setWordWrap(true);
@@ -142,6 +147,8 @@ OptionsWidget::OptionsWidget()
   m_recognizeDoctr->setToolTip(tr("Run full-page docTR OCR independently of Tesseract."));
   m_recognizePero->setObjectName(QStringLiteral("documentOcrRecognizePero"));
   m_recognizePero->setToolTip(tr("Run full-page PERO OCR independently of Tesseract."));
+  m_recognizeChandra->setObjectName(QStringLiteral("documentOcrRecognizeChandra"));
+  m_recognizeChandra->setToolTip(tr("Run Chandra OCR on the configured SSH host for this page."));
   m_runStats->setObjectName(QStringLiteral("documentOcrRunStatistics"));
   m_runStats->setAccessibleName(tr("OCR run statistics"));
   m_runStats->setTextFormat(Qt::PlainText);
@@ -159,6 +166,7 @@ OptionsWidget::OptionsWidget()
   pageRecognitionButtons->addWidget(m_recognizePage, 0, 0);
   pageRecognitionButtons->addWidget(m_recognizeDoctr, 0, 1);
   pageRecognitionButtons->addWidget(m_recognizePero, 0, 2);
+  pageRecognitionButtons->addWidget(m_recognizeChandra, 1, 0);
   pageLayout->addLayout(pageRecognitionButtons);
   auto* batchPagesLabel = new QLabel(tr("Choose pages:"), m_pageGroup);
   batchPagesLabel->setObjectName(QStringLiteral("documentOcrBatchPagesLabel"));
@@ -170,7 +178,13 @@ OptionsWidget::OptionsWidget()
   pageBatchRecognitionButtons->addWidget(m_recognize, 0, 0);
   pageBatchRecognitionButtons->addWidget(m_recognizeDoctrPages, 0, 1);
   pageBatchRecognitionButtons->addWidget(m_recognizePeroPages, 0, 2);
+  pageBatchRecognitionButtons->addWidget(m_recognizeChandraPages, 1, 0);
   pageLayout->addLayout(pageBatchRecognitionButtons);
+  m_cancelChandra->setObjectName(QStringLiteral("documentOcrCancelChandra"));
+  m_cancelChandra->setToolTip(
+      tr("Stop the remaining pages. An active remote inference may finish and enter the cache."));
+  m_cancelChandra->hide();
+  pageLayout->addWidget(m_cancelChandra);
   pageLayout->addWidget(m_status);
   pageLayout->addWidget(m_review);
   pageLayout->addWidget(m_runStats);
@@ -244,6 +258,7 @@ OptionsWidget::OptionsWidget()
   reviewLayout->addWidget(m_exportRasters);
   layout->addWidget(m_reviewGroup);
 
+  m_progressLabel->setObjectName(QStringLiteral("documentOcrProgressLabel"));
   m_progressLabel->setAccessibleName(tr("OCR progress"));
   m_progressLabel->setWordWrap(true);
   m_progressLabel->setTextFormat(Qt::PlainText);
@@ -262,6 +277,7 @@ OptionsWidget::OptionsWidget()
   connect(m_recognize, &QPushButton::clicked, this, &OptionsWidget::recognitionDialogRequested);
   connect(m_recognizeDoctrPages, &QPushButton::clicked, this, &OptionsWidget::doctrBatchRecognitionRequested);
   connect(m_recognizePeroPages, &QPushButton::clicked, this, &OptionsWidget::peroBatchRecognitionRequested);
+  connect(m_recognizeChandraPages, &QPushButton::clicked, this, &OptionsWidget::chandraBatchRecognitionRequested);
   connect(m_applyParameters, &QPushButton::clicked, this, &OptionsWidget::applyDialogRequested);
   connect(m_outputModelGroup, &QButtonGroup::idToggled, this, [this](const int id, const bool checked) {
     if (checked) {
@@ -272,6 +288,8 @@ OptionsWidget::OptionsWidget()
   connect(m_recognizePage, &QPushButton::clicked, this, &OptionsWidget::pageRecognitionRequested);
   connect(m_recognizeDoctr, &QPushButton::clicked, this, &OptionsWidget::doctrRecognitionRequested);
   connect(m_recognizePero, &QPushButton::clicked, this, &OptionsWidget::peroRecognitionRequested);
+  connect(m_recognizeChandra, &QPushButton::clicked, this, &OptionsWidget::chandraRecognitionRequested);
+  connect(m_cancelChandra, &QPushButton::clicked, this, &OptionsWidget::cancelChandraRecognitionRequested);
   connect(m_paragraphLanguages, &QPushButton::clicked, this, &OptionsWidget::paragraphLanguagesRequested);
   connect(m_recognizeParagraph, &QPushButton::clicked, this, &OptionsWidget::paragraphRecognitionRequested);
   connect(m_confirm, &QCheckBox::toggled, this, &OptionsWidget::confirmationChanged);
@@ -285,8 +303,14 @@ void OptionsWidget::setRecognitionActive(const bool active) {
   m_recognize->setEnabled(!active);
   m_recognizeDoctrPages->setEnabled(!active);
   m_recognizePeroPages->setEnabled(!active);
+  m_recognizeChandraPages->setEnabled(!active);
   m_exportRasters->setEnabled(!active);
   refreshPageControls();
+}
+
+void OptionsWidget::setChandraRecognitionActive(const bool active) {
+  m_cancelChandra->setVisible(active);
+  m_cancelChandra->setEnabled(active);
 }
 
 void OptionsWidget::setProgress(const QString& text, const int completed, const int total) {
@@ -488,6 +512,9 @@ void OptionsWidget::refreshPageControls() {
   m_recognizePero->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive);
   m_recognizePero->setToolTip(locked ? tr("Unconfirm this page before running PERO.")
                                      : tr("Run full-page PERO OCR independently of Tesseract."));
+  m_recognizeChandra->setEnabled(m_hasPageContext && m_hasImage && !locked && !m_recognitionActive);
+  m_recognizeChandra->setToolTip(locked ? tr("Unconfirm this page before running Chandra.")
+                                        : tr("Run Chandra OCR on the configured SSH host for this page."));
   m_confirm->setEnabled(m_hasPageContext && m_hasImage && !m_recognitionActive
                         && (locked || hasCurrentOutputText(m_page)));
   {

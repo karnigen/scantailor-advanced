@@ -75,12 +75,60 @@ GPU. For CPU inference, use the model bundle's CPU configuration when it
 provides one. Use **Test OCR** to verify the launcher, configuration, and
 model together.
 
-## Chandra Markdown comparison
+## Chandra OCR over SSH
 
-Chandra currently runs separately from ScanTailor, for example in a dedicated
-GPU environment on a remote machine. ScanTailor does not install Chandra or
-start its inference. After processing an Output raster, place Chandra's
-page-level Markdown and any extracted assets in this layout:
+Chandra 2 runs on a separate machine through SSH. The ScanTailor machine needs
+Python 3.10 or newer and the OpenSSH `ssh` command on `PATH`. Configure key-based,
+noninteractive SSH access first; ScanTailor does not collect passwords. On the
+remote Linux machine, create a separate uv project with Python 3.12 and
+`chandra-ocr[hf]`, a compatible GPU driver, and the Chandra 2 model weights.
+The [Chandra project](https://github.com/datalab-to/chandra) documents its
+dependencies and the model's separate license. Docker is not required.
+When launching ScanTailor through a symbolic link, the Chandra helper scripts
+must remain alongside the original build or installation.
+
+For a new remote project, one possible setup is:
+
+```sh
+mkdir -p ~/devel-ocr/chandra-test
+cd ~/devel-ocr/chandra-test
+uv init --bare
+uv python pin 3.12
+uv add 'chandra-ocr[hf]==0.3.0'
+HF_HOME="$PWD/cache/huggingface" uv run python -c \
+  'from huggingface_hub import snapshot_download; snapshot_download("datalab-to/chandra-ocr-2", revision="main")'
+uv run python -c 'import torch; print("CUDA available:", torch.cuda.is_available())'
+```
+
+The model download is several gigabytes. The worker requires CUDA and reports
+an error rather than silently falling back to CPU. Check that CUDA is
+available and the remote GPU has sufficient free memory before a large batch.
+The transferred per-page PNG must not exceed 64 MiB.
+
+The worker expects `<remote-project>/.venv/bin/python` and the downloaded
+`datalab-to/chandra-ocr-2` model in
+`<remote-project>/cache/huggingface/hub/`, including its `refs/main` and the
+referenced snapshot. The remote model and its Python environment are not
+installed or downloaded automatically. In **Settings → External tools**,
+enter the SSH host and the absolute remote project path. For example, the
+test environment uses host `gls` and project `/home/ujp/devel-ocr/chandra-test`.
+ScanTailor then deploys its own worker automatically under the remote project's
+`.scantailor-chandra/` directory.
+
+In **Document OCR**, use **Chandra** for this page or choose a page scope.
+Confirmed pages are skipped. The remote worker loads the model on the first
+cache miss and remains available briefly for subsequent pages; it exits after
+five minutes idle. Its SQLite cache is stored under the remote project's
+`cache/scantailor-chandra/`. Cache identity includes the input image hash,
+model revision, relevant software versions, worker version, and inference
+options. The database holds Markdown, HTML, layout data, and extracted images,
+not the source page. A temporary input image is removed after loading. A hit
+does not upload the input image or rerun inference.
+The cache is not pruned automatically; manage its disk usage on the remote
+machine when needed. Markdown produced separately is not automatically
+imported into this cache.
+
+The resulting layout is:
 
 ```text
 <output-directory>/
@@ -92,14 +140,36 @@ page-level Markdown and any extracted assets in this layout:
 ```
 
 For example, `out/scan_0060.tif` uses
-`out/chandra/scan_0060/scan_0060.md`. **Compare OCR results…** loads that
-Markdown when available. For a selected word, ScanTailor suggests a reading
-when two or more current OCR engines agree; if they all differ, it looks for a
-unique match using nearby words from the page. **Apply consensus suggestion**
-replaces only the selected word in editable Tesseract output text; applying is
-disabled while docTR or PERO is the selected PDF output. The separately saved
-engine results remain unchanged. Missing or unreadable Markdown is reported in
-the comparison dialog.
+`out/chandra/scan_0060/scan_0060.md`. A successful full-project run also
+produces `out/chandra/document.md`; a page subset produces
+`out/chandra/selection.md`. Both preserve page order and refer to images in
+the individual page folders. The combined document is not updated if a page
+fails before assembly, or if page results use different model versions or
+inference settings. Chandra recognizes pages independently: joining Markdown
+does not automatically reconcile tables spanning pages. A subset run leaves
+any previous `document.md` unchanged.
+
+Existing generated output that differs is preserved under
+`out/chandra/.scantailor-chandra-backups/` before replacement. If a
+page file is modified while a combined document is being assembled, the
+merge fails explicitly instead of overwriting the old combined document.
+Cancelling stops the local request and remaining pages. An inference already
+running remotely may finish and enter the cache, and output already written
+before cancellation remains on disk.
+
+After a Chandra run, or a later successful full-page OCR run while its Chandra
+result is current, ScanTailor applies an unambiguous majority from available
+boxed OCR results only to unedited Tesseract output words. Chandra does not
+automatically run Tesseract, docTR, or PERO; run the engines you want to
+compare. Confirmed pages, stale results, ambiguous segmentation, manually
+edited words, and non-Tesseract PDF output are not changed. The separately
+saved engine results remain intact. Existing boundary punctuation is kept;
+missing punctuation is added only when the agreeing engines supply the same
+punctuation. **Compare OCR results…** shows Chandra
+Markdown and, when all three current OCR readings differ, offers a unique
+nearby-context match for manual review. Markdown with no matching current
+project result, or modified externally, is displayed as unverified and is not
+used for context suggestions.
 
 ## Keep the local data separate
 

@@ -313,6 +313,28 @@ void SettingsDialog::setupExternalTools() {
   deviceLayout->addWidget(m_peroDevice);
   deviceLayout->addStretch();
   peroLayout->addLayout(deviceLayout);
+  auto* chandraGroup = new QGroupBox(tr("Chandra OCR over SSH (optional)"), m_externalToolsTab);
+  auto* chandraLayout = new QVBoxLayout(chandraGroup);
+  auto* chandraHostLayout = new QHBoxLayout;
+  auto* chandraHostLabel = new QLabel(tr("SSH host:"), chandraGroup);
+  m_chandraHostEdit = new QLineEdit(chandraGroup);
+  m_chandraHostEdit->setObjectName(QStringLiteral("chandraHostEdit"));
+  m_chandraHostEdit->setPlaceholderText(tr("SSH configuration host name"));
+  m_chandraHostEdit->setToolTip(tr("The SSH host must support non-interactive key authentication."));
+  chandraHostLabel->setBuddy(m_chandraHostEdit);
+  chandraHostLayout->addWidget(chandraHostLabel);
+  chandraHostLayout->addWidget(m_chandraHostEdit);
+  chandraLayout->addLayout(chandraHostLayout);
+  auto* chandraProjectLayout = new QHBoxLayout;
+  auto* chandraProjectLabel = new QLabel(tr("Remote project:"), chandraGroup);
+  m_chandraProjectEdit = new QLineEdit(chandraGroup);
+  m_chandraProjectEdit->setObjectName(QStringLiteral("chandraProjectEdit"));
+  m_chandraProjectEdit->setPlaceholderText(tr("Absolute path to the remote Chandra project"));
+  chandraProjectLabel->setBuddy(m_chandraProjectEdit);
+  chandraProjectLayout->addWidget(chandraProjectLabel);
+  chandraProjectLayout->addWidget(m_chandraProjectEdit);
+  chandraLayout->addLayout(chandraProjectLayout);
+  layout->addWidget(chandraGroup);
   addTool(tr("PDF image extraction (pdfimages)"), QStringLiteral("pdfImages"), ExternalToolCheck::Tool::PdfImages,
           m_pdfImagesWidgets);
   addTool(tr("PDF page rendering (pdftocairo)"), QStringLiteral("pdfToCairo"), ExternalToolCheck::Tool::PdfToCairo,
@@ -325,6 +347,8 @@ void SettingsDialog::setupExternalTools() {
   m_peroWidgets.executable->setText(m_originalToolSettings.pero);
   m_peroConfigEdit->setText(m_originalToolSettings.peroConfig);
   m_peroDevice->setCurrentIndex(qMax(0, m_peroDevice->findData(m_originalToolSettings.peroDevice)));
+  m_chandraHostEdit->setText(m_originalToolSettings.chandraHost);
+  m_chandraProjectEdit->setText(m_originalToolSettings.chandraProject);
   connect(m_doctrWidgets.executable, &QLineEdit::textChanged, this, [this] { checkDoctrLauncher(); });
   checkDoctrLauncher();
   m_tessdataEdit->setText(m_originalToolSettings.tessdata);
@@ -355,7 +379,9 @@ ExternalToolSettings SettingsDialog::externalToolSettings() const {
           m_doctrWidgets.executable->text().trimmed(),
           m_peroWidgets.executable->text().trimmed(),
           m_peroConfigEdit->text().trimmed(),
-          m_peroDevice->currentData().toString()};
+          m_peroDevice->currentData().toString(),
+          m_chandraHostEdit->text().trimmed(),
+          m_chandraProjectEdit->text().trimmed()};
 }
 
 void SettingsDialog::checkDoctrLauncher() {

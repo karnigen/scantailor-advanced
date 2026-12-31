@@ -947,6 +947,7 @@ class Editor::Impl {
     QString chandraMarkdown;
     QString chandraStatus;
     bool chandraLoaded = false;
+    bool chandraCurrent = false;
     if (chandraMarkdownPath.isEmpty()) {
       chandraStatus = tr("Chandra Markdown is unavailable for this page.");
     } else if (!chandraFile.exists()) {
@@ -957,7 +958,12 @@ class Editor::Impl {
       chandraMarkdown = QString::fromUtf8(chandraFile.readAll());
       if (chandraFile.error() == QFileDevice::NoError) {
         chandraLoaded = true;
-        chandraStatus = tr("Loaded Chandra Markdown.");
+        const auto chandra = page.modelResults.find(QStringLiteral("chandra"));
+        chandraCurrent = !geometryKey.isEmpty() && chandra != page.modelResults.end()
+                         && chandra->second.geometryKey == geometryKey && chandra->second.markdown == chandraMarkdown;
+        chandraStatus = chandraCurrent
+                            ? tr("Loaded current Chandra Markdown.")
+                            : tr("Chandra Markdown is unverified or outdated; context suggestions are disabled.");
       } else {
         chandraMarkdown.clear();
         chandraStatus = tr("Could not read Chandra Markdown: %1").arg(chandraFile.errorString());
@@ -1040,15 +1046,20 @@ class Editor::Impl {
     layout->addWidget(targetLabel);
     QStringList readings;
     std::optional<ConsensusReading> consensus;
-    if (selectedModelWord && !selectedModelWord->box.isEmpty()) {
+    const auto selectedResult = page.modelResults.find(activeModel);
+    const bool selectedCurrent
+        = !geometryKey.isEmpty()
+          && (activeModel == QStringLiteral("tesseract")
+                  ? page.geometryKey == geometryKey
+                        && (selectedResult == page.modelResults.end()
+                            || selectedResult->second.geometryKey == geometryKey)
+                  : selectedResult != page.modelResults.end() && selectedResult->second.geometryKey == geometryKey);
+    if (selectedModelWord && selectedCurrent && !selectedModelWord->box.isEmpty()) {
       const auto paragraphsForModel = [this](const QString& model) -> const QList<Paragraph>* {
         const auto result = page.modelResults.find(model);
         if (result != page.modelResults.end() && result->second.geometryKey == geometryKey
             && !result->second.paragraphs.isEmpty()) {
           return &result->second.paragraphs;
-        }
-        if (page.model == model && page.geometryKey == geometryKey && !page.paragraphs.isEmpty()) {
-          return &page.paragraphs;
         }
         return nullptr;
       };
@@ -1116,11 +1127,14 @@ class Editor::Impl {
           }
         }
       }
-      consensus = resolveConsensusReading(readings, contextBefore, contextAfter, chandraMarkdown);
+      consensus = resolveConsensusReading(readings, contextBefore, contextAfter,
+                                          chandraCurrent && readings.size() == 3 ? chandraMarkdown : QString());
     }
     QString consensusMessage;
     if (!selectedModelWord) {
       consensusMessage = tr("Select an OCR word to calculate a consensus suggestion.");
+    } else if (!selectedCurrent) {
+      consensusMessage = tr("The selected OCR result is outdated; recognize this page again.");
     } else if (consensus && consensus->source == ConsensusSource::OcrMajority) {
       consensusMessage = tr("OCR majority suggestion: %1 (%2 of %3 engines agree).")
                              .arg(consensus->text)
@@ -1128,7 +1142,9 @@ class Editor::Impl {
                              .arg(readings.size());
     } else if (consensus) {
       consensusMessage = tr("Chandra context suggestion: %1 (no OCR majority).").arg(consensus->text);
-    } else if (chandraLoaded) {
+    } else if (chandraCurrent && readings.size() < 3) {
+      consensusMessage = tr("Chandra context needs current Tesseract, docTR, and PERO readings for this word.");
+    } else if (chandraCurrent) {
       consensusMessage = tr("No OCR majority or unique Chandra context match was found.");
     } else {
       consensusMessage = tr("No OCR majority; %1").arg(chandraStatus);
@@ -1146,7 +1162,7 @@ class Editor::Impl {
     auto* actions = new QHBoxLayout;
     layout->addLayout(actions);
     const bool outputUsesEditableText
-        = !page.stale
+        = !geometryKey.isEmpty() && page.geometryKey == geometryKey && !page.stale
           && (page.outputModel ? *page.outputModel == OutputModel::Tesseract && page.model.startsWith("tesseract")
                                : outputModelForPage(page) == OutputModel::Tesseract);
     auto* applyConsensus = new QPushButton(tr("Apply consensus suggestion"), dialog);

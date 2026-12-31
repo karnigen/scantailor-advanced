@@ -45,6 +45,16 @@ target_link_libraries(
 add_test(NAME core_tests COMMAND core_tests)
 add_test(NAME settings_store_persistence_error_tests COMMAND core_tests "[settings-store-persistence-error]")
 
+if(NOT WIN32)
+  find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME chandra_helper_tests
+        COMMAND "${Python3_EXECUTABLE}" -m unittest discover
+                -s "${CMAKE_SOURCE_DIR}/scripts/chandra" -p "test_*.py" -v)
+    set_tests_properties(chandra_helper_tests PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+  endif()
+endif()
+
 # These fixtures redirect GenericConfigLocation through environment variables,
 # which QStandardPaths does not honor on Windows; running them there can overwrite
 # the user's real configuration until the tests have a Windows-specific path fixture.

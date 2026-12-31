@@ -24,6 +24,8 @@ struct ExternalToolSettings {
   QString pero;
   QString peroConfig;
   QString peroDevice;
+  QString chandraHost;
+  QString chandraProject;
 
   QString tesseractExecutable() const;
   QString doctrExecutable() const;

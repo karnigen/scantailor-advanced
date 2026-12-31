@@ -61,6 +61,9 @@ class TestMainWindowAsync : public QObject {
   void dewarpPersistsAndInvalidatesOutput();
   void documentOcrRetainsOtherParagraphs();
   void documentOcrKeepsIndependentModelResults();
+  void documentOcrChandraBatchCombinesPages();
+  void documentOcrChandraRemoteEndToEnd();
+  void documentOcrChandraSymlinkEndToEnd();
   void documentOcrRasterExportUsesCancelableModalDialog();
   void stageSwitchBenchmark();
 };

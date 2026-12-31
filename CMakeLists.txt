@@ -285,6 +285,11 @@ else()
       "${CMAKE_SOURCE_DIR}/scripts/pdf/render-pages.sh")
 endif()
 
+set(SCANTAILOR_CHANDRA_HELPER_FILES
+    "${CMAKE_SOURCE_DIR}/scripts/chandra/client.py"
+    "${CMAKE_SOURCE_DIR}/scripts/chandra/merge.py"
+    "${CMAKE_SOURCE_DIR}/scripts/chandra/worker.py")
+
 configure_file(
     "${SCANTAILOR_RESOURCES_DIR}/unix/${target_name}.desktop.in"
     "${CMAKE_BINARY_DIR}/${target_name}.desktop"
@@ -332,6 +337,8 @@ if (INSTALL_PDF_HELPERS)
         DESTINATION "${pdf_helpers_install_dir}")
   endif()
 endif()
+
+install(FILES ${SCANTAILOR_CHANDRA_HELPER_FILES} DESTINATION "share/${APPLICATION_NAME}/chandra")
 
 # Install extra files.
 if (WIN32)

@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <limits>
+#include <utility>
 
 #include <QRegularExpression>
 #include <QStringList>
@@ -12,20 +13,61 @@
 
 namespace document_ocr {
 namespace {
+struct WordParts {
+  QString prefix;
+  QString core;
+  QString suffix;
+};
+
+WordParts splitWord(const QString& text) {
+  qsizetype first = 0;
+  qsizetype last = text.size();
+  while (first < last && !text.at(first).isLetterOrNumber()) {
+    ++first;
+  }
+  while (last > first && !text.at(last - 1).isLetterOrNumber()) {
+    --last;
+  }
+  return {text.left(first), text.mid(first, last - first), text.mid(last)};
+}
+
 QString normalizedWord(QString word) {
   word = word.normalized(QString::NormalizationForm_C).toCaseFolded();
   word.replace(QChar(0x2019), QLatin1Char('\''));
   word.replace(QChar(0x2010), QLatin1Char('-'));
   word.replace(QChar(0x2011), QLatin1Char('-'));
-  int first = 0;
-  int last = word.size();
-  while (first < last && !word.at(first).isLetterOrNumber()) {
-    ++first;
+  return splitWord(word).core;
+}
+
+std::optional<QString> majorityReplacement(const QString& original,
+                                           const QString& replacement,
+                                           const QStringList& readings) {
+  const WordParts source = splitWord(original);
+  const WordParts target = splitWord(replacement);
+  const QString normalized = normalizedWord(replacement);
+  QString prefix;
+  QString suffix;
+  bool prefixAgrees = true;
+  bool suffixAgrees = true;
+  int votes = 0;
+  for (const QString& reading : readings) {
+    if (normalizedWord(reading) != normalized) {
+      continue;
+    }
+    const WordParts parts = splitWord(reading);
+    if (votes++ == 0) {
+      prefix = parts.prefix;
+      suffix = parts.suffix;
+    } else {
+      prefixAgrees = prefixAgrees && prefix == parts.prefix;
+      suffixAgrees = suffixAgrees && suffix == parts.suffix;
+    }
   }
-  while (last > first && !word.at(last - 1).isLetterOrNumber()) {
-    --last;
+  if (votes < 2 || (source.prefix.isEmpty() && !prefixAgrees) || (source.suffix.isEmpty() && !suffixAgrees)) {
+    return std::nullopt;
   }
-  return word.mid(first, last - first);
+  return (source.prefix.isEmpty() ? prefix : source.prefix) + target.core
+         + (source.suffix.isEmpty() ? suffix : source.suffix);
 }
 
 QStringList markdownWords(QString markdown) {
@@ -415,7 +457,9 @@ bool hasModelText(const Page& page, const QString& model) {
     return false;
   }
   const auto result = page.modelResults.find(model);
-  return result != page.modelResults.end() && !result->second.paragraphs.isEmpty();
+  return result != page.modelResults.end()
+         && (!result->second.paragraphs.isEmpty()
+             || (model == QStringLiteral("chandra") && !result->second.markdown.trimmed().isEmpty()));
 }
 
 OcrAttemptStatus modelAttemptStatus(const Page& page, const QString& model) {
@@ -532,6 +576,121 @@ std::optional<ConsensusReading> resolveConsensusReading(const QStringList& readi
     return std::nullopt;
   }
   return ConsensusReading{words[bestIndex], ConsensusSource::ChandraMarkdown, 0};
+}
+
+int applyOcrMajority(Page& page, const QByteArray& geometryKey) {
+  if (geometryKey.isEmpty() || page.confirmed || page.stale || page.geometryKey != geometryKey
+      || !page.model.startsWith(QStringLiteral("tesseract")) || outputModelForPage(page) != OutputModel::Tesseract) {
+    return 0;
+  }
+  const auto original = page.modelResults.find(QStringLiteral("tesseract"));
+  if (original == page.modelResults.end() || original->second.geometryKey != geometryKey
+      || original->second.paragraphs.size() != page.paragraphs.size()) {
+    return 0;
+  }
+  const auto collectWords = [](const QList<Paragraph>& paragraphs) {
+    QList<const Word*> words;
+    for (const Paragraph& paragraph : paragraphs) {
+      for (const Line& line : paragraph.lines) {
+        for (const Word& word : line.words) {
+          words.append(&word);
+        }
+      }
+    }
+    return words;
+  };
+  const QList<const Word*> sourceWords = collectWords(original->second.paragraphs);
+  QList<QList<const Word*>> otherModels;
+  double comparisons = 0;
+  for (const QString& name : {QStringLiteral("doctr"), QStringLiteral("pero")}) {
+    const auto model = page.modelResults.find(name);
+    if (model == page.modelResults.end() || model->second.geometryKey != geometryKey) {
+      continue;
+    }
+    const QList<const Word*> words = collectWords(model->second.paragraphs);
+    if (words.isEmpty()) {
+      continue;
+    }
+    comparisons += double(sourceWords.size()) * (2 * double(words.size()) + double(sourceWords.size()));
+    otherModels.append(words);
+  }
+  if (comparisons > 50000000) {
+    return -1;
+  }
+  const auto coverage = [](const QRect& a, const QRect& b) {
+    const QRect intersection = a.intersected(b);
+    if (a.isEmpty() || b.isEmpty() || intersection.isEmpty()) {
+      return std::pair<double, double>{0, 0};
+    }
+    const double overlap = double(intersection.width()) * intersection.height();
+    return std::pair<double, double>{overlap / (double(a.width()) * a.height()),
+                                     overlap / (double(b.width()) * b.height())};
+  };
+  const auto uniqueMatch
+      = [&coverage, &sourceWords](const Word* source, const QList<const Word*>& candidates) -> const Word* {
+    const Word* match = nullptr;
+    for (const Word* candidate : candidates) {
+      const auto [sourceCoverage, candidateCoverage] = coverage(source->box, candidate->box);
+      if (sourceCoverage >= 0.5 && candidateCoverage >= 0.5) {
+        if (match) {
+          return nullptr;
+        }
+        match = candidate;
+      }
+    }
+    if (match) {
+      // Weaker secondary overlaps can indicate a split or merged word.
+      for (const Word* other : candidates) {
+        const auto [sourceCoverage, candidateCoverage] = coverage(source->box, other->box);
+        if (other != match && sourceCoverage >= 0.2 && candidateCoverage >= 0.5) {
+          return nullptr;
+        }
+      }
+      for (const Word* other : sourceWords) {
+        const auto [candidateCoverage, sourceCoverage] = coverage(match->box, other->box);
+        if (other != source && candidateCoverage >= 0.2 && sourceCoverage >= 0.5) {
+          return nullptr;
+        }
+      }
+    }
+    return match;
+  };
+  int changed = 0;
+  for (qsizetype p = 0; p < page.paragraphs.size(); ++p) {
+    const Paragraph& oldParagraph = original->second.paragraphs[p];
+    Paragraph& currentParagraph = page.paragraphs[p];
+    if (oldParagraph.lines.size() != currentParagraph.lines.size()) {
+      continue;
+    }
+    for (qsizetype l = 0; l < currentParagraph.lines.size(); ++l) {
+      const Line& oldLine = oldParagraph.lines[l];
+      Line& currentLine = currentParagraph.lines[l];
+      if (oldLine.words.size() != currentLine.words.size()) {
+        continue;
+      }
+      for (qsizetype w = 0; w < currentLine.words.size(); ++w) {
+        const Word& source = oldLine.words[w];
+        Word& current = currentLine.words[w];
+        if (source.box != current.box || source.text != current.text || normalizedWord(current.text).isEmpty()) {
+          continue;
+        }
+        QStringList readings{source.text};
+        for (const auto& words : otherModels) {
+          if (const Word* match = uniqueMatch(&source, words)) {
+            readings.append(match->text);
+          }
+        }
+        const auto consensus = resolveConsensusReading(readings, {}, {}, {});
+        if (consensus && normalizedWord(consensus->text) != normalizedWord(current.text)) {
+          if (const auto replacement = majorityReplacement(current.text, consensus->text, readings)) {
+            current.text = *replacement;
+            ++changed;
+          }
+        }
+      }
+    }
+  }
+  return changed;
 }
 
 OutputModel outputModelForPage(const Page& page) {
@@ -702,15 +861,24 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
   } else if (page.lastOcrAttempt == OcrAttemptStatus::Failed) {
     root.setAttribute("last-ocr-attempt", QStringLiteral("failed"));
   }
+  const auto chandraAttempt = page.modelAttempts.find(QStringLiteral("chandra"));
+  if (chandraAttempt != page.modelAttempts.end()) {
+    root.setAttribute("chandra-attempt", attemptStatusName(chandraAttempt->second));
+  }
   if (!page.modelAttempts.empty()) {
     auto attempts = doc.createElement("ocr-attempts");
     for (const auto& entry : page.modelAttempts) {
+      if (entry.first == QStringLiteral("chandra")) {
+        continue;
+      }
       auto attempt = doc.createElement("attempt");
       attempt.setAttribute("model", entry.first);
       attempt.setAttribute("status", attemptStatusName(entry.second));
       attempts.appendChild(attempt);
     }
-    root.appendChild(attempts);
+    if (attempts.hasChildNodes()) {
+      root.appendChild(attempts);
+    }
   }
   if (!page.rasterSize.isEmpty()) {
     root.setAttribute("raster-width", page.rasterSize.width());
@@ -785,13 +953,20 @@ std::optional<Page> fromXml(const QDomElement& root) {
   } else if (!lastOcrAttempt.isEmpty()) {
     return std::nullopt;
   }
+  if (root.hasAttribute("chandra-attempt")) {
+    const auto status = parseAttemptStatus(root.attribute("chandra-attempt"));
+    if (!status) {
+      return std::nullopt;
+    }
+    page.modelAttempts.emplace(QStringLiteral("chandra"), *status);
+  }
   const auto attempts = root.firstChildElement("ocr-attempts");
   for (auto attempt = attempts.firstChildElement("attempt"); !attempt.isNull();
        attempt = attempt.nextSiblingElement("attempt")) {
     const QString model = attempt.attribute("model");
     const auto status = parseAttemptStatus(attempt.attribute("status"));
-    if ((model != QStringLiteral("doctr") && model != QStringLiteral("pero")) || !status
-        || page.modelAttempts.find(model) != page.modelAttempts.end()) {
+    if ((model != QStringLiteral("doctr") && model != QStringLiteral("pero") && model != QStringLiteral("chandra"))
+        || !status || page.modelAttempts.find(model) != page.modelAttempts.end()) {
       return std::nullopt;
     }
     page.modelAttempts.emplace(model, *status);

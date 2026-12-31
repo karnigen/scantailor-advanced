@@ -56,6 +56,179 @@ TEST_CASE("Document OCR leaves ambiguous Chandra context unresolved", "[document
                                       QStringLiteral("Bez kontextu nehledej náhodná slova.")));
 }
 
+TEST_CASE("Document OCR applies only unambiguous majority readings without overwriting edits", "[document-ocr]") {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  const QRect firstBox(10, 10, 40, 20);
+  const QRect secondBox(70, 10, 40, 20);
+  Paragraph paragraph;
+  paragraph.lines.append(
+      Line{QRect(10, 10, 100, 20), 0, 0, {{QStringLiteral("wrong,"), firstBox}, {QStringLiteral("old"), secondBox}}});
+  Page page;
+  page.geometryKey = geometry;
+  page.paragraphs.append(paragraph);
+  for (const QString& name : {QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")}) {
+    OcrModelResult result;
+    result.model = name;
+    result.geometryKey = geometry;
+    result.paragraphs.append(paragraph);
+    if (name != QStringLiteral("tesseract")) {
+      result.paragraphs[0].lines[0].words[0].text = QStringLiteral("right");
+      result.paragraphs[0].lines[0].words[1].text = QStringLiteral("new");
+    }
+    page.modelResults.emplace(name, result);
+  }
+  page.paragraphs[0].lines[0].words[1].text = QStringLiteral("manual");
+  CHECK(applyOcrMajority(page, geometry) == 1);
+  CHECK(page.paragraphs[0].lines[0].words[0].text == QStringLiteral("right,"));
+  CHECK(page.paragraphs[0].lines[0].words[1].text == QStringLiteral("manual"));
+  CHECK(page.modelResults.at(QStringLiteral("tesseract")).paragraphs[0].lines[0].words[0].text
+        == QStringLiteral("wrong,"));
+  CHECK(applyOcrMajority(page, geometry) == 0);
+
+  page.paragraphs[0].lines[0].words[0].text = QStringLiteral("wrong,");
+  page.confirmed = true;
+  CHECK(applyOcrMajority(page, geometry) == 0);
+  page.confirmed = false;
+  page.outputModel = OutputModel::DocTR;
+  CHECK(applyOcrMajority(page, geometry) == 0);
+  page.outputModel = OutputModel::Tesseract;
+  page.modelResults.at(QStringLiteral("pero")).geometryKey = QByteArrayLiteral("old");
+  CHECK(applyOcrMajority(page, geometry) == 0);
+
+  page.modelResults.at(QStringLiteral("pero")).geometryKey = geometry;
+  page.modelResults.at(QStringLiteral("doctr"))
+      .paragraphs[0]
+      .lines[0]
+      .words.append({QStringLiteral("duplicate"), firstBox});
+  CHECK(applyOcrMajority(page, geometry) == 0);
+  CHECK(page.paragraphs[0].lines[0].words[0].text == QStringLiteral("wrong,"));
+
+  page.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words.removeLast();
+  page.modelResults.at(QStringLiteral("tesseract")).paragraphs[0].lines[0].words[0].text = QStringLiteral("--");
+  page.paragraphs[0].lines[0].words[0].text = QStringLiteral("--");
+  CHECK(applyOcrMajority(page, geometry) == 0);
+  CHECK(page.paragraphs[0].lines[0].words[0].text == QStringLiteral("--"));
+}
+
+TEST_CASE("Document OCR majority handles box overlap, segmentation, and punctuation conservatively", "[document-ocr]") {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  const QRect sourceBox(10, 10, 40, 20);
+  const auto makePage = [&] {
+    Paragraph paragraph;
+    paragraph.box = QRect(10, 10, 100, 20);
+    paragraph.lines.append(Line{paragraph.box, 0, 0, {{QStringLiteral("wrong"), sourceBox}}});
+    Page page;
+    page.geometryKey = geometry;
+    page.paragraphs.append(paragraph);
+    for (const QString& name : {QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")}) {
+      OcrModelResult result;
+      result.model = name;
+      result.geometryKey = geometry;
+      result.paragraphs.append(paragraph);
+      if (name != QStringLiteral("tesseract")) {
+        result.paragraphs[0].lines[0].words[0].text = QStringLiteral("right");
+      }
+      page.modelResults.emplace(name, result);
+    }
+    return page;
+  };
+  SECTION("substantial unique overlap is sufficient") {
+    Page page = makePage();
+    for (const QString& name : {QStringLiteral("doctr"), QStringLiteral("pero")}) {
+      page.modelResults.at(name).paragraphs[0].lines[0].words[0].box = QRect(28, 10, 40, 20);
+    }
+    CHECK(applyOcrMajority(page, geometry) == 1);
+    CHECK(page.paragraphs[0].lines[0].words[0].text == QStringLiteral("right"));
+  }
+  SECTION("a split alternative cannot replace the original word") {
+    Page page = makePage();
+    auto& words = page.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words;
+    words[0].box = QRect(10, 10, 24, 20);
+    words.append({QStringLiteral("suffix"), QRect(34, 10, 16, 20)});
+    CHECK(applyOcrMajority(page, geometry) == 0);
+    CHECK(page.paragraphs[0].lines[0].words[0].text == QStringLiteral("wrong"));
+  }
+  SECTION("an alternative spanning two source words cannot be used") {
+    Page page = makePage();
+    page.paragraphs[0].lines[0].words.append({QStringLiteral("next"), QRect(50, 10, 30, 20)});
+    page.modelResults.at(QStringLiteral("tesseract"))
+        .paragraphs[0]
+        .lines[0]
+        .words.append({QStringLiteral("next"), QRect(50, 10, 30, 20)});
+    for (const QString& name : {QStringLiteral("doctr"), QStringLiteral("pero")}) {
+      page.modelResults.at(name).paragraphs[0].lines[0].words[0].box = QRect(10, 10, 70, 20);
+    }
+    CHECK(applyOcrMajority(page, geometry) == 0);
+    CHECK(page.paragraphs[0].lines[0].words[0].text == QStringLiteral("wrong"));
+  }
+  SECTION("unanimous missing punctuation is restored") {
+    Page page = makePage();
+    for (const QString& name : {QStringLiteral("doctr"), QStringLiteral("pero")}) {
+      page.modelResults.at(name).paragraphs[0].lines[0].words[0].text = QStringLiteral("/19/");
+    }
+    CHECK(applyOcrMajority(page, geometry) == 1);
+    CHECK(page.paragraphs[0].lines[0].words[0].text == QStringLiteral("/19/"));
+  }
+  SECTION("disagreeing missing punctuation is left for review") {
+    Page page = makePage();
+    page.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words[0].text = QStringLiteral("/19/");
+    page.modelResults.at(QStringLiteral("pero")).paragraphs[0].lines[0].words[0].text = QStringLiteral("/19");
+    CHECK(applyOcrMajority(page, geometry) == 0);
+    CHECK(page.paragraphs[0].lines[0].words[0].text == QStringLiteral("wrong"));
+  }
+}
+
+TEST_CASE("Document OCR skips oversized majority comparisons without modifying the page", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  Paragraph paragraph;
+  Line line;
+  line.box = QRect(0, 0, 3000, 10);
+  for (int index = 0; index < 3000; ++index) {
+    line.words.append({QStringLiteral("original"), QRect(index, 0, 1, 10)});
+  }
+  paragraph.box = line.box;
+  paragraph.lines.append(line);
+  page.paragraphs.append(paragraph);
+  for (const QString& name : {QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")}) {
+    OcrModelResult result;
+    result.model = name;
+    result.geometryKey = page.geometryKey;
+    result.paragraphs.append(paragraph);
+    if (name != QStringLiteral("tesseract")) {
+      result.paragraphs[0].lines[0].words[0].text = QStringLiteral("changed");
+    }
+    page.modelResults.emplace(name, result);
+  }
+  CHECK(applyOcrMajority(page, page.geometryKey) == -1);
+  CHECK(page.paragraphs[0].lines[0].words[0].text == QStringLiteral("original"));
+}
+
+TEST_CASE("Document OCR persists text-only Chandra attempt results", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = QByteArrayLiteral("page-geometry");
+  OcrModelResult chandra;
+  chandra.model = QStringLiteral("chandra");
+  chandra.geometryKey = page.geometryKey;
+  chandra.markdown = QStringLiteral("# Page\n\nText without word boxes.");
+  page.modelResults.emplace(chandra.model, chandra);
+  setModelAttemptStatus(page, chandra.model, OcrAttemptStatus::TextFound);
+  QDomDocument document;
+  document.appendChild(toXml(page, document));
+  CHECK(document.documentElement().attribute(QStringLiteral("chandra-attempt")) == QStringLiteral("text-found"));
+  CHECK(document.documentElement().firstChildElement(QStringLiteral("ocr-attempts")).isNull());
+  const auto restored = fromXml(document.documentElement());
+  REQUIRE(restored);
+  CHECK(modelAttemptStatus(*restored, QStringLiteral("chandra")) == OcrAttemptStatus::TextFound);
+  CHECK(restored->modelResults.at(QStringLiteral("chandra")).markdown == chandra.markdown);
+  document.documentElement().setAttribute(QStringLiteral("chandra-attempt"), QStringLiteral("invalid"));
+  CHECK_FALSE(fromXml(document.documentElement()));
+}
+
 TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific results", "[document-ocr]") {
   using namespace document_ocr;
   Page page;
@@ -72,6 +245,7 @@ TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific re
 
   OcrModelResult markdown;
   markdown.model = "python-markdown-model";
+  setModelAttemptStatus(page, QStringLiteral("chandra"), OcrAttemptStatus::NoText);
   markdown.markdown = "# Recognized page\n\nText without OCR coordinates.";
   page.modelResults.emplace(markdown.model, markdown);
   OcrModelResult boxed;
@@ -87,6 +261,7 @@ TEST_CASE("Document OCR preserves corrected Tesseract text and model-specific re
   REQUIRE(parsed.setContent(doc.toByteArray()));
   const auto restored = fromXml(parsed.documentElement());
   REQUIRE(restored);
+  CHECK(modelAttemptStatus(*restored, QStringLiteral("chandra")) == OcrAttemptStatus::NoText);
   REQUIRE(restored->paragraphs.size() == 1);
   CHECK(restored->confirmed);
   CHECK(restored->geometryKey == page.geometryKey);
