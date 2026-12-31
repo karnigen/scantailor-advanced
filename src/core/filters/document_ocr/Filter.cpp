@@ -538,6 +538,9 @@ class Task::Result final : public FilterResult {
       emit owner->m_options->invalidateAllThumbnails();
     }
     if (backgroundRecognition || image.isNull()) {
+      if (backgroundRecognition && chandraRecognition && changed && owner->m_editor) {
+        owner->m_editor->refreshChandraPage(id, owner->m_pages.at(id), key);
+      }
       return;
     }
     const bool newEditor = owner->m_editor.isNull();
@@ -556,7 +559,7 @@ class Task::Result final : public FilterResult {
                                                       &OptionsWidget::setPageContext);
     owner->m_selectionConnection = QObject::connect(editor, &Editor::selectionChanged, owner->m_options.get(),
                                                     &OptionsWidget::setSelectedParagraph);
-    editor->display(image, pageForDisplay, key, owner->m_languages, languages, message, chandraMarkdownPath);
+    editor->display(image, pageForDisplay, key, owner->m_languages, languages, message, chandraMarkdownPath, id);
     editor->setEnabled(!owner->m_options->recognitionActive());
     const auto request
         = [filter = owner, id = id, key = key, editor](int index, const QString& langs, const OutputModel model) {

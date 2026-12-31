@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "Model.h"
+#include "PageId.h"
 
 class QImage;
 
@@ -26,7 +27,9 @@ class Editor : public QWidget {
                const QString& projectLanguages,
                const QStringList& installedLanguages,
                const QString& status,
-               const QString& chandraMarkdownPath = {});
+               const QString& chandraMarkdownPath = {},
+               const PageId& pageId = {});
+  void refreshChandraPage(const PageId& pageId, const Page& page, const QByteArray& geometryKey);
   void editProjectLanguages();
   void setActiveModel(const QString& model);
   void recognizePageFromOptions();

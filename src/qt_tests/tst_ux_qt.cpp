@@ -65,6 +65,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QStandardPaths>
@@ -698,13 +699,66 @@ void TestUxQt::testDocumentOcrControls() {
   };
   addModelResult(QStringLiteral("doctr"), 2, 1234);
   addModelResult(QStringLiteral("pero"), 1, 46);
+  document_ocr::OcrModelResult chandra;
+  chandra.model = QStringLiteral("chandra");
+  chandra.geometryKey = statisticsPage.geometryKey;
+  chandra.markdown = QStringLiteral("recognized text");
+  chandra.elapsedMilliseconds = 2350;
+  statisticsPage.modelResults.emplace(chandra.model, chandra);
   auto* runStatistics = options.findChild<QLabel*>(QStringLiteral("documentOcrRunStatistics"));
   QVERIFY(runStatistics);
   options.setPageContext(statisticsPage, QStringLiteral("ces"), {QStringLiteral("ces")}, -1,
                          QStringLiteral("tesseract"), true, {});
   QCOMPARE(runStatistics->text(), QStringLiteral("Tesseract: 2 word boxes; 4.7 s.\n"
                                                  "docTR: 2 word boxes; 1.2 s.\n"
-                                                 "PERO: 1 word box; 46 ms."));
+                                                 "PERO: 1 word box; 46 ms.\n"
+                                                 "Chandra: 2.4 s."));
+  statisticsPage.modelResults.at(QStringLiteral("chandra")).geometryKey = QByteArrayLiteral("old-input");
+  options.setPageContext(statisticsPage, QStringLiteral("ces"), {QStringLiteral("ces")}, -1,
+                         QStringLiteral("tesseract"), true, {});
+  QVERIFY(runStatistics->text().endsWith(QStringLiteral("Chandra: 2.4 s. (saved for a different OCR input)")));
+}
+
+void TestUxQt::testDocumentOcrChandraPageRefresh() {
+  document_ocr::Editor editor;
+  document_ocr::OptionsWidget options;
+  connect(&editor, &document_ocr::Editor::pageControlsChanged, &options, &document_ocr::OptionsWidget::setPageContext);
+  const PageId pageId(ImageId("page.tif"));
+  const PageId otherPageId(ImageId("other.tif"));
+  const QByteArray geometry = QByteArrayLiteral("current-input");
+  QImage image(100, 100, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  document_ocr::Page page;
+  page.geometryKey = geometry;
+  document_ocr::Paragraph paragraph;
+  paragraph.box = QRect(5, 5, 80, 30);
+  paragraph.lines.append(document_ocr::Line{paragraph.box, 0, 0, {{QStringLiteral("text"), paragraph.box}}});
+  page.paragraphs.append(paragraph);
+  editor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, {}, pageId);
+  auto* words = editor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+  auto* runStatistics = options.findChild<QLabel*>(QStringLiteral("documentOcrRunStatistics"));
+  QVERIFY(words && words->topLevelItem(0) && words->topLevelItem(0)->child(0) && runStatistics);
+  words->setCurrentItem(words->topLevelItem(0)->child(0));
+  document_ocr::Page updated = page;
+  document_ocr::OcrModelResult chandra;
+  chandra.model = QStringLiteral("chandra");
+  chandra.geometryKey = geometry;
+  chandra.elapsedMilliseconds = 2350;
+  chandra.markdown = QStringLiteral("recognized text");
+  updated.modelResults.emplace(chandra.model, chandra);
+  editor.refreshChandraPage(otherPageId, updated, geometry);
+  QVERIFY(!runStatistics->text().contains(QStringLiteral("Chandra")));
+  editor.refreshChandraPage(pageId, updated, QByteArrayLiteral("other-input"));
+  QVERIFY(!runStatistics->text().contains(QStringLiteral("Chandra")));
+  editor.refreshChandraPage(pageId, updated, geometry);
+  QCOMPARE(runStatistics->text(), QStringLiteral("Chandra: 2.4 s."));
+  QVERIFY(words->currentItem() && words->currentItem()->text(0) == QStringLiteral("text"));
+  document_ocr::Page edited;
+  connect(&editor, &document_ocr::Editor::edited, &editor,
+          [&edited](const document_ocr::Page& value) { edited = value; });
+  editor.setPageConfirmed(true);
+  QVERIFY(edited.confirmed);
+  QVERIFY(edited.modelResults.find(QStringLiteral("chandra")) != edited.modelResults.end());
 }
 
 void TestUxQt::testDocumentOcrComparisonIsReadOnly() {
@@ -1252,6 +1306,14 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   peroStats.pagesWithText = {{retainedTextPage, 5}};
   peroStats.pagesWithoutText = {{confirmedPage, 1}, {reviewPage, 2}, {notRunPage, 3}, {noTextPage, 4}};
   peroStats.pagesNotRun = peroStats.pagesWithoutText;
+  auto& chandraStats = statistics.modelStatistics[QStringLiteral("chandra")];
+  chandraStats.pagesWithText = {{reviewPage, 2}, {retainedTextPage, 5}};
+  chandraStats.pagesWithoutText = {{confirmedPage, 1}, {notRunPage, 3}, {noTextPage, 4}};
+  chandraStats.pagesNotRun = {{notRunPage, 3}};
+  chandraStats.pagesFoundNoText = {{noTextPage, 4}};
+  chandraStats.failedPagesWithoutText = {{confirmedPage, 1}};
+  chandraStats.noTextAttemptsWithText = {{reviewPage, 2}};
+  chandraStats.failedAttemptsWithText = {{retainedTextPage, 5}};
   options.setProjectStatistics(statistics);
   QVERIFY(!statisticsGroup->isHidden());
   const QString statisticsHtml = confirmationStats->text();
@@ -1260,6 +1322,7 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"right\">Tesseract</th>")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"right\">docTR</th>")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"right\">PERO</th>")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("<th align=\"right\">Chandra</th>")));
   QVERIFY(statisticsHtml.contains(QStringLiteral(">Text</td>")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"review\"")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"no-text-tesseract\"")));
@@ -1267,6 +1330,27 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"output-tesseract\"")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"output-doctr\"")));
   QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"output-pero\"")));
+  QVERIFY(!statisticsHtml.contains(QStringLiteral("href=\"output-chandra\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("<td align=\"right\">&#8212;</td>")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"text-chandra\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"no-text-chandra\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"not-run-chandra\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"no-text-found-chandra\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"failed-chandra\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"no-text-retained-chandra\"")));
+  QVERIFY(statisticsHtml.contains(QStringLiteral("href=\"failed-retained-chandra\"")));
+  const auto linkedValue = [&statisticsHtml](const QString& category) {
+    const QRegularExpression link(QStringLiteral("href=\"%1\"[^>]*>(\\d+)</a>").arg(category));
+    return link.match(statisticsHtml).captured(1);
+  };
+  QCOMPARE(linkedValue(QStringLiteral("text-chandra")), QStringLiteral("2"));
+  QCOMPARE(linkedValue(QStringLiteral("no-text-chandra")), QStringLiteral("3"));
+  QCOMPARE(linkedValue(QStringLiteral("not-run-chandra")), QStringLiteral("1"));
+  QCOMPARE(linkedValue(QStringLiteral("no-text-found-chandra")), QStringLiteral("1"));
+  QCOMPARE(linkedValue(QStringLiteral("failed-chandra")), QStringLiteral("1"));
+  QCOMPARE(linkedValue(QStringLiteral("no-text-retained-chandra")), QStringLiteral("1"));
+  QCOMPARE(linkedValue(QStringLiteral("failed-retained-chandra")), QStringLiteral("1"));
+  QCOMPARE(statisticsHtml.count(QStringLiteral("<td colspan=\"4\" align=\"right\">")), 2);
   QVERIFY(statisticsHtml.contains(QStringLiteral("No-text rerun; earlier text retained")));
   QVERIFY(!statisticsHtml.contains(QStringLiteral("href=\"failed-tesseract\"")));
 
@@ -1311,6 +1395,22 @@ void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
   menu->actions().front()->trigger();
   QCOMPARE(navigatedPages.size(), std::size_t(4));
   QVERIFY(navigatedPages.back() == reviewPage);
+  delete menu;
+
+  menu = openCategory("text-chandra");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 2);
+  menu->actions().back()->trigger();
+  QCOMPARE(navigatedPages.size(), std::size_t(5));
+  QVERIFY(navigatedPages.back() == retainedTextPage);
+  delete menu;
+
+  menu = openCategory("failed-retained-chandra");
+  QVERIFY(menu);
+  QCOMPARE(menu->actions().size(), 1);
+  menu->actions().front()->trigger();
+  QCOMPARE(navigatedPages.size(), std::size_t(6));
+  QVERIFY(navigatedPages.back() == retainedTextPage);
   delete menu;
 
   checkbox->setChecked(true);

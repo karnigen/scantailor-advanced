@@ -26,6 +26,8 @@ Page Number Check can use Tesseract or Ollama to recognize page labels; it does 
 
 Document OCR thumbnails show **T**, **D**, **P**, and **C** for saved Tesseract, docTR, PERO, and Chandra results. A larger outlined badge indicates the engine selected for PDF output; Chandra supplies Markdown rather than the PDF text layer.
 
+Document OCR statistics include Chandra's saved text and latest attempt status. Its PDF output count is shown as a dash because Chandra is not a PDF text-layer engine. The per-page Chandra time includes cache lookup and transfer.
+
 **Compare OCR results…** shows saved Tesseract, docTR, PERO, and current Chandra results. A Chandra run, or a later full-page OCR run with current Chandra data, can apply unambiguous word-level majorities to unedited Tesseract output; Chandra context suggestions still require manual review. Stale or externally modified Chandra Markdown is shown but not used for suggestions.
 
 **Export OCR input PNGs…** in the Document OCR panel saves the selected page scope to `out/ocr` at Project DPI; it does not rerun OCR. The export can be canceled; completed images remain in the output directory. The PNGs contain the page image after the upstream transformations, before Output processing. Project OCR data includes word boxes, baselines, paragraph order, language settings, edits and run statistics. Independent results are stored by model name alongside the Tesseract result and remain associated with the original project page; text-only Markdown results do not require word-box coordinates.

@@ -540,12 +540,14 @@ class Editor::Impl {
             const QString& langs,
             const QStringList& available,
             const QString& message,
-            const QString& chandraPath) {
+            const QString& chandraPath,
+            const PageId& pageId) {
     if (activeDialog) {
       activeDialog->reject();
     }
     const bool newImage = view->setImage(image);
     geometryKey = geometry;
+    displayedPageId = pageId;
     hasImage = !image.isNull();
     page = data;
     if (page.outputModel) {
@@ -562,6 +564,27 @@ class Editor::Impl {
     chandraMarkdownPath = chandraPath;
     refreshModelSelector();
     rebuild(newImage ? 0 : view->paragraph);
+    publishPageContext();
+  }
+
+  void refreshChandraPage(const PageId& pageId, const Page& data, const QByteArray& geometry) {
+    if (pageId.isNull() || pageId != displayedPageId || geometry != geometryKey || !hasImage) {
+      return;
+    }
+    if (activeDialog) {
+      activeDialog->reject();
+    }
+    const int paragraph = view->paragraph;
+    const int line = view->line;
+    const int word = view->word;
+    page = data;
+    rebuild(paragraph);
+    if (line >= 0) {
+      auto* item = words->topLevelItem(line);
+      if (item) {
+        words->setCurrentItem(word >= 0 ? item->child(word) : item);
+      }
+    }
     publishPageContext();
   }
 
@@ -1248,6 +1271,7 @@ class Editor::Impl {
 
   Editor& owner;
   Page page;
+  PageId displayedPageId;
   const QList<Paragraph> emptyParagraphs;
   QByteArray geometryKey;
   QString chandraMarkdownPath;
@@ -1276,8 +1300,13 @@ void Editor::display(const QImage& image,
                      const QString& projectLanguages,
                      const QStringList& installedLanguages,
                      const QString& status,
-                     const QString& chandraMarkdownPath) {
-  m_impl->load(image, page, geometryKey, projectLanguages, installedLanguages, status, chandraMarkdownPath);
+                     const QString& chandraMarkdownPath,
+                     const PageId& pageId) {
+  m_impl->load(image, page, geometryKey, projectLanguages, installedLanguages, status, chandraMarkdownPath, pageId);
+}
+
+void Editor::refreshChandraPage(const PageId& pageId, const Page& page, const QByteArray& geometryKey) {
+  m_impl->refreshChandraPage(pageId, page, geometryKey);
 }
 
 void Editor::editProjectLanguages() {

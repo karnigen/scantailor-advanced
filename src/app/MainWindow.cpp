@@ -2813,7 +2813,8 @@ void MainWindow::updateDocumentOcrConfirmationStats() {
   document_ocr::ProjectStatistics statistics;
   statistics.totalPages = static_cast<std::size_t>(pages.numPages());
   const auto filter = m_stages->documentOcrFilter();
-  const QStringList modelIds{QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")};
+  const QStringList modelIds{QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero"),
+                             QStringLiteral("chandra")};
   std::size_t pageNumber = 0;
   for (const PageInfo& page : pages) {
     const document_ocr::StatisticsPage statisticsPage{page.id(), ++pageNumber};

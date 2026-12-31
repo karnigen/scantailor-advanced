@@ -154,7 +154,9 @@ OptionsWidget::OptionsWidget()
   m_runStats->setTextFormat(Qt::PlainText);
   m_runStats->setWordWrap(true);
   m_runStats->setMinimumHeight(3 * m_runStats->fontMetrics().lineSpacing() + 4);
-  m_runStats->setToolTip(tr("Statistics from the latest full-page OCR run."));
+  m_runStats->setToolTip(
+      tr("Statistics from the latest full-page OCR run. Chandra time includes cache lookup and "
+         "transfer; a cache hit does not rerun OCR."));
   pageLayout->addWidget(m_projectLanguagesButton);
   auto* currentPageLabel = new QLabel(tr("This page:"), m_pageGroup);
   currentPageLabel->setObjectName(QStringLiteral("documentOcrThisPageLabel"));
@@ -222,6 +224,7 @@ OptionsWidget::OptionsWidget()
   m_confirmationStats->setToolTip(
       tr("For each engine, saved text and the latest attempt status are shown separately.\n"
          "A no-text or failed rerun can leave previous text available.\n"
+         "Chandra produces Markdown and cannot be selected as PDF output.\n"
          "Confirmation and review counts apply to the selected output.\n"
          "Click a category or count to choose a page."));
   statisticsLayout->addWidget(m_confirmationStats);
@@ -333,8 +336,9 @@ void OptionsWidget::setProjectStatistics(ProjectStatistics statistics) {
   m_projectStatistics = std::move(statistics);
   const ProjectStatistics& stats = m_projectStatistics;
   const QString linkColor = QApplication::palette().color(QPalette::Link).name();
-  const QStringList modelIds{QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")};
-  const QStringList modelNames{tr("Tesseract"), tr("docTR"), tr("PERO")};
+  const QStringList modelIds{QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero"),
+                             QStringLiteral("chandra")};
+  const QStringList modelNames{tr("Tesseract"), tr("docTR"), tr("PERO"), tr("Chandra")};
   const auto outputPages = [&stats](const QString& model) -> const std::vector<StatisticsPage>& {
     if (model == QStringLiteral("tesseract")) {
       return stats.pagesUsingTesseractOutput;
@@ -354,6 +358,10 @@ void OptionsWidget::setProjectStatistics(ProjectStatistics statistics) {
   const auto modelRow = [&](const QString& label, const QString& category) {
     QStringList cells{QStringLiteral("<td>%1</td>").arg(label.toHtmlEscaped())};
     for (const QString& model : modelIds) {
+      if (category == QStringLiteral("output") && model == QStringLiteral("chandra")) {
+        cells.append(QStringLiteral("<td align=\"right\">&#8212;</td>"));
+        continue;
+      }
       const auto* pages
           = category == QStringLiteral("output") ? &outputPages(model) : modelStatisticsPages(stats, model, category);
       const std::vector<StatisticsPage> empty;
@@ -365,14 +373,15 @@ void OptionsWidget::setProjectStatistics(ProjectStatistics statistics) {
     return QStringLiteral("<tr>%1</tr>").arg(cells.join(QString()));
   };
   const auto sharedRow = [&](const QString& label, const std::vector<StatisticsPage>& pages, const QString& category) {
-    return QStringLiteral("<tr><td>%1</td><td colspan=\"3\" align=\"right\">%2</td></tr>")
+    return QStringLiteral("<tr><td>%1</td><td colspan=\"4\" align=\"right\">%2</td></tr>")
         .arg(label.toHtmlEscaped(), linkedCount(pages, category));
   };
 
   QStringList rows{QStringLiteral("<tr><th align=\"left\">%1</th><th align=\"right\">%2</th>"
-                                  "<th align=\"right\">%3</th><th align=\"right\">%4</th></tr>")
+                                  "<th align=\"right\">%3</th><th align=\"right\">%4</th>"
+                                  "<th align=\"right\">%5</th></tr>")
                        .arg(tr("Metric").toHtmlEscaped(), modelNames[0].toHtmlEscaped(), modelNames[1].toHtmlEscaped(),
-                            modelNames[2].toHtmlEscaped()),
+                            modelNames[2].toHtmlEscaped(), modelNames[3].toHtmlEscaped()),
                    modelRow(tr("Output"), QStringLiteral("output")),
                    modelRow(tr("Text"), QStringLiteral("text")),
                    modelRow(tr("No text"), QStringLiteral("no-text")),
@@ -401,7 +410,8 @@ void OptionsWidget::showStatisticsPages(const QString& category) {
   } else if (category == QStringLiteral("review")) {
     pages = &m_projectStatistics.pagesAwaitingReview;
   } else {
-    const QStringList modelIds{QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero")};
+    const QStringList modelIds{QStringLiteral("tesseract"), QStringLiteral("doctr"), QStringLiteral("pero"),
+                               QStringLiteral("chandra")};
     bool recognized = false;
     for (const QString& model : modelIds) {
       const QString suffix = QStringLiteral("-") + model;
@@ -558,6 +568,15 @@ void OptionsWidget::refreshPageControls() {
     const int boxes = wordBoxCount(result);
     const QString boxLabel = boxes == 1 ? tr("word box") : tr("word boxes");
     QString line = tr("PERO: %1 %2; %3.").arg(boxes).arg(boxLabel, formatDuration(result.elapsedMilliseconds));
+    if (result.geometryKey != m_page.geometryKey) {
+      line += tr(" (saved for a different OCR input)");
+    }
+    statistics.append(line);
+  }
+  const auto chandra = m_page.modelResults.find(QStringLiteral("chandra"));
+  if (m_hasPageContext && chandra != m_page.modelResults.end()) {
+    const OcrModelResult& result = chandra->second;
+    QString line = tr("Chandra: %1.").arg(formatDuration(result.elapsedMilliseconds));
     if (result.geometryKey != m_page.geometryKey) {
       line += tr(" (saved for a different OCR input)");
     }
