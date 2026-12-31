@@ -141,6 +141,12 @@ TEST_CASE("OCR consensus does not treat a tie as a majority", "[document-ocr]") 
   CHECK(markdown.mid(ranges[1].first, ranges[1].second - ranges[1].first) == QStringLiteral("right"));
   alignChandraWords({"before", "wrong", "after"}, "before right after before other after", &ranges);
   CHECK((ranges[1] == QPair<int, int>{-1, -1}));
+  const auto hyphen = alignChandraWords({"soustavy", "zirkonium", "-", "železo"}, "soustavy zirkonium - železo");
+  CHECK(hyphen[1] == QStringLiteral("zirkonium"));
+  CHECK(hyphen[2].isEmpty());
+  const auto punctuation = alignChandraWords({"before", "wrong", "after"}, "before right, after", &ranges);
+  CHECK(punctuation[1] == QStringLiteral("right,"));
+  CHECK(ranges[1].second - ranges[1].first == 6);
 }
 
 TEST_CASE("Chandra context suggests a whole split OCR reading without losing punctuation", "[document-ocr]") {
@@ -167,6 +173,13 @@ TEST_CASE("Chandra context suggests a whole split OCR reading without losing pun
   CHECK(alignChandraGroups({"500", "C.", "Výhodou"}, "500°C. Výhodou").isEmpty());
   CHECK(
       alignChandraGroups({"páru", "do", "teplot", "500", "C.", "Výhodou"}, "páru do teplot 500 C. Výhodou").isEmpty());
+  CHECK(alignChandraGroups({"soustavy", "zirkonium", "-", "železo"}, "soustavy zirkonium - železo").isEmpty());
+  const auto hyphen = alignChandraGroups({"soustavy", "zirkonium", "železo"}, "soustavy zirkonium - železo");
+  REQUIRE(hyphen.size() == 1);
+  CHECK(hyphen[0].text == QStringLiteral("zirkonium -"));
+  const auto joinedHyphen = alignChandraGroups({"soustavy", "zirkonium -", "železo"}, "soustavy zirkonium - železo");
+  REQUIRE(joinedHyphen.size() == 1);
+  CHECK(joinedHyphen[0].text == QStringLiteral("zirkonium -"));
 }
 
 TEST_CASE("Grouped OCR corrections survive persistence and different segmentation", "[document-ocr]") {

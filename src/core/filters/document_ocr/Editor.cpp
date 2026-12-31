@@ -23,6 +23,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -325,6 +326,124 @@ ComparisonText comparisonText(const QList<Paragraph>& paragraphs) {
     }
   }
   return result;
+}
+
+struct ComparisonMatch {
+  int first;
+  int last;
+  bool unambiguous;
+};
+
+std::optional<QPair<int, int>> joinedWordRange(const ComparisonText& output,
+                                               const ComparisonText& model,
+                                               int outputIndex,
+                                               int modelIndex) {
+  const QString& text = model.words[modelIndex];
+  if (text.contains(QLatin1Char('\n'))) {
+    return std::nullopt;
+  }
+  static const QRegularExpression tokenExpression(QStringLiteral("\\S+"));
+  QList<QRegularExpressionMatch> tokens;
+  auto matches = tokenExpression.globalMatch(text);
+  while (matches.hasNext()) {
+    tokens.append(matches.next());
+  }
+  if (tokens.size() < 2 || tokens.size() > 3) {
+    return std::nullopt;
+  }
+  QList<int> outputIndexes;
+  QRect outputBox;
+  const QRect& modelBox = model.boxes[modelIndex];
+  for (int i = 0; i < output.boxes.size(); ++i) {
+    if (overlapRatio(output.boxes[i], modelBox) < 0.2) {
+      continue;
+    }
+    if ((!outputIndexes.isEmpty()
+         && (i != outputIndexes.last() + 1
+             || output.text
+                    .mid(output.ranges[outputIndexes.last()].second,
+                         output.ranges[i].first - output.ranges[outputIndexes.last()].second)
+                    .contains(QLatin1Char('\n'))))
+        || overlapRatio(output.boxes[i], modelBox) < 0.8) {
+      return std::nullopt;
+    }
+    outputIndexes.append(i);
+    outputBox |= output.boxes[i];
+  }
+  if (outputIndexes.size() != tokens.size()) {
+    return std::nullopt;
+  }
+  const QRect overlap = outputBox.intersected(modelBox);
+  const double area = double(overlap.width()) * overlap.height();
+  if (overlap.isEmpty() || area < 0.8 * outputBox.width() * outputBox.height()
+      || area < 0.8 * modelBox.width() * modelBox.height()) {
+    return std::nullopt;
+  }
+  int selected = -1;
+  for (int i = 0; i < outputIndexes.size(); ++i) {
+    if (outputIndexes[i] == outputIndex) {
+      selected = i;
+    } else if (output.words[outputIndexes[i]] != tokens[i].captured()) {
+      return std::nullopt;
+    }
+  }
+  if (selected < 0) {
+    return std::nullopt;
+  }
+  return QPair<int, int>{model.ranges[modelIndex].first + int(tokens[selected].capturedStart()),
+                         model.ranges[modelIndex].first + int(tokens[selected].capturedEnd())};
+}
+
+std::optional<ComparisonMatch> comparisonMatch(const ComparisonText& output,
+                                               const ComparisonText& model,
+                                               int outputIndex,
+                                               int outputCount) {
+  QRect target;
+  for (int i = outputIndex; i < outputIndex + outputCount; ++i) {
+    target |= output.boxes[i];
+  }
+  if (target.isEmpty()) {
+    return std::nullopt;
+  }
+  int first = -1;
+  int last = -1;
+  QRect matchedBox;
+  for (int i = 0; i < model.boxes.size(); ++i) {
+    const QRect& box = model.boxes[i];
+    const QRect overlap = target.intersected(box);
+    if (box.isEmpty() || overlap.isEmpty() || overlap.width() < 0.25 * std::min(target.width(), box.width())
+        || overlap.height() < 0.5 * std::min(target.height(), box.height())) {
+      continue;
+    }
+    if (first < 0) {
+      first = i;
+    } else if (i != last + 1 || i - first >= 3
+               || model.text.mid(model.ranges[last].second, model.ranges[i].first - model.ranges[last].second)
+                      .contains(QLatin1Char('\n'))) {
+      return std::nullopt;
+    }
+    last = i;
+    matchedBox |= box;
+  }
+  if (first < 0) {
+    return std::nullopt;
+  }
+  const QRect overlap = target.intersected(matchedBox);
+  const double area = double(overlap.width()) * overlap.height();
+  bool unambiguous
+      = area >= 0.8 * target.width() * target.height() && area >= 0.8 * matchedBox.width() * matchedBox.height();
+  for (int i = 0; unambiguous && i < output.boxes.size(); ++i) {
+    if (i >= outputIndex && i < outputIndex + outputCount) {
+      continue;
+    }
+    for (int j = first; j <= last; ++j) {
+      if (overlapRatio(output.boxes[i], model.boxes[j]) >= 0.2) {
+        unambiguous = false;
+        break;
+      }
+    }
+  }
+  return ComparisonMatch{first, last, unambiguous};
 }
 
 bool comparisonDifferences(const ComparisonText& left,
@@ -1150,7 +1269,8 @@ class Editor::Impl {
       const int count = group ? group->count : 1;
       const bool chandraDifferent = i < chandraReadings.size() && !chandraReadings[i].isEmpty()
                                     && !resolveConsensusReading({editedText.words[i], chandraReadings[i]}, {}, {}, {});
-      differences[std::size_t(i)] = differences[std::size_t(i)] || chandraDifferent || group.has_value();
+      const bool groupDifferent = group && group->text != editedText.words.mid(i, count).join(QLatin1Char(' '));
+      differences[std::size_t(i)] = differences[std::size_t(i)] || chandraDifferent || groupDifferent;
       if (differences[std::size_t(i)]) {
         QString label = editedText.words.mid(i, count).join(QLatin1Char(' '));
         QRect issueBox;
@@ -1219,6 +1339,8 @@ class Editor::Impl {
     layout->addWidget(chandraStatusLabel);
     auto* readings = new QComboBox(dialog);
     readings->setObjectName(QStringLiteral("documentOcrReviewReadings"));
+    auto* readingsModel = new QStandardItemModel(readings);
+    readings->setModel(readingsModel);
     layout->addWidget(readings);
     auto* text = new QLineEdit(dialog);
     text->setObjectName(QStringLiteral("documentOcrReviewCorrection"));
@@ -1248,7 +1370,7 @@ class Editor::Impl {
     connect(
         list, &QListWidget::currentRowChanged, dialog,
         [this, issues, models, editedText, chandraReadings, chandraRanges, chandraView, editedView, chandraStatus,
-         chandraStatusLabel, chandraCurrent, outputCurrent, list, crop, suggestion, readings, text,
+         chandraStatusLabel, chandraCurrent, outputCurrent, list, crop, suggestion, readings, readingsModel, text,
          updateApply](int row) {
           readings->clear();
           readings->addItem(tr("Choose an OCR reading"), QString());
@@ -1263,6 +1385,13 @@ class Editor::Impl {
             QTextCursor cursor = editedView->textCursor();
             cursor.clearSelection();
             editedView->setTextCursor(cursor);
+          }
+          for (const auto& model : models) {
+            if (model.view && model.view->textCursor().hasSelection()) {
+              QTextCursor cursor = model.view->textCursor();
+              cursor.clearSelection();
+              model.view->setTextCursor(cursor);
+            }
           }
           if (row < 0 || row >= int(issues.size())) {
             crop->clear();
@@ -1307,63 +1436,70 @@ class Editor::Impl {
                                         + tr("Could not locate this selection unambiguously in Chandra."));
           }
           QStringList votes;
+          QStringList unmatchedSources;
+          int availableSources = 0;
           for (const auto& model : models) {
             if (!model.current) {
               continue;
             }
-            int match = -1;
-            bool ambiguous = false;
-            for (int i = 0; i < model.text.words.size(); ++i) {
-              const QRect other = model.text.boxes[i];
-              const QRect intersection = issue.box.intersected(other);
-              if (intersection.isEmpty() || issue.box.isEmpty() || other.isEmpty()) {
-                continue;
+            ++availableSources;
+            const auto match = comparisonMatch(editedText, model.text, issue.outputIndex, issue.outputCount);
+            if (match) {
+              int start = model.text.ranges[match->first].first;
+              int end = model.text.ranges[match->last].second;
+              const auto joinedPart = !match->unambiguous && issue.outputCount == 1 && match->first == match->last
+                                          ? joinedWordRange(editedText, model.text, issue.outputIndex, match->first)
+                                          : std::nullopt;
+              if (joinedPart) {
+                start = joinedPart->first;
+                end = joinedPart->second;
               }
-              const double area = double(intersection.width()) * intersection.height();
-              const double targetCoverage = area / (double(issue.box.width()) * issue.box.height());
-              const double otherCoverage = area / (double(other.width()) * other.height());
-              if (targetCoverage >= 0.8 && otherCoverage >= 0.8) {
-                if (match >= 0) {
-                  ambiguous = true;
-                  break;
-                }
-                match = i;
-              } else if (targetCoverage >= 0.05 && otherCoverage >= 0.5) {
-                ambiguous = true;
+              const QString reading = model.text.text.mid(start, end - start);
+              if (match->unambiguous || joinedPart) {
+                votes.append(reading);
+                readings->addItem(QStringLiteral("%1: %2").arg(model.name, reading), reading);
+              } else {
+                readings->addItem(tr("%1 (different segmentation; not counted): %2").arg(model.name, reading));
+                readingsModel->item(readings->count() - 1)->setEnabled(false);
               }
-            }
-            if (match >= 0 && !ambiguous) {
-              for (int i = 0; i < editedText.boxes.size(); ++i) {
-                if ((i < issue.outputIndex || i >= issue.outputIndex + issue.outputCount)
-                    && overlapRatio(editedText.boxes[i], model.text.boxes[match]) >= 0.2) {
-                  ambiguous = true;
-                  break;
-                }
-              }
-            }
-            if (match >= 0 && !ambiguous) {
-              const QString reading = model.text.words[match];
-              votes.append(reading);
-              readings->addItem(QStringLiteral("%1: %2").arg(model.name, reading), reading);
               QTextCursor cursor = model.view->textCursor();
-              cursor.setPosition(model.text.ranges[match].first);
-              cursor.setPosition(model.text.ranges[match].second, QTextCursor::KeepAnchor);
+              cursor.setPosition(start);
+              cursor.setPosition(end, QTextCursor::KeepAnchor);
               model.view->setTextCursor(cursor);
+              if (!match->unambiguous && !joinedPart) {
+                unmatchedSources.append(model.name);
+              }
+            } else {
+              unmatchedSources.append(model.name);
             }
           }
           const QString chandra = !issue.chandraText.isEmpty()                 ? issue.chandraText
                                   : issue.outputIndex < chandraReadings.size() ? chandraReadings[issue.outputIndex]
                                                                                : QString();
+          if (chandraCurrent && outputCurrent) {
+            ++availableSources;
+          }
           if (!chandra.isEmpty()) {
             readings->addItem(tr("Chandra (context): %1").arg(chandra), chandra);
             votes.append(chandra);
+          } else if (chandraCurrent && outputCurrent) {
+            unmatchedSources.append(QStringLiteral("Chandra"));
           }
           const auto consensus = resolveConsensusReading(votes, {}, {}, {});
-          suggestion->setText(consensus ? tr("Suggestion: %1 (%2 of %3 readings agree). Verify against the scan.")
-                                              .arg(consensus->text)
-                                              .arg(consensus->votes)
-                                              .arg(votes.size())
-                                        : tr("No majority. Compare the readings with the scan."));
+          QString message = consensus && consensus->votes * 2 > availableSources
+                                ? tr("Suggestion: %1 (%2 of %3 available sources agree). Verify against the scan.")
+                                      .arg(consensus->text)
+                                      .arg(consensus->votes)
+                                      .arg(availableSources)
+                                : tr("No majority. Compare the readings with the scan.");
+          if (!unmatchedSources.isEmpty()) {
+            message += QLatin1Char(' ')
+                       + tr("Could not match %1 of %2 sources: %3.")
+                             .arg(unmatchedSources.size())
+                             .arg(availableSources)
+                             .arg(unmatchedSources.join(QStringLiteral(", ")));
+          }
+          suggestion->setText(message);
           updateApply();
         });
     connect(apply, &QPushButton::clicked, dialog, [this, dialog, columns, list, text, issues] {

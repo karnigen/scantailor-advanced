@@ -122,7 +122,8 @@ QStringList markdownWords(QString markdown,
   replaceMatches(QRegularExpression(QStringLiteral("\\[([^\\]]+)\\]\\([^)]*\\)")), 1);
   replaceMatches(QRegularExpression(QStringLiteral("<[^>]*>")), 0);
   const QRegularExpression words(
-      preservePunctuation ? QStringLiteral("[\\p{L}\\p{N}]+(?:°[\\p{L}\\p{N}]+)?(?:['’\\-][\\p{L}\\p{N}]+)*[.,!?;:]*")
+      preservePunctuation ? QStringLiteral("[\\p{L}\\p{N}]+(?:°[\\p{L}\\p{N}]+)?(?:['’\\-][\\p{L}\\p{N}]+)*[.,!?;:]*"
+                                           "[-‐‑–—]?|[-‐‑–—]")
                           : QStringLiteral("[\\p{L}\\p{N}]+(?:°[\\p{L}\\p{N}]+)?(?:['’\\-][\\p{L}\\p{N}]+)*"));
   QStringList result;
   auto match = words.globalMatch(markdown);
@@ -635,7 +636,7 @@ QStringList alignChandraWords(const QStringList& outputWords,
                               const QString& markdown,
                               QList<QPair<int, int>>* markdownRanges) {
   QList<QPair<int, int>> wordRanges;
-  const QStringList chandraWords = markdownWords(markdown, false, markdownRanges ? &wordRanges : nullptr);
+  const QStringList chandraWords = markdownWords(markdown, true, markdownRanges ? &wordRanges : nullptr);
   if (markdownRanges) {
     markdownRanges->clear();
     markdownRanges->reserve(outputWords.size());
@@ -645,9 +646,35 @@ QStringList alignChandraWords(const QStringList& outputWords,
     const QString right = normalizedWord(after);
     return left.isEmpty() || right.isEmpty() ? QString() : left + QChar(0) + right;
   };
+  const auto neighbors = [](const QStringList& words) {
+    std::vector<int> previous(words.size(), -1);
+    std::vector<int> next(words.size(), -1);
+    int neighbor = -1;
+    for (int i = 0; i < words.size(); ++i) {
+      previous[std::size_t(i)] = neighbor;
+      if (!normalizedWord(words[i]).isEmpty()) {
+        neighbor = i;
+      }
+    }
+    neighbor = -1;
+    for (int i = int(words.size()) - 1; i >= 0; --i) {
+      next[std::size_t(i)] = neighbor;
+      if (!normalizedWord(words[i]).isEmpty()) {
+        neighbor = i;
+      }
+    }
+    return std::pair{std::move(previous), std::move(next)};
+  };
+  const auto [previous, next] = neighbors(outputWords);
+  const auto [chandraPrevious, chandraNext] = neighbors(chandraWords);
   QHash<QString, int> chandraContexts;
-  for (int i = 1; i + 1 < chandraWords.size(); ++i) {
-    const QString context = key(chandraWords[i - 1], chandraWords[i + 1]);
+  for (int i = 0; i < chandraWords.size(); ++i) {
+    const int before = chandraPrevious[std::size_t(i)];
+    const int after = chandraNext[std::size_t(i)];
+    if (before < 0 || after < 0 || normalizedWord(chandraWords[i]).isEmpty()) {
+      continue;
+    }
+    const QString context = key(chandraWords[before], chandraWords[after]);
     if (!context.isEmpty()) {
       auto it = chandraContexts.find(context);
       if (it == chandraContexts.end()) {
@@ -658,8 +685,13 @@ QStringList alignChandraWords(const QStringList& outputWords,
     }
   }
   QHash<QString, int> outputContexts;
-  for (int i = 1; i + 1 < outputWords.size(); ++i) {
-    const QString context = key(outputWords[i - 1], outputWords[i + 1]);
+  for (int i = 0; i < outputWords.size(); ++i) {
+    const int before = previous[std::size_t(i)];
+    const int after = next[std::size_t(i)];
+    if (before < 0 || after < 0 || normalizedWord(outputWords[i]).isEmpty()) {
+      continue;
+    }
+    const QString context = key(outputWords[before], outputWords[after]);
     if (!context.isEmpty()) {
       ++outputContexts[context];
     }
@@ -667,14 +699,16 @@ QStringList alignChandraWords(const QStringList& outputWords,
   QStringList aligned;
   aligned.reserve(outputWords.size());
   for (int i = 0; i < outputWords.size(); ++i) {
-    if (i == 0 || i + 1 == outputWords.size()) {
+    const int before = previous[std::size_t(i)];
+    const int after = next[std::size_t(i)];
+    if (before < 0 || after < 0 || normalizedWord(outputWords[i]).isEmpty()) {
       aligned.append(QString());
       if (markdownRanges) {
         markdownRanges->append({-1, -1});
       }
       continue;
     }
-    const QString context = key(outputWords[i - 1], outputWords[i + 1]);
+    const QString context = key(outputWords[before], outputWords[after]);
     const int match = chandraContexts.value(context, -1);
     const bool found = !context.isEmpty() && outputContexts.value(context) == 1 && match >= 0;
     aligned.append(found ? chandraWords[match] : QString());
@@ -747,7 +781,8 @@ QList<ChandraGroupReading> alignChandraGroups(const QStringList& outputWords, co
           ++score;
         }
         const QString candidate = words.mid(left + 1, right - left - 1).join(QLatin1Char(' '));
-        if (outputWords.mid(start, count).join(QLatin1Char(' ')) != candidate) {
+        if (outputWords.mid(start, count).join(QLatin1Char(' ')) != candidate
+            || (count == 1 && outputWords[start].contains(QLatin1Char(' ')))) {
           candidates.push_back({start, count, left, right, score, candidate});
         }
       }

@@ -28,6 +28,7 @@ class TestUxQt : public QObject {
   void testDocumentOcrChandraPageRefresh();
   void testDocumentOcrComparisonIsReadOnly();
   void testDocumentOcrComparisonFollowsChandra();
+  void testDocumentOcrComparisonSegmentedReadings();
   void testDocumentOcrAppliesChandraContextSuggestion();
   void testDocumentOcrAllowsDoctrWithoutTesseract();
   void testDocumentOcrActiveModelSelection();

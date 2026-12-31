@@ -929,6 +929,150 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   QVERIFY(initialOutput->verticalScrollBar()->value() > 0);
 }
 
+void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
+  const QByteArray geometry = QByteArrayLiteral("current");
+  QImage image(320, 60, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QRect bounds = image.rect();
+  document_ocr::Paragraph paragraph;
+  paragraph.box = bounds;
+  paragraph.lines.append(document_ocr::Line{bounds,
+                                            0,
+                                            0,
+                                            {{"páru", QRect(5, 5, 30, 20)},
+                                             {"do", QRect(40, 5, 20, 20)},
+                                             {"teplot", QRect(65, 5, 40, 20)},
+                                             {"500", QRect(110, 5, 30, 20)},
+                                             {"C.", QRect(142, 5, 10, 20)},
+                                             {"Výhodou", QRect(160, 5, 50, 20)}}});
+  document_ocr::Page page;
+  page.geometryKey = geometry;
+  page.paragraphs = {paragraph};
+  document_ocr::OcrModelResult split;
+  split.geometryKey = geometry;
+  split.paragraphs = {paragraph};
+  page.modelResults.emplace(QStringLiteral("tesseract"), split);
+  page.modelResults.emplace(QStringLiteral("pero"), split);
+  document_ocr::OcrModelResult joined = split;
+  auto& joinedWords = joined.paragraphs[0].lines[0].words;
+  joinedWords[3] = {QStringLiteral("500°C."), QRect(110, 5, 42, 20)};
+  joinedWords.removeAt(4);
+  page.modelResults.emplace(QStringLiteral("doctr"), joined);
+  const QString markdown = QStringLiteral("páru do teplot 500°C. Výhodou");
+  document_ocr::OcrModelResult chandra;
+  chandra.geometryKey = geometry;
+  chandra.markdown = markdown;
+  page.modelResults.emplace(QStringLiteral("chandra"), chandra);
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString path = directory.filePath(QStringLiteral("group.md"));
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  QCOMPARE(file.write(markdown.toUtf8()), qint64(markdown.toUtf8().size()));
+  file.close();
+
+  document_ocr::Editor editor;
+  editor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+  editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* readings = dialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  auto* suggestion = dialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
+  QVERIFY(issues && readings && suggestion && issues->currentItem());
+  QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
+  QVERIFY(readings->findText(QStringLiteral("Tesseract: 500 C.")) > 0);
+  QVERIFY(readings->findText(QStringLiteral("PERO: 500 C.")) > 0);
+  QVERIFY(readings->findText(QStringLiteral("docTR: 500°C.")) > 0);
+  QVERIFY(readings->findText(QStringLiteral("Chandra (context): 500°C.")) > 0);
+  QVERIFY(suggestion->text().contains(QStringLiteral("No majority")));
+  QVERIFY(!suggestion->text().contains(QStringLiteral("Could not match")));
+
+  document_ocr::Page hyphenPage;
+  hyphenPage.geometryKey = geometry;
+  paragraph.lines[0].words = {{"soustavy", QRect(5, 5, 60, 20)},
+                              {"zirkonium", QRect(70, 5, 80, 20)},
+                              {"-", QRect(152, 5, 10, 20)},
+                              {"železo", QRect(170, 5, 50, 20)}};
+  hyphenPage.paragraphs = {paragraph};
+  split.paragraphs = {paragraph};
+  hyphenPage.modelResults.emplace(QStringLiteral("tesseract"), split);
+  joined.paragraphs = {paragraph};
+  auto& hyphenWords = joined.paragraphs[0].lines[0].words;
+  hyphenWords[1] = {QStringLiteral("zirkonium -"), QRect(70, 5, 92, 20)};
+  hyphenWords.removeAt(2);
+  hyphenPage.modelResults.emplace(QStringLiteral("doctr"), joined);
+  hyphenPage.modelResults.emplace(QStringLiteral("pero"), joined);
+  const QString hyphenMarkdown = QStringLiteral("soustavy zirkonium - železo");
+  chandra.markdown = hyphenMarkdown;
+  hyphenPage.modelResults.emplace(QStringLiteral("chandra"), chandra);
+  const QString hyphenPath = directory.filePath(QStringLiteral("hyphen.md"));
+  QFile hyphenFile(hyphenPath);
+  QVERIFY(hyphenFile.open(QIODevice::WriteOnly));
+  QCOMPARE(hyphenFile.write(hyphenMarkdown.toUtf8()), qint64(hyphenMarkdown.toUtf8().size()));
+  hyphenFile.close();
+  document_ocr::Editor hyphenEditor;
+  hyphenEditor.display(image, hyphenPage, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, hyphenPath);
+  hyphenEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* hyphenDialog = hyphenEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(hyphenDialog);
+  auto* hyphenIssues = hyphenDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* hyphenReadings = hyphenDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  auto* hyphenSuggestion = hyphenDialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
+  QVERIFY(hyphenIssues && hyphenReadings && hyphenSuggestion);
+  const auto items = hyphenIssues->findItems(QStringLiteral("zirkonium"), Qt::MatchExactly);
+  QCOMPARE(items.size(), 1);
+  hyphenIssues->setCurrentItem(items.first());
+  QVERIFY(hyphenReadings->findText(QStringLiteral("Tesseract: zirkonium")) > 0);
+  QVERIFY(hyphenReadings->findText(QStringLiteral("docTR: zirkonium")) > 0);
+  QVERIFY(hyphenReadings->findText(QStringLiteral("PERO: zirkonium")) > 0);
+  QVERIFY(hyphenReadings->findText(QStringLiteral("Chandra (context): zirkonium")) > 0);
+  QVERIFY(hyphenSuggestion->text().contains(QStringLiteral("4 of 4 available sources agree")));
+
+  document_ocr::Page joinedOutputPage = hyphenPage;
+  joinedOutputPage.outputModel = document_ocr::OutputModel::DocTR;
+  document_ocr::Editor joinedOutputEditor;
+  joinedOutputEditor.display(image, joinedOutputPage, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {},
+                             hyphenPath);
+  joinedOutputEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* joinedDialog = joinedOutputEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(joinedDialog);
+  auto* joinedIssues = joinedDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* joinedReadings = joinedDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  auto* joinedSuggestion = joinedDialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
+  QVERIFY(joinedIssues && joinedReadings && joinedSuggestion);
+  const auto joinedItems = joinedIssues->findItems(QStringLiteral("zirkonium -"), Qt::MatchExactly);
+  QCOMPARE(joinedItems.size(), 1);
+  joinedIssues->setCurrentItem(joinedItems.first());
+  QVERIFY(joinedReadings->findText(QStringLiteral("Chandra (context): zirkonium -")) > 0);
+  QVERIFY(joinedReadings->findText(QStringLiteral("Tesseract: zirkonium -")) > 0);
+  QVERIFY(joinedSuggestion->text().contains(QStringLiteral("4 of 4 available sources agree")));
+
+  document_ocr::Page ambiguousPage = hyphenPage;
+  for (const QString& name : {QStringLiteral("doctr"), QStringLiteral("pero")}) {
+    ambiguousPage.modelResults.at(name).paragraphs[0].lines[0].words[1].text = QStringLiteral("zirkonium *");
+  }
+  document_ocr::Editor ambiguousEditor;
+  ambiguousEditor.display(image, ambiguousPage, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {},
+                          hyphenPath);
+  ambiguousEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* ambiguousDialog = ambiguousEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(ambiguousDialog);
+  auto* ambiguousIssues = ambiguousDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* ambiguousReadings = ambiguousDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  auto* ambiguousSuggestion = ambiguousDialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
+  QVERIFY(ambiguousIssues && ambiguousReadings && ambiguousSuggestion);
+  const auto ambiguousItems = ambiguousIssues->findItems(QStringLiteral("zirkonium"), Qt::MatchExactly);
+  QCOMPARE(ambiguousItems.size(), 1);
+  ambiguousIssues->setCurrentItem(ambiguousItems.first());
+  const int context
+      = ambiguousReadings->findText(QStringLiteral("docTR (different segmentation; not counted): zirkonium *"));
+  QVERIFY(context > 0);
+  QVERIFY(!(ambiguousReadings->model()->flags(ambiguousReadings->model()->index(context, 0)) & Qt::ItemIsEnabled));
+  QVERIFY(ambiguousSuggestion->text().contains(QStringLiteral("No majority")));
+  QVERIFY(ambiguousSuggestion->text().contains(QStringLiteral("Could not match 2 of 4 sources: docTR, PERO")));
+}
+
 void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   document_ocr::Editor editor;
   QImage image(100, 100, QImage::Format_RGB32);
