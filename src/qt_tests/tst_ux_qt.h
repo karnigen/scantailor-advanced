@@ -30,6 +30,7 @@ class TestUxQt : public QObject {
   void testDocumentOcrComparisonFollowsChandra();
   void testDocumentOcrComparisonRepeatedContext();
   void testDocumentOcrComparisonSegmentedReadings();
+  void testDocumentOcrComparisonLineEndReadings();
   void testDocumentOcrAppliesChandraContextSuggestion();
   void testDocumentOcrReviewShortcutsAndOmission();
   void testDocumentOcrAllowsDoctrWithoutTesseract();

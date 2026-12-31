@@ -376,6 +376,60 @@ TEST_CASE("Grouped OCR corrections survive persistence and different segmentatio
   CHECK(outputParagraphs(conflict)[0].lines[0].words[1].text == QStringLiteral("500"));
 }
 
+TEST_CASE("Grouped OCR corrections prefer a unique exact box over partial matches", "[document-ocr]") {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  Paragraph paragraph;
+  paragraph.box = QRect(0, 0, 240, 30);
+  paragraph.lines.append(Line{paragraph.box,
+                              0,
+                              0,
+                              {{"paliv", QRect(0, 5, 35, 20)},
+                               {"-", QRect(40, 5, 4, 20)},
+                               {"VZUPsměřuje", QRect(46, 5, 100, 20)},
+                               {"k", QRect(155, 5, 8, 20)}}});
+  page.paragraphs = {paragraph};
+
+  SECTION("a short punctuation mark is corrected with the adjacent long word") {
+    REQUIRE(correctOutputWord(page, 0, 0, 0, QStringLiteral("paliva"), page.geometryKey));
+    REQUIRE(correctOutputGroup(page, 0, 0, 1, 2, QStringLiteral("- VZUP směřuje"), page.geometryKey));
+    CHECK(unresolvedOcrCorrections(page) == 0);
+    CHECK(outputParagraphs(page)[0].lines[0].words[0].text == QStringLiteral("paliva"));
+    CHECK(outputParagraphs(page)[0].lines[0].words[1].text == QStringLiteral("- VZUP směřuje"));
+    QDomDocument document;
+    const auto restored = fromXml(toXml(page, document));
+    REQUIRE(restored);
+    CHECK(unresolvedOcrCorrections(*restored) == 0);
+    CHECK(outputParagraphs(*restored)[0].lines[0].words[1].text == QStringLiteral("- VZUP směřuje"));
+    Page changed = *restored;
+    changed.paragraphs[0].lines[0].words[2].text = QStringLiteral("different");
+    CHECK(unresolvedOcrCorrections(changed) == 1);
+    CHECK(outputParagraphs(changed)[0].lines[0].words[2].text == QStringLiteral("different"));
+    changed = *restored;
+    OcrModelResult doctr;
+    doctr.model = QStringLiteral("doctr");
+    doctr.geometryKey = page.geometryKey;
+    doctr.paragraphs = page.paragraphs;
+    changed.modelResults.emplace(doctr.model, doctr);
+    changed.outputModel = OutputModel::DocTR;
+    CHECK(unresolvedOcrCorrections(changed) == 1);
+    CHECK(outputParagraphs(changed)[0].lines[0].words[2].text == QStringLiteral("VZUPsměřuje"));
+  }
+  SECTION("omission uses the same unambiguous exact match") {
+    REQUIRE(omitOutputGroup(page, 0, 0, 1, 2, page.geometryKey));
+    CHECK(unresolvedOcrCorrections(page) == 0);
+    CHECK(outputParagraphs(page)[0].lines[0].words.size() == 2);
+  }
+  SECTION("multiple exact matches remain ambiguous") {
+    page.paragraphs[0].lines[0].words[1].box = QRect(46, 5, 4, 20);
+    CHECK_FALSE(correctOutputGroup(page, 0, 0, 1, 2, QStringLiteral("- VZUP směřuje"), page.geometryKey));
+    CHECK(page.corrections.isEmpty());
+    CHECK_FALSE(omitOutputGroup(page, 0, 0, 1, 2, page.geometryKey));
+    CHECK(page.corrections.isEmpty());
+  }
+}
+
 TEST_CASE("Document OCR applies only unambiguous majority readings without overwriting edits", "[document-ocr]") {
   using namespace document_ocr;
   const QByteArray geometry = QByteArrayLiteral("current");

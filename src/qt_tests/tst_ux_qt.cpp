@@ -1138,6 +1138,90 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(ambiguousSuggestion->text().contains(QStringLiteral("Could not match 2 of 4 sources: docTR, PERO")));
 }
 
+void TestUxQt::testDocumentOcrComparisonLineEndReadings() {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  QImage image(250, 80, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QRect prefixBox(185, 5, 25, 20);
+  const QRect suffixBox(5, 35, 75, 20);
+  Paragraph paragraph;
+  paragraph.box = image.rect();
+  paragraph.lines = {{QRect(0, 5, 245, 20), 0, 0, {{"jsou", QRect(140, 5, 35, 20)}, {"nej", prefixBox}}},
+                     {QRect(0, 35, 245, 20), 0, 0, {{"jednodušší", suffixBox}, {"slitiny", QRect(85, 35, 45, 20)}}}};
+  Page page;
+  page.geometryKey = geometry;
+  page.outputModel = OutputModel::Pero;
+  OcrModelResult pero;
+  pero.geometryKey = geometry;
+  pero.paragraphs = {paragraph};
+  page.modelResults.emplace(QStringLiteral("pero"), pero);
+  OcrModelResult tesseract = pero;
+  tesseract.paragraphs[0].lines[0].words[1] = {QStringLiteral("nej-"), QRect(185, 5, 37, 20)};
+  page.modelResults.emplace(QStringLiteral("tesseract"), tesseract);
+  OcrModelResult doctr = pero;
+  doctr.paragraphs[0].lines[0].words.append({QStringLiteral("-"), QRect(215, 12, 8, 5)});
+  page.modelResults.emplace(QStringLiteral("doctr"), doctr);
+  OcrModelResult chandra;
+  chandra.geometryKey = geometry;
+  chandra.markdown = QStringLiteral("Metodou vznikají a jsou nejjednodušší slitiny.");
+  page.modelResults.emplace(QStringLiteral("chandra"), chandra);
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString path = directory.filePath(QStringLiteral("line-break.md"));
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  QCOMPARE(file.write(chandra.markdown.toUtf8()), qint64(chandra.markdown.toUtf8().size()));
+  file.close();
+
+  for (const bool matchingContinuation : {false, true}) {
+    Page source = page;
+    if (!matchingContinuation) {
+      source.modelResults.at(QStringLiteral("tesseract")).paragraphs[0].lines[1].words[0].text
+          = QStringLiteral("different");
+      source.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[1].words[0].text
+          = QStringLiteral("different");
+    }
+    Editor editor;
+    Page edited;
+    connect(&editor, &Editor::edited, &editor, [&](const Page& changed) { edited = changed; });
+    editor.display(image, source, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+    editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+    auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+    QVERIFY(dialog);
+    auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+    QVERIFY(issues);
+    const auto candidates = issues->findItems(QStringLiteral("nej"), Qt::MatchExactly);
+    QCOMPARE(candidates.size(), 1);
+    issues->setCurrentItem(candidates.first());
+    auto* readings = dialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+    auto* useTesseract = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseTesseract"));
+    auto* useDoctr = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseDoctr"));
+    auto* useChandra = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseChandra"));
+    QVERIFY(readings && useTesseract && useDoctr && useChandra);
+    QCOMPARE(useTesseract->isEnabled(), matchingContinuation);
+    QCOMPARE(useChandra->isEnabled(), matchingContinuation);
+    if (matchingContinuation) {
+      QVERIFY(useDoctr->isEnabled());
+      QVERIFY(readings->findText(QStringLiteral("Tesseract: nej-")) > 0);
+      QVERIFY(readings->findText(QStringLiteral("docTR: nej-")) > 0);
+      const int chandraIndex = readings->findText(QStringLiteral("Chandra (line break): nejjednodušší → nej"));
+      QVERIFY(chandraIndex > 0);
+      QCOMPARE(readings->itemData(chandraIndex).toString(), QStringLiteral("nej"));
+      auto* chandraView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareChandra"));
+      QVERIFY(chandraView);
+      QCOMPARE(chandraView->textCursor().selectedText(), QStringLiteral("nejjednodušší"));
+      useDoctr->click();
+      QCOMPARE(edited.corrections.size(), 1);
+      const auto output = outputParagraphs(edited);
+      QCOMPARE(output[0].lines[0].words[1].text, QStringLiteral("nej-"));
+      QCOMPARE(output[0].lines[1].words[0].text, QStringLiteral("jednodušší"));
+    } else {
+      QCOMPARE(readings->findText(QStringLiteral("docTR: nej-")), -1);
+    }
+  }
+}
+
 void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   document_ocr::Editor editor;
   QImage image(100, 100, QImage::Format_RGB32);
@@ -1470,6 +1554,70 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QCOMPARE(approved.size(), 1);
   groupIssues->setCurrentItem(approved.first());
   QCOMPARE(groupCurrentOutput->text(), QStringLiteral("500°C."));
+
+  document_ocr::Page punctuationPage;
+  punctuationPage.geometryKey = page.geometryKey;
+  document_ocr::Paragraph punctuationParagraph;
+  punctuationParagraph.box = QRect(0, 0, 400, 40);
+  punctuationParagraph.lines.append(document_ocr::Line{punctuationParagraph.box,
+                                                       0,
+                                                       0,
+                                                       {{"Ústavu", QRect(5, 5, 35, 20)},
+                                                        {"jaderných", QRect(45, 5, 50, 20)},
+                                                        {"paliv", QRect(100, 5, 30, 20)},
+                                                        {"-", QRect(135, 5, 4, 20)},
+                                                        {"VZUPsměřuje", QRect(141, 5, 100, 20)},
+                                                        {"k", QRect(250, 5, 8, 20)},
+                                                        {"vytvoření", QRect(265, 5, 50, 20)},
+                                                        {"slitin", QRect(320, 5, 40, 20)}}});
+  punctuationPage.paragraphs = {punctuationParagraph};
+  document_ocr::OcrModelResult punctuationTesseract;
+  punctuationTesseract.model = QStringLiteral("tesseract");
+  punctuationTesseract.geometryKey = page.geometryKey;
+  punctuationTesseract.paragraphs = punctuationPage.paragraphs;
+  punctuationPage.modelResults.emplace(punctuationTesseract.model, punctuationTesseract);
+  const QString punctuationMarkdown = QStringLiteral("Ústavu jaderných paliv - VZUP směřuje k vytvoření slitin");
+  document_ocr::OcrModelResult punctuationChandra;
+  punctuationChandra.model = QStringLiteral("chandra");
+  punctuationChandra.geometryKey = page.geometryKey;
+  punctuationChandra.markdown = punctuationMarkdown;
+  punctuationPage.modelResults.emplace(punctuationChandra.model, punctuationChandra);
+  const QString punctuationPath = temporaryDirectory.filePath(QStringLiteral("punctuation.md"));
+  QFile punctuationFile(punctuationPath);
+  QVERIFY(punctuationFile.open(QIODevice::WriteOnly));
+  QCOMPARE(punctuationFile.write(punctuationMarkdown.toUtf8()), qint64(punctuationMarkdown.toUtf8().size()));
+  punctuationFile.close();
+  document_ocr::Editor punctuationEditor;
+  document_ocr::Page punctuationChanged;
+  connect(&punctuationEditor, &document_ocr::Editor::edited, &punctuationEditor,
+          [&](const document_ocr::Page& changed) { punctuationChanged = changed; });
+  QImage punctuationImage(400, 40, QImage::Format_RGB32);
+  punctuationImage.fill(Qt::white);
+  punctuationEditor.display(punctuationImage, punctuationPage, punctuationPage.geometryKey, QStringLiteral("ces"),
+                            {QStringLiteral("ces")}, {}, punctuationPath);
+  punctuationEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* punctuationDialog = punctuationEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(punctuationDialog);
+  auto* punctuationIssues = punctuationDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  QVERIFY(punctuationIssues);
+  const auto punctuationIssue = punctuationIssues->findItems(QStringLiteral("- VZUPsměřuje"), Qt::MatchExactly);
+  QCOMPARE(punctuationIssue.size(), 1);
+  punctuationIssues->setCurrentItem(punctuationIssue.first());
+  auto* useChandra = punctuationDialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseChandra"));
+  QVERIFY(useChandra && useChandra->isEnabled());
+  QPointer<QDialog> guardedDialog = punctuationDialog;
+  QTimer::singleShot(0, &punctuationEditor, [guardedDialog] {
+    if (guardedDialog) {
+      if (auto* warning = guardedDialog->findChild<QMessageBox*>()) {
+        warning->reject();
+      }
+    }
+  });
+  useChandra->click();
+  QCOMPARE(punctuationChanged.corrections.size(), 1);
+  QCOMPARE(document_ocr::outputParagraphs(punctuationChanged)[0].lines[0].words[3].text,
+           QStringLiteral("- VZUP směřuje"));
+  QCOMPARE(document_ocr::unresolvedOcrCorrections(punctuationChanged), 0);
 }
 
 void TestUxQt::testDocumentOcrReviewShortcutsAndOmission() {

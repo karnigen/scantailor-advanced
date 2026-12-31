@@ -138,6 +138,9 @@ struct OcrCorrection {
   bool restoreCorrection = false;
   QString omissionModel{};
   QString omissionSource{};
+  QString anchorModel{};
+  QString anchorSource{};
+  int anchorCount = 0;
 };
 
 struct OcrReviewApproval {

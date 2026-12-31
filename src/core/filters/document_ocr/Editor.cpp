@@ -335,6 +335,72 @@ struct ComparisonMatch {
   bool unambiguous;
 };
 
+bool hasLineBreak(const ComparisonText& text, int before) {
+  return before >= 0 && before + 1 < text.ranges.size() && text.ranges[before + 1].first > text.ranges[before].second
+         && text.text.at(text.ranges[before].second) == QLatin1Char('\n');
+}
+
+bool isLineHyphen(QChar character) {
+  return character == QLatin1Char('-') || character == QChar(0x2010) || character == QChar(0x00ad);
+}
+
+QString withoutLineHyphen(const QString& text) {
+  return !text.isEmpty() && isLineHyphen(text.back()) ? text.chopped(1) : text;
+}
+
+struct LineEndReading {
+  QString text;
+  int first;
+  int last;
+};
+
+std::optional<LineEndReading> lineEndReading(const ComparisonText& output, const ComparisonText& model, int index) {
+  if (!hasLineBreak(output, index)) {
+    return std::nullopt;
+  }
+  const QString stem = withoutLineHyphen(output.words[index]);
+  if (stem.isEmpty() || !std::all_of(stem.cbegin(), stem.cend(), [](QChar character) { return character.isLetter(); })
+      || !output.words[index + 1].front().isLower()) {
+    return std::nullopt;
+  }
+  const auto overlapsOtherWord = [&](const QRect& box, int selected) {
+    for (int i = 0; i < output.boxes.size(); ++i) {
+      if (i != selected && overlapRatio(output.boxes[i], box) >= 0.2) {
+        return true;
+      }
+    }
+    return false;
+  };
+  std::optional<LineEndReading> result;
+  for (int i = 0; i + 1 < model.words.size(); ++i) {
+    if (withoutLineHyphen(model.words[i]) != stem || overlapRatio(output.boxes[index], model.boxes[i]) < 0.8
+        || overlapsOtherWord(model.boxes[i], index)) {
+      continue;
+    }
+    int last = i;
+    QString text = model.words[i];
+    if (text == stem && !hasLineBreak(model, i) && hasLineBreak(model, i + 1) && model.words[i + 1].size() == 1
+        && isLineHyphen(model.words[i + 1].front())) {
+      last = i + 1;
+      if (overlapsOtherWord(model.boxes[last], index)) {
+        continue;
+      }
+      text += model.words[last];
+    }
+    if ((text == stem && output.words[index] == stem) || !hasLineBreak(model, last)
+        || model.words[last + 1] != output.words[index + 1]
+        || overlapRatio(output.boxes[index + 1], model.boxes[last + 1]) < 0.8
+        || overlapsOtherWord(model.boxes[last + 1], index + 1)) {
+      continue;
+    }
+    if (result) {
+      return std::nullopt;
+    }
+    result = LineEndReading{text, i, last};
+  }
+  return result;
+}
+
 std::optional<QPair<int, int>> joinedWordRange(const ComparisonText& output,
                                                const ComparisonText& model,
                                                int outputIndex,
@@ -1245,9 +1311,10 @@ class Editor::Impl {
     const bool outputCurrent = !page.stale && !geometryKey.isEmpty() && outputGeometry == geometryKey;
     const QString displayedChandra = chandraView ? chandraView->toPlainText() : QString();
     QList<QPair<int, int>> chandraRanges;
-    const QStringList chandraReadings = chandraCurrent && outputCurrent
-                                            ? alignChandraWords(editedText.words, displayedChandra, &chandraRanges)
-                                            : QStringList{};
+    QStringList chandraReadings = chandraCurrent && outputCurrent
+                                      ? alignChandraWords(editedText.words, displayedChandra, &chandraRanges)
+                                      : QStringList{};
+    QStringList chandraLineEndWords(chandraReadings.size(), QString());
     bool groupTooLarge = false;
     const auto chandraGroups = chandraCurrent && outputCurrent
                                    ? alignChandraGroups(editedText.words, displayedChandra, &groupTooLarge)
@@ -1266,6 +1333,21 @@ class Editor::Impl {
       }
       if (sameLine) {
         groups[std::size_t(group.start)] = group;
+      } else if (group.count == 2 && hasLineBreak(editedText, group.start)) {
+        const int start = group.start;
+        const auto& next = positions[std::size_t(start + 1)];
+        const QString& head = editedText.words[start];
+        const QString& tail = editedText.words[start + 1];
+        const QString stem = withoutLineHyphen(head);
+        if (first.paragraph == next.paragraph && next.line == first.line + 1 && !stem.isEmpty()
+            && group.text == stem + tail && tail.front().isLower()
+            && (stem != head || std::any_of(models.cbegin(), models.cend(), [&](const ModelColumn& model) {
+                  return model.current && lineEndReading(editedText, model.text, start);
+                }))) {
+          chandraLineEndWords[start] = group.text;
+          chandraReadings[start] = head;
+          chandraRanges[start] = {group.markdownStart, group.markdownEnd};
+        }
       }
     }
     int compared = 0;
@@ -1444,9 +1526,9 @@ class Editor::Impl {
             [readings, text](int index) { text->setText(readings->itemData(index).toString()); });
     connect(
         list, &QListWidget::currentRowChanged, dialog,
-        [this, issues, models, editedText, chandraReadings, chandraRanges, chandraView, editedView, chandraStatus,
-         chandraStatusLabel, chandraCurrent, outputCurrent, list, crop, currentOutput, suggestion, readings,
-         readingsModel, text, sourceButtons, chandraButton, unresolved, updateApply](int row) {
+        [this, issues, models, editedText, chandraReadings, chandraRanges, chandraLineEndWords, chandraView, editedView,
+         chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, list, crop, currentOutput, suggestion,
+         readings, readingsModel, text, sourceButtons, chandraButton, unresolved, updateApply](int row) {
           for (auto* button : sourceButtons) {
             if (button) {
               button->setProperty("reading", QString());
@@ -1530,6 +1612,18 @@ class Editor::Impl {
               continue;
             }
             ++availableSources;
+            const auto lineEnd
+                = issue.outputCount == 1 ? lineEndReading(editedText, model.text, issue.outputIndex) : std::nullopt;
+            if (lineEnd) {
+              votes.append(lineEnd->text);
+              readings->addItem(QStringLiteral("%1: %2").arg(model.name, lineEnd->text), lineEnd->text);
+              model.button->setProperty("reading", lineEnd->text);
+              QTextCursor cursor = model.view->textCursor();
+              cursor.setPosition(model.text.ranges[lineEnd->first].first);
+              cursor.setPosition(model.text.ranges[lineEnd->last].second, QTextCursor::KeepAnchor);
+              model.view->setTextCursor(cursor);
+              continue;
+            }
             const auto match = comparisonMatch(editedText, model.text, issue.outputIndex, issue.outputCount);
             if (match) {
               int start = model.text.ranges[match->first].first;
@@ -1568,7 +1662,10 @@ class Editor::Impl {
             ++availableSources;
           }
           if (!chandra.isEmpty()) {
-            readings->addItem(tr("Chandra (context): %1").arg(chandra), chandra);
+            const QString lineEndWord = chandraLineEndWords.value(issue.outputIndex);
+            readings->addItem(lineEndWord.isEmpty() ? tr("Chandra (context): %1").arg(chandra)
+                                                    : tr("Chandra (line break): %1 → %2").arg(lineEndWord, chandra),
+                              chandra);
             votes.append(chandra);
             chandraButton->setProperty("reading", chandra);
           } else if (chandraCurrent && outputCurrent) {

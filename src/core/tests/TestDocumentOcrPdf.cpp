@@ -233,4 +233,13 @@ TEST_CASE("Searchable page PDF uses the selected OCR result", "[document-ocr-pdf
   const QByteArray omitted = runPoppler(textTool, {"-enc", "UTF-8", path, "-"});
   CHECK(omitted.contains("Keep"));
   CHECK_FALSE(omitted.contains("Hallucination"));
+
+  page.corrections.clear();
+  page.modelResults.at(QStringLiteral("doctr")).paragraphs[0].lines[0].words
+      = {{QStringLiteral("-"), QRect(50, 140, 5, 40)}, {QStringLiteral("VZUPsměřuje"), QRect(58, 140, 220, 40)}};
+  REQUIRE(document_ocr::correctOutputGroup(page, 0, 0, 0, 2, QStringLiteral("- VZUP směřuje"), page.geometryKey));
+  REQUIRE(document_ocr::exportPagePdf(path, raster, page, 300, error));
+  const QByteArray split = runPoppler(textTool, {"-enc", "UTF-8", path, "-"});
+  CHECK(split.contains(QStringLiteral("VZUP směřuje").toUtf8()));
+  CHECK_FALSE(split.contains(QStringLiteral("VZUPsměřuje").toUtf8()));
 }

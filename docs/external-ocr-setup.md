@@ -197,7 +197,9 @@ When the engines split text differently, a unique context match can suggest a
 whole group, for example replacing `500 C.` with `500°C.`. The displayed crop
 and reading cover the whole group; approval is still required. Group matching
 is limited to up to three words within a single OCR line and needs matching
-context on both sides.
+context on both sides. At an OCR line break, matching word parts can also
+confirm a hyphenated reading. Chandra may show the whole word for context,
+but applying a reading edits only the selected part, not the next line.
 
 Approved text replacements are saved separately from the original engine
 results and apply to the selected PDF output, including after switching engines. The

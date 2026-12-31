@@ -1032,27 +1032,89 @@ struct OutputWordPosition {
   int line;
   int word;
   QRect box;
+  QString text;
 };
+
+struct OutputGroupMatch {
+  int start = -1;
+  int count = 0;
+  QRect box;
+};
+
+std::vector<OutputWordPosition> outputWordPositions(const QList<Paragraph>& paragraphs) {
+  std::vector<OutputWordPosition> words;
+  for (int p = 0; p < paragraphs.size(); ++p) {
+    for (int l = 0; l < paragraphs[p].lines.size(); ++l) {
+      for (int w = 0; w < paragraphs[p].lines[l].words.size(); ++w) {
+        const Word& word = paragraphs[p].lines[l].words[w];
+        words.push_back({p, l, w, word.box, word.text});
+      }
+    }
+  }
+  return words;
+}
+
+std::pair<double, double> coverage(const QRect& a, const QRect& b) {
+  const QRect overlap = a.intersected(b);
+  if (a.isEmpty() || b.isEmpty() || overlap.isEmpty()) {
+    return {0, 0};
+  }
+  const double area = double(overlap.width()) * overlap.height();
+  return {area / (double(a.width()) * a.height()), area / (double(b.width()) * b.height())};
+}
+
+struct OutputGroupHint {
+  QString source;
+  int count;
+};
+
+std::optional<OutputGroupMatch> matchOutputGroup(const std::vector<OutputWordPosition>& words,
+                                                 const QRect& anchor,
+                                                 const int maxCount,
+                                                 const std::optional<OutputGroupHint>& hint = std::nullopt) {
+  std::optional<OutputGroupMatch> exact;
+  std::optional<OutputGroupMatch> sole;
+  int candidates = 0;
+  int exactCandidates = 0;
+  bool exactMatchesHint = false;
+  for (int w = 0; w < int(words.size()); ++w) {
+    QRect groupBox;
+    QStringList source;
+    for (int count = 1; count <= maxCount && w + count <= int(words.size()); ++count) {
+      const auto& position = words[std::size_t(w + count - 1)];
+      if (position.paragraph != words[std::size_t(w)].paragraph || position.line != words[std::size_t(w)].line
+          || position.word != words[std::size_t(w)].word + count - 1) {
+        break;
+      }
+      groupBox = groupBox.united(position.box);
+      source.append(position.text);
+      const auto [anchorCoverage, wordCoverage] = coverage(anchor, groupBox);
+      if (anchorCoverage < 0.8 || wordCoverage < 0.8) {
+        continue;
+      }
+      ++candidates;
+      sole = OutputGroupMatch{w, count, groupBox};
+      if (groupBox == anchor) {
+        ++exactCandidates;
+        exact = OutputGroupMatch{w, count, groupBox};
+        exactMatchesHint = hint && hint->count == count && hint->source == source.join(QLatin1Char(' '));
+      }
+    }
+  }
+  if (candidates == 1) {
+    return sole;
+  }
+  // An exact box disambiguates only the source group the user selected.
+  return exactCandidates == 1 && exactMatchesHint ? exact : std::nullopt;
+}
 
 std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* unresolvedIndexes = nullptr) {
   QList<Paragraph> paragraphs = uncorrectedOutputParagraphs(page);
   if (page.corrections.isEmpty()) {
     return {paragraphs, 0};
   }
-  std::vector<OutputWordPosition> words;
-  for (int p = 0; p < paragraphs.size(); ++p) {
-    for (int l = 0; l < paragraphs[p].lines.size(); ++l) {
-      for (int w = 0; w < paragraphs[p].lines[l].words.size(); ++w) {
-        words.push_back({p, l, w, paragraphs[p].lines[l].words[w].box});
-      }
-    }
-  }
-  struct Match {
-    int start = -1;
-    int count = 0;
-    QRect box;
-  };
-  std::vector<Match> matches(page.corrections.size());
+  const auto words = outputWordPositions(paragraphs);
+  std::vector<OutputGroupMatch> matches(page.corrections.size());
   std::vector<int> claimed(words.size(), 0);
   const QByteArray geometry = outputGeometryKey(page);
   if (double(page.corrections.size()) * (double(words.size()) + page.corrections.size()) > 20000000) {
@@ -1063,45 +1125,23 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
     }
     return {std::move(paragraphs), int(page.corrections.size())};
   }
-  const auto coverage = [](const QRect& a, const QRect& b) {
-    const QRect overlap = a.intersected(b);
-    if (a.isEmpty() || b.isEmpty() || overlap.isEmpty()) {
-      return std::pair<double, double>{0, 0};
-    }
-    const double area = double(overlap.width()) * overlap.height();
-    return std::pair<double, double>{area / (double(a.width()) * a.height()), area / (double(b.width()) * b.height())};
-  };
   for (int c = 0; c < page.corrections.size(); ++c) {
     const auto& correction = page.corrections[c];
     if (geometry.isEmpty() || correction.geometryKey != geometry
         || (correction.omitted && correction.omissionModel != outputModelId(outputModelForPage(page)))) {
       continue;
     }
-    Match match;
-    bool ambiguous = false;
-    for (int w = 0; w < int(words.size()); ++w) {
-      QRect groupBox;
-      const int maxCount = correction.group ? 3 : 1;
-      for (int count = 1; count <= maxCount && w + count <= int(words.size()); ++count) {
-        const auto& position = words[std::size_t(w + count - 1)];
-        if (position.paragraph != words[std::size_t(w)].paragraph || position.line != words[std::size_t(w)].line
-            || position.word != words[std::size_t(w)].word + count - 1) {
-          break;
-        }
-        groupBox = groupBox.united(position.box);
-        const auto [anchorCoverage, wordCoverage] = coverage(correction.box, groupBox);
-        if (anchorCoverage >= 0.8 && wordCoverage >= 0.8) {
-          if (match.start >= 0) {
-            ambiguous = true;
-            break;
-          }
-          match = {w, count, groupBox};
-        }
-      }
-      if (ambiguous) {
-        break;
-      }
+    std::optional<OutputGroupHint> hint;
+    if (correction.anchorModel == outputModelId(outputModelForPage(page)) && !correction.anchorSource.isEmpty()
+        && correction.anchorCount >= 1 && correction.anchorCount <= 3) {
+      hint = OutputGroupHint{correction.anchorSource, correction.anchorCount};
     }
+    const auto candidate = matchOutputGroup(words, correction.box, correction.group ? 3 : 1, hint);
+    if (!candidate) {
+      continue;
+    }
+    const OutputGroupMatch& match = *candidate;
+    bool ambiguous = false;
     if (!ambiguous && match.start >= 0 && correction.omitted) {
       QStringList source;
       for (int w = match.start; w < match.start + match.count; ++w) {
@@ -1146,7 +1186,7 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
   int unresolved = 0;
   std::vector<int> resolved;
   for (int c = 0; c < page.corrections.size(); ++c) {
-    const Match& match = matches[std::size_t(c)];
+    const OutputGroupMatch& match = matches[std::size_t(c)];
     bool unique = match.start >= 0;
     for (int w = match.start; unique && w < match.start + match.count; ++w) {
       unique = claimed[std::size_t(w)] == 1;
@@ -1163,7 +1203,7 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
   std::sort(resolved.begin(), resolved.end(),
             [&matches](int a, int b) { return matches[std::size_t(a)].start > matches[std::size_t(b)].start; });
   for (const int c : resolved) {
-    const Match& match = matches[std::size_t(c)];
+    const OutputGroupMatch& match = matches[std::size_t(c)];
     const auto& position = words[std::size_t(match.start)];
     auto& lineWords = paragraphs[position.paragraph].lines[position.line].words;
     if (page.corrections[c].omitted) {
@@ -1209,31 +1249,21 @@ bool correctOutputWord(Page& page,
 }
 
 namespace {
-std::optional<QString> sourceTextAtBox(const QList<Paragraph>& paragraphs, const QRect& box, const bool group) {
-  std::optional<QString> result;
-  for (const Paragraph& paragraph : paragraphs) {
-    for (const Line& line : paragraph.lines) {
-      for (int start = 0; start < line.words.size(); ++start) {
-        QRect candidateBox;
-        QStringList candidateWords;
-        for (int count = 1; count <= (group ? 3 : 1) && start + count <= line.words.size(); ++count) {
-          const Word& word = line.words[start + count - 1];
-          candidateBox |= word.box;
-          candidateWords.append(word.text);
-          const QRect overlap = box.intersected(candidateBox);
-          const double area = double(overlap.width()) * overlap.height();
-          if (!overlap.isEmpty() && area >= 0.8 * double(box.width()) * box.height()
-              && area >= 0.8 * double(candidateBox.width()) * candidateBox.height()) {
-            if (result) {
-              return std::nullopt;
-            }
-            result = candidateWords.join(QLatin1Char(' '));
-          }
-        }
-      }
-    }
+std::optional<QString> sourceTextAtBox(const QList<Paragraph>& paragraphs,
+                                       const QRect& box,
+                                       const bool group,
+                                       const std::optional<OutputGroupHint>& hint) {
+  const auto words = outputWordPositions(paragraphs);
+  const auto match = matchOutputGroup(words, box, group ? 3 : 1, hint);
+  if (!match) {
+    return std::nullopt;
   }
-  return result;
+  QStringList source;
+  for (int w = match->start; w < match->start + match->count; ++w) {
+    const auto& position = words[std::size_t(w)];
+    source.append(paragraphs[position.paragraph].lines[position.line].words[position.word].text);
+  }
+  return source.join(QLatin1Char(' '));
 }
 
 bool updateOutputGroup(Page& page,
@@ -1284,7 +1314,15 @@ bool updateOutputGroup(Page& page,
   const bool multipleWords
       = std::any_of(text.cbegin(), text.cend(), [](QChar character) { return character.isSpace(); });
   const bool group = count > 1 || multipleWords || (existing >= 0 && page.corrections[existing].group);
-  const auto omissionSource = omit ? sourceTextAtBox(uncorrectedOutputParagraphs(page), box, group) : std::nullopt;
+  const QString model = outputModelId(outputModelForPage(page));
+  std::optional<OutputGroupHint> hint;
+  if (existing < 0) {
+    hint = OutputGroupHint{currentWords.join(QLatin1Char(' ')), count};
+  } else if (page.corrections[existing].anchorModel == model && !page.corrections[existing].anchorSource.isEmpty()) {
+    hint = OutputGroupHint{page.corrections[existing].anchorSource, page.corrections[existing].anchorCount};
+  }
+  const auto omissionSource
+      = omit ? sourceTextAtBox(uncorrectedOutputParagraphs(page), box, group, hint) : std::nullopt;
   if (omit && (!omissionSource || omissionSource->isEmpty())) {
     return false;
   }
@@ -1314,6 +1352,11 @@ bool updateOutputGroup(Page& page,
   }
   const QList<int> previousUnresolved = unresolvedOcrCorrectionIndexes(page);
   OcrCorrection correction{geometry, box, text, group, omit, false};
+  if (hint && !hint->source.isEmpty()) {
+    correction.anchorModel = model;
+    correction.anchorSource = hint->source;
+    correction.anchorCount = hint->count;
+  }
   if (omit) {
     correction.omissionModel = outputModelId(outputModelForPage(page));
     correction.omissionSource = *omissionSource;
@@ -1596,6 +1639,11 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
       if (entry.group) {
         correction.setAttribute("group", 1);
       }
+      if (!entry.anchorModel.isEmpty()) {
+        correction.setAttribute("anchor-model", entry.anchorModel);
+        correction.setAttribute("anchor-source", entry.anchorSource);
+        correction.setAttribute("anchor-count", entry.anchorCount);
+      }
       if (entry.omitted) {
         correction.setAttribute("omitted", 1);
         correction.setAttribute("omission-model", entry.omissionModel);
@@ -1733,6 +1781,18 @@ std::optional<Page> fromXml(const QDomElement& root) {
           || (correction.omissionModel != QStringLiteral("tesseract")
               && correction.omissionModel != QStringLiteral("doctr")
               && correction.omissionModel != QStringLiteral("pero"))) {
+        return std::nullopt;
+      }
+    }
+    if (element.hasAttribute("anchor-model") || element.hasAttribute("anchor-source")
+        || element.hasAttribute("anchor-count")) {
+      correction.anchorModel = element.attribute("anchor-model");
+      correction.anchorSource = element.attribute("anchor-source");
+      bool countOk = false;
+      correction.anchorCount = element.attribute("anchor-count").toInt(&countOk);
+      if (correction.anchorSource.isEmpty() || !countOk || correction.anchorCount < 1 || correction.anchorCount > 3
+          || (correction.anchorModel != QStringLiteral("tesseract") && correction.anchorModel != QStringLiteral("doctr")
+              && correction.anchorModel != QStringLiteral("pero"))) {
         return std::nullopt;
       }
     }
