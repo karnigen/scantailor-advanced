@@ -116,22 +116,31 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     layout->addWidget(m_clearExistingRasterPngs);
   }
 
-  if (recognition && recognitionMethod == RecognitionMethod::Chandra) {
-    auto* cacheHint = new QLabel(tr("Unchanged pages are loaded from the remote Chandra cache."), this);
-    cacheHint->setWordWrap(true);
-    layout->addWidget(cacheHint);
-  } else if (recognition) {
-    const QString method = recognitionMethod == RecognitionMethod::DocTR  ? tr("docTR")
-                           : recognitionMethod == RecognitionMethod::Pero ? tr("PERO")
-                                                                          : tr("Tesseract");
+  if (recognition) {
+    const QString method = recognitionMethod == RecognitionMethod::DocTR     ? tr("docTR")
+                           : recognitionMethod == RecognitionMethod::Pero    ? tr("PERO")
+                           : recognitionMethod == RecognitionMethod::Chandra ? tr("Chandra")
+                                                                             : tr("Tesseract");
     m_skipExistingOcrResults = new QCheckBox(tr("Skip pages with an existing current %1 result").arg(method), this);
     m_skipExistingOcrResults->setObjectName(QStringLiteral("documentOcrSkipExistingResults"));
     m_skipExistingOcrResults->setChecked(true);
-    m_skipExistingOcrResults->setToolTip(
-        tr("Pages with a current result from %1 are skipped. Pages whose OCR no longer matches the current page "
-           "image are recognized again. Uncheck to replace existing results.")
-            .arg(method));
+    if (recognitionMethod == RecognitionMethod::Chandra) {
+      m_skipExistingOcrResults->setToolTip(
+          tr("Skip pages with a Chandra result for the current page image without contacting the remote host.\n"
+             "This does not check for changes to the remote model. Uncheck to retrieve results again; unchanged pages "
+             "may still use the remote cache."));
+    } else {
+      m_skipExistingOcrResults->setToolTip(
+          tr("Pages with a current result from %1 are skipped. Pages whose OCR no longer matches the current page "
+             "image are recognized again. Uncheck to replace existing results.")
+              .arg(method));
+    }
     layout->addWidget(m_skipExistingOcrResults);
+    if (recognitionMethod == RecognitionMethod::Chandra) {
+      auto* cacheHint = new QLabel(tr("Unchanged pages may be loaded from the remote Chandra cache."), this);
+      cacheHint->setWordWrap(true);
+      layout->addWidget(cacheHint);
+    }
   }
 
   if (applyParameters) {

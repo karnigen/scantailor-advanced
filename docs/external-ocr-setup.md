@@ -116,9 +116,18 @@ ScanTailor then deploys its own worker automatically under the remote project's
 `.scantailor-chandra/` directory.
 
 In **Document OCR**, use **Chandra** for this page or choose a page scope.
-Confirmed pages are skipped. The remote worker loads the model on the first
-cache miss and remains available briefly for subsequent pages; it exits after
-five minutes idle. Its SQLite cache is stored under the remote project's
+Confirmed pages are skipped. In the page-scope dialog, **Skip pages with an
+existing current Chandra result** is checked by default. It skips recognition
+for pages whose saved result matches the current Output image without
+contacting the remote host or checking whether the remote model has changed.
+The saved page Markdown must still be present and match the project result;
+otherwise the page is reported rather than silently replaced. Uncheck the
+option to retrieve results again. An unchanged page may still be served from
+the remote cache, so unchecking does not force inference.
+
+The remote worker loads the model on the first cache miss and remains
+available briefly for subsequent pages; it exits after five minutes idle.
+Its SQLite cache is stored under the remote project's
 `cache/scantailor-chandra/`. Cache identity includes the input image hash,
 model revision, relevant software versions, worker version, and inference
 options. The database holds Markdown, HTML, layout data, and extracted images,
@@ -146,8 +155,9 @@ produces `out/chandra/document.md`; a page subset produces
 the individual page folders. The combined document is not updated if a page
 fails before assembly, or if page results use different model versions or
 inference settings. Chandra recognizes pages independently: joining Markdown
-does not automatically reconcile tables spanning pages. A subset run leaves
-any previous `document.md` unchanged.
+does not automatically reconcile tables spanning pages. Locally skipped pages
+are included in the combined document; their generated assets must still be
+present and unchanged. A subset run leaves any previous `document.md` unchanged.
 
 Existing generated output that differs is preserved under
 `out/chandra/.scantailor-chandra-backups/` before replacement. If a

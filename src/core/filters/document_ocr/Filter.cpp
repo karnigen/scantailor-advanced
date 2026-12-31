@@ -746,6 +746,56 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     result->sourceFileSignature = sourceFileSignatureBefore;
     result->outputRasterFileSignature = outputRasterFileSignatureBefore;
   };
+  const auto mergeChandraOutput = [&] {
+    if (m_chandraMergePages.isEmpty()) {
+      return;
+    }
+    QString mergeError;
+    if (!mergeChandraPages(chandraClientPath(), m_outputRasterPath, m_chandraMergePages, m_chandraFullProject,
+                           mergeError, status)) {
+      result->message += Filter::tr(" Could not combine Chandra Markdown: %1").arg(mergeError);
+      result->failed = true;
+    } else {
+      result->message += m_chandraFullProject ? Filter::tr(" Combined document.md was updated.")
+                                              : Filter::tr(" Combined selection.md was updated.");
+    }
+  };
+  if (m_skipExistingResults && m_forceChandra) {
+    const auto existing = page.modelResults.find(QStringLiteral("chandra"));
+    if (existing != page.modelResults.end() && existing->second.geometryKey == result->key) {
+      if (sourceFileSignatureBefore.isEmpty() || outputRasterFileSignatureBefore.isEmpty()
+          || sourceFileSignatureBefore != Filter::outputRasterFileSignature(sourceFilePath)
+          || outputRasterFileSignatureBefore != Filter::outputRasterFileSignature(m_outputRasterPath)) {
+        result->message = Filter::tr("The page changed while checking the saved Chandra result. Run it again.");
+        result->failed = true;
+        return result;
+      }
+      const QFileInfo markdownInfo(result->chandraMarkdownPath);
+      QFile markdown(result->chandraMarkdownPath);
+      if (markdownInfo.isSymLink() || !markdownInfo.isFile() || !markdown.open(QIODevice::ReadOnly)) {
+        result->message
+            = Filter::tr("The saved Chandra Markdown is unavailable: %1. Uncheck the skip option to retrieve it again.")
+                  .arg(result->chandraMarkdownPath);
+        result->failed = true;
+        return result;
+      }
+      const QByteArray text = markdown.readAll();
+      if (markdown.error() != QFileDevice::NoError || QString::fromUtf8(text) != existing->second.markdown) {
+        result->message = Filter::tr(
+                              "The saved Chandra Markdown is unreadable or differs from the project: %1. "
+                              "It was not replaced.")
+                              .arg(result->chandraMarkdownPath);
+        result->failed = true;
+        return result;
+      }
+      result->message
+          = Filter::tr("Current Chandra OCR already exists; page skipped without contacting the remote host.");
+      result->skipped = true;
+      mergeChandraOutput();
+      status.throwIfCancelled();
+      return result;
+    }
+  }
   if (m_skipExistingResults && forcedRecognition && !m_forceChandra) {
     const QString modelId = outputModelId(model);
     if (hasCurrentModelResult(page, modelId, result->key)) {
@@ -823,17 +873,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
           result->message += Filter::tr(" Chandra found no text.");
         }
         result->changed = true;
-        if (!m_chandraMergePages.isEmpty()) {
-          QString mergeError;
-          if (!mergeChandraPages(chandraClientPath(), m_outputRasterPath, m_chandraMergePages, m_chandraFullProject,
-                                 mergeError, status)) {
-            result->message += Filter::tr(" Could not combine Chandra Markdown: %1").arg(mergeError);
-            result->failed = true;
-          } else {
-            result->message += m_chandraFullProject ? Filter::tr(" Combined document.md was updated.")
-                                                    : Filter::tr(" Combined selection.md was updated.");
-          }
-        }
+        mergeChandraOutput();
       }
     } else if (model == OutputModel::DocTR) {
       auto& results = page.modelResults;

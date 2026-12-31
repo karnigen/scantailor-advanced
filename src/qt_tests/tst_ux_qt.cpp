@@ -1484,6 +1484,19 @@ void TestUxQt::testDocumentOcrApplyDialogScopes() {
   skipDoctr->setChecked(false);
   QVERIFY(!doctrRecognition.skipExistingOcrResults());
 
+  document_ocr::ApplyDialog chandraRecognition(nullptr, first, selection,
+                                               document_ocr::ApplyDialog::Purpose::Recognition, false, {},
+                                               document_ocr::ApplyDialog::RecognitionMethod::Chandra);
+  auto* skipChandra = chandraRecognition.findChild<QCheckBox*>(QStringLiteral("documentOcrSkipExistingResults"));
+  QVERIFY(skipChandra && skipChandra->isChecked());
+  QVERIFY(skipChandra->text().contains(QStringLiteral("Chandra")));
+  QVERIFY(skipChandra->toolTip().contains(QStringLiteral("without contacting")));
+  QVERIFY(skipChandra->toolTip().contains(QStringLiteral("remote model")));
+  QVERIFY(chandraRecognition.skipExistingOcrResults());
+  skipChandra->setChecked(false);
+  QVERIFY(!chandraRecognition.skipExistingOcrResults());
+  QVERIFY(skipChandra->toolTip().contains(QStringLiteral("remote cache")));
+
   document_ocr::ApplyDialog applySettings(
       nullptr, first, selection, document_ocr::ApplyDialog::Purpose::ApplyParameters, false, {},
       document_ocr::ApplyDialog::RecognitionMethod::Tesseract, document_ocr::OutputModel::DocTR);

@@ -2153,7 +2153,8 @@ void MainWindow::showDocumentOcrChandraRecognitionDialog() {
   document_ocr::ApplyDialog dialog(this, currentPage.id(), selection, document_ocr::ApplyDialog::Purpose::Recognition,
                                    false, {}, document_ocr::ApplyDialog::RecognitionMethod::Chandra);
   if (dialog.exec() == QDialog::Accepted) {
-    requestDocumentOcrRecognition(dialog.selectedPages(), document_ocr::OutputModel::Tesseract, false, true);
+    requestDocumentOcrRecognition(dialog.selectedPages(), document_ocr::OutputModel::Tesseract,
+                                  dialog.skipExistingOcrResults(), true);
   }
 }
 
@@ -3029,7 +3030,7 @@ void MainWindow::filterResult(const BackgroundTaskPtr& task,
       if (skipped && failure.isEmpty() && errorMessage.isEmpty()) {
         ++m_documentOcrRecognitionSkipped;
       }
-      if (m_documentOcrChandraRecognition && !skipped && failure.isEmpty() && errorMessage.isEmpty()) {
+      if (m_documentOcrChandraRecognition && failure.isEmpty() && errorMessage.isEmpty()) {
         const QString pageName
             = QFileInfo(core::toQString(m_outFileNameGen.filePathFor(documentOcrPage.id()))).completeBaseName();
         m_documentOcrChandraCompletedPages.append(pageName);
@@ -5526,7 +5527,23 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
   }
   assert(fixOrientationTask);
   std::function<FilterResultPtr(const TaskStatus&)> documentOcrFastPath;
-  if (skipExistingDocumentOcrResults && forceDocumentOcrModel && isOutputCacheCurrent(page)) {
+  if (skipExistingDocumentOcrResults && forceChandra && isOutputCacheCurrent(page)) {
+    const QString sourceFilePath = core::toQString(page.id().imageId().filePath());
+    const QString outputRasterPath = core::toQString(m_outFileNameGen.filePathFor(page.id()));
+    const QByteArray sourceSignature = document_ocr::Filter::outputRasterFileSignature(sourceFilePath);
+    const QByteArray outputSignature = document_ocr::Filter::outputRasterFileSignature(outputRasterPath);
+    if (!sourceSignature.isEmpty() && !outputSignature.isEmpty()) {
+      documentOcrFastPath = [documentOcrTask, sourceFilePath, outputRasterPath, sourceSignature,
+                             outputSignature](const TaskStatus& status) {
+        status.throwIfCancelled();
+        if (sourceSignature == document_ocr::Filter::outputRasterFileSignature(sourceFilePath)
+            && outputSignature == document_ocr::Filter::outputRasterFileSignature(outputRasterPath)) {
+          return documentOcrTask->processOutputRaster(status);
+        }
+        return FilterResultPtr{};
+      };
+    }
+  } else if (skipExistingDocumentOcrResults && forceDocumentOcrModel && isOutputCacheCurrent(page)) {
     const auto filter = m_stages->documentOcrFilter();
     const QString model = document_ocr::outputModelId(*forceDocumentOcrModel);
     const QString sourceFilePath = core::toQString(page.id().imageId().filePath());

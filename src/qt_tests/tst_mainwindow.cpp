@@ -66,6 +66,7 @@
 #include <QImage>
 #include <QImageWriter>
 #include <QItemSelectionModel>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QKeyEvent>
@@ -2213,11 +2214,16 @@ void TestMainWindowAsync::documentOcrChandraBatchCombinesPages() {
   QTemporaryDir directory;
   QVERIFY(directory.isValid());
   const QString fakeSsh = directory.filePath(QStringLiteral("ssh"));
+  const QString sshLog = directory.filePath(QStringLiteral("ssh-invocations"));
+  const QByteArray sshLogLiteral = QJsonDocument(QJsonArray{sshLog}).toJson(QJsonDocument::Compact);
   QFile script(fakeSsh);
   QVERIFY(script.open(QIODevice::WriteOnly));
   const QByteArray scriptText
       = "#!/usr/bin/env python3\n"
         "import json, sys\n"
+        "with open(" + sshLogLiteral
+        + "[0], 'a') as log:\n"
+          "    log.write('x')\n"
         "json.loads(sys.stdin.readline())\n"
         "print(json.dumps({'ok':True,'need_worker':False}), flush=True)\n"
         "request = json.loads(sys.stdin.readline())\n"
@@ -2269,11 +2275,12 @@ void TestMainWindowAsync::documentOcrChandraBatchCombinesPages() {
     allPageIds.insert(page.id());
   }
   QVERIFY(allPageIds.size() >= 2);
-  const PageId firstId = pageSequence.pageAt(0).id();
-  const PageId secondId = pageSequence.pageAt(1).id();
+  PageId firstId = pageSequence.pageAt(0).id();
+  PageId secondId = pageSequence.pageAt(1).id();
   window.requestDocumentOcrRecognition(allPageIds, document_ocr::OutputModel::Tesseract, false, true);
   QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
   QVERIFY2(window.m_documentOcrRecognitionFailed == 0, qPrintable(window.QMainWindow::statusBar()->currentMessage()));
+  QCOMPARE(QFileInfo(sshLog).size(), qint64(allPageIds.size()));
   QFile document(directory.filePath(QStringLiteral("chandra/document.md")));
   QVERIFY2(
       document.open(QIODevice::ReadOnly),
@@ -2292,6 +2299,162 @@ void TestMainWindowAsync::documentOcrChandraBatchCombinesPages() {
   QVERIFY(text.indexOf(secondName) > text.indexOf(firstName));
   const auto secondPage = window.m_stages->documentOcrFilter()->pageData(secondId);
   QVERIFY(secondPage && secondPage->modelResults.count(QStringLiteral("chandra")) == 1);
+
+  const auto recognizeThroughDialog = [&window](const bool skip, bool& defaultChecked) {
+    bool submitted = false;
+    QTimer submit;
+    submit.setSingleShot(true);
+    connect(&submit, &QTimer::timeout, &window, [&] {
+      auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+      if (!dialog) {
+        return;
+      }
+      auto* checkbox = dialog->findChild<QCheckBox*>(QStringLiteral("documentOcrSkipExistingResults"));
+      auto* allPages = dialog->findChild<QRadioButton*>(QStringLiteral("documentOcrScope1"));
+      auto* buttons = dialog->findChild<QDialogButtonBox*>();
+      if (!checkbox || !allPages || !buttons || !buttons->button(QDialogButtonBox::Ok)) {
+        dialog->reject();
+        return;
+      }
+      defaultChecked = checkbox->isChecked();
+      checkbox->setChecked(skip);
+      allPages->setChecked(true);
+      submitted = true;
+      buttons->button(QDialogButtonBox::Ok)->click();
+    });
+    QTimer watchdog;
+    watchdog.setSingleShot(true);
+    connect(&watchdog, &QTimer::timeout, &window, [] {
+      if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+        dialog->reject();
+      }
+    });
+    submit.start(0);
+    watchdog.start(5000);
+    window.showDocumentOcrChandraRecognitionDialog();
+    return submitted;
+  };
+  bool defaultChecked = false;
+  QVERIFY(recognizeThroughDialog(true, defaultChecked));
+  QVERIFY(defaultChecked);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, static_cast<int>(allPageIds.size()));
+  QCOMPARE(QFileInfo(sshLog).size(), qint64(allPageIds.size()));
+  QVERIFY(document.open(QIODevice::ReadOnly));
+  QCOMPARE(document.readAll(), text);
+  document.close();
+
+  const QString projectPath = directory.filePath(QStringLiteral("chandra-test.ScanTailor"));
+  QVERIFY(window.saveProjectWithFeedback(core::toFileSystemPath(projectPath)));
+  QPointer<document_ocr::Editor> previousEditor(window.findChild<document_ocr::Editor*>());
+  window.openProject(projectPath);
+  QTRY_VERIFY_WITH_TIMEOUT(previousEditor.isNull() && window.m_workerThreadPool->isIdle(), 20000);
+  window.filterList->selectRow(window.m_stages->documentOcrFilterIdx());
+  QTRY_VERIFY_WITH_TIMEOUT(window.findChild<document_ocr::Editor*>(), 20000);
+  const PageSequence reopenedSequence(window.newPageSelectionAccessor().allPages());
+  allPageIds.clear();
+  for (const PageInfo& reopenedPage : reopenedSequence) {
+    allPageIds.insert(reopenedPage.id());
+  }
+  QVERIFY(allPageIds.size() >= 2);
+  firstId = reopenedSequence.pageAt(0).id();
+  secondId = reopenedSequence.pageAt(1).id();
+  QCOMPARE(QFileInfo(core::toQString(window.m_outFileNameGen.filePathFor(firstId))).completeBaseName().toUtf8(),
+           firstName);
+  QCOMPARE(QFileInfo(core::toQString(window.m_outFileNameGen.filePathFor(secondId))).completeBaseName().toUtf8(),
+           secondName);
+  defaultChecked = false;
+  QVERIFY(recognizeThroughDialog(true, defaultChecked));
+  QVERIFY(defaultChecked);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, static_cast<int>(allPageIds.size()));
+  QCOMPARE(QFileInfo(sshLog).size(), qint64(allPageIds.size()));
+  QVERIFY(document.open(QIODevice::ReadOnly));
+  QCOMPARE(document.readAll(), text);
+  document.close();
+
+  const QString firstMarkdown = QDir(directory.filePath(QStringLiteral("chandra")))
+                                    .filePath(QStringLiteral("%1/%1.md").arg(QString::fromUtf8(firstName)));
+  QFile changedMarkdown(firstMarkdown);
+  QVERIFY(changedMarkdown.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  QCOMPARE(changedMarkdown.write("manual edit"), qint64(11));
+  changedMarkdown.close();
+  window.requestDocumentOcrRecognition(allPageIds, document_ocr::OutputModel::Tesseract, true, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 1);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, static_cast<int>(allPageIds.size()) - 1);
+  QCOMPARE(QFileInfo(sshLog).size(), qint64(allPageIds.size()));
+  QVERIFY(changedMarkdown.open(QIODevice::ReadOnly));
+  QCOMPARE(changedMarkdown.readAll(), QByteArrayLiteral("manual edit"));
+  changedMarkdown.close();
+  QVERIFY(document.open(QIODevice::ReadOnly));
+  QCOMPARE(document.readAll(), text);
+  document.close();
+  for (auto* warning : window.findChildren<QMessageBox*>()) {
+    if (warning->windowTitle() == QStringLiteral("Chandra OCR incomplete")) {
+      warning->accept();
+    }
+  }
+
+  defaultChecked = false;
+  QVERIFY(recognizeThroughDialog(false, defaultChecked));
+  QVERIFY(defaultChecked);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 0);
+  QCOMPARE(QFileInfo(sshLog).size(), qint64(allPageIds.size() * 2));
+  QVERIFY(changedMarkdown.open(QIODevice::ReadOnly));
+  QCOMPARE(changedMarkdown.readAll(), QByteArrayLiteral("page text"));
+  changedMarkdown.close();
+  const QDir backups(directory.filePath(QStringLiteral("chandra/.scantailor-chandra-backups")));
+  const QStringList backupDirs
+      = backups.entryList({QString::fromUtf8(firstName) + QStringLiteral("-*")}, QDir::Dirs | QDir::NoDotAndDotDot);
+  QCOMPARE(backupDirs.size(), 1);
+  QFile backup(
+      backups.filePath(backupDirs.first() + QLatin1Char('/') + QString::fromUtf8(firstName) + QStringLiteral(".md")));
+  QVERIFY(backup.open(QIODevice::ReadOnly));
+  QCOMPARE(backup.readAll(), QByteArrayLiteral("manual edit"));
+  backup.close();
+
+  QVERIFY(QFile::remove(firstMarkdown));
+  window.requestDocumentOcrRecognition(allPageIds, document_ocr::OutputModel::Tesseract, true, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 1);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, static_cast<int>(allPageIds.size()) - 1);
+  QCOMPARE(QFileInfo(sshLog).size(), qint64(allPageIds.size() * 2));
+  QVERIFY(!QFileInfo::exists(firstMarkdown));
+  bool unavailableWarning = false;
+  for (auto* warning : window.findChildren<QMessageBox*>()) {
+    if (warning->isVisible() && warning->windowTitle() == QStringLiteral("Chandra OCR incomplete")) {
+      QVERIFY(warning->detailedText().contains(QStringLiteral("unavailable")));
+      unavailableWarning = true;
+      warning->accept();
+    }
+  }
+  QVERIFY(unavailableWarning);
+  window.requestDocumentOcrRecognition(allPageIds, document_ocr::OutputModel::Tesseract, false, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(QFileInfo(sshLog).size(), qint64(allPageIds.size() * 3));
+  QVERIFY(QFileInfo::exists(firstMarkdown));
+
+  auto firstPage = window.m_stages->documentOcrFilter()->pageData(firstId);
+  QVERIFY(firstPage && firstPage->modelResults.count(QStringLiteral("chandra")) == 1);
+  QVERIFY(window.m_thumbSequence->selectionLeader().id() == firstId);
+  auto* editor = window.findChild<document_ocr::Editor*>();
+  QVERIFY(editor);
+  firstPage->modelResults.at(QStringLiteral("chandra")).geometryKey = QByteArrayLiteral("outdated");
+  editor->edited(*firstPage);
+  window.requestDocumentOcrRecognition(allPageIds, document_ocr::OutputModel::Tesseract, true, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, static_cast<int>(allPageIds.size()) - 1);
+  QCOMPARE(QFileInfo(sshLog).size(), qint64(allPageIds.size() * 3 + 1));
+  QVERIFY(document.open(QIODevice::ReadOnly));
+  QCOMPARE(document.readAll(), text);
+  document.close();
 
   const QString readyPath = directory.filePath(QStringLiteral("ssh-ready"));
   const QString stoppedPath = directory.filePath(QStringLiteral("ssh-stopped"));
@@ -2322,6 +2485,27 @@ void TestMainWindowAsync::documentOcrChandraBatchCombinesPages() {
   QVERIFY(QFileInfo::exists(stoppedPath));
   QVERIFY(document.open(QIODevice::ReadOnly));
   QCOMPARE(document.readAll(), text);
+  document.close();
+
+  QByteArray noTextScript = scriptText;
+  noTextScript.replace("'markdown':'page text'", "'markdown':''");
+  QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
+  QCOMPARE(script.write(noTextScript), qint64(noTextScript.size()));
+  script.close();
+  window.requestDocumentOcrRecognition(allPageIds, document_ocr::OutputModel::Tesseract, false, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  const auto emptyPage = window.m_stages->documentOcrFilter()->pageData(firstId);
+  QVERIFY(emptyPage);
+  QVERIFY(emptyPage->modelResults.at(QStringLiteral("chandra")).markdown.isEmpty());
+  QCOMPARE(document_ocr::modelAttemptStatus(*emptyPage, QStringLiteral("chandra")),
+           document_ocr::OcrAttemptStatus::NoText);
+  const qint64 beforeEmptySkip = QFileInfo(sshLog).size();
+  window.requestDocumentOcrRecognition(allPageIds, document_ocr::OutputModel::Tesseract, true, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, static_cast<int>(allPageIds.size()), 30000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, static_cast<int>(allPageIds.size()));
+  QCOMPARE(QFileInfo(sshLog).size(), beforeEmptySkip);
 #endif
 }
 
@@ -2398,6 +2582,18 @@ void TestMainWindowAsync::documentOcrChandraRemoteEndToEnd() {
       page->revision, nullptr);
   QVERIFY(restored);
   QCOMPARE(restored->modelResults.at(QStringLiteral("chandra")).markdown, recognized->second.markdown);
+
+  ExternalToolSettings offlineTools = tools;
+  offlineTools.chandraHost.clear();
+  QVERIFY(settings.setExternalToolSettings(offlineTools));
+  window.requestDocumentOcrRecognition({pageId}, document_ocr::OutputModel::Tesseract, true, true);
+  QTRY_COMPARE_WITH_TIMEOUT(window.m_documentOcrRecognitionCompleted, 1, 180000);
+  QCOMPARE(window.m_documentOcrRecognitionFailed, 0);
+  QCOMPARE(window.m_documentOcrRecognitionSkipped, 1);
+  const auto locallySkippedPage = window.m_stages->documentOcrFilter()->pageData(pageId);
+  QVERIFY(locallySkippedPage);
+  QCOMPARE(locallySkippedPage->revision, page->revision);
+  QVERIFY(settings.setExternalToolSettings(tools));
 
   QVERIFY(chandra->isEnabled());
   chandra->click();
