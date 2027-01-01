@@ -1962,6 +1962,22 @@ void TestUxQt::testDocumentOcrComparisonReviewProgress() {
   QCOMPARE(comparisonReviewStatus(page), ComparisonReviewStatus::Pending);
   QCOMPARE(Filter::thumbnailStatus(page).pendingOcrDifferences, 2);
 
+  auto* initialDialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(initialDialog);
+  auto* initialIssues = initialDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* initialSuggestion = initialDialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
+  auto* initialApply = initialDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(initialIssues && initialSuggestion && initialApply);
+  QCOMPARE(initialIssues->currentItem()->text(), QStringLiteral("first"));
+  const auto informational
+      = initialIssues->findItems(QStringLiteral("docTR only (not in output): source-only"), Qt::MatchExactly);
+  QCOMPARE(informational.size(), 1);
+  initialIssues->setCurrentItem(informational.first());
+  QVERIFY(initialSuggestion->text().contains(QStringLiteral("Informational only")));
+  QVERIFY(initialSuggestion->text().contains(QStringLiteral("Ctrl+Down")));
+  QVERIFY(!initialApply->isEnabled());
+  initialIssues->setCurrentItem(initialIssues->findItems(QStringLiteral("first"), Qt::MatchExactly).first());
+
   for (int remaining : {1, 0}) {
     auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
     QVERIFY(dialog);
@@ -1973,8 +1989,8 @@ void TestUxQt::testDocumentOcrComparisonReviewProgress() {
     QVERIFY(summary->text().contains(QStringLiteral("To review: %1").arg(remaining + 1)));
     QTRY_VERIFY(issues->hasFocus());
     if (remaining == 1) {
-      QCOMPARE(issues->currentItem()->text(), QStringLiteral("docTR: missing from output: source-only"));
-      QTest::keyClick(issues, Qt::Key_Down, Qt::ControlModifier);
+      QCOMPARE(issues->currentItem()->text(), QStringLiteral("first"));
+      QTest::keyClick(issues, Qt::Key_Up, Qt::ControlModifier);
       QCOMPARE(issues->currentItem()->text(), QStringLiteral("first"));
       QTest::keyClick(issues, Qt::Key_Down, Qt::ControlModifier);
       QCOMPARE(issues->currentItem()->text(), QStringLiteral("second"));
@@ -2006,7 +2022,7 @@ void TestUxQt::testDocumentOcrComparisonReviewProgress() {
   QVERIFY(summary->text().contains(QStringLiteral("To review: 0")));
   auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
   QVERIFY(issues);
-  QCOMPARE(issues->findItems(QStringLiteral("docTR: missing from output: source-only"), Qt::MatchExactly).size(), 1);
+  QCOMPARE(issues->findItems(QStringLiteral("docTR only (not in output): source-only"), Qt::MatchExactly).size(), 1);
 
   page.corrections.append({page.geometryKey, QRect(400, 400, 40, 20), QStringLiteral("unmatched")});
   editor.display(image, page, page.geometryKey, QStringLiteral("eng"), {QStringLiteral("eng")}, {});

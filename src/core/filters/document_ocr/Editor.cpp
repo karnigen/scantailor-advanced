@@ -1381,7 +1381,7 @@ class Editor::Impl {
         for (int i = 0; i < model.text.words.size(); ++i) {
           if (unmatched[std::size_t(i)]) {
             issues.push_back(
-                {{}, -1, model.text.boxes[i], tr("%1: missing from output: %2").arg(model.name, model.text.words[i])});
+                {{}, -1, model.text.boxes[i], tr("%1 only (not in output): %2").arg(model.name, model.text.words[i])});
           }
         }
       }
@@ -1708,7 +1708,8 @@ class Editor::Impl {
                                 : issue.correctionIndex >= 0
                                     ? tr("This approved correction cannot be matched. Check the scan; discard it "
                                          "only if it is no longer needed.")
-                                    : tr("This text has no matching output word. Check the scan and segmentation."));
+                                    : tr("Informational only: this OCR text has no matching output word. Press "
+                                         "Ctrl+Down to skip to the next item awaiting review."));
             updateApply();
             return;
           }
@@ -1896,14 +1897,23 @@ class Editor::Impl {
       confirmation->open();
     });
     connect(close, &QPushButton::clicked, dialog, &QDialog::accept);
-    int initialRow = issues.empty() ? -1 : 0;
+    int initialRow = -1;
     if (reviewAfter >= -1) {
-      initialRow = -1;
       for (int i = 0; i < int(issues.size()); ++i) {
         if (issues[std::size_t(i)].outputIndex > reviewAfter) {
           initialRow = i;
           break;
         }
+      }
+    } else {
+      for (int i = 0; i < int(issues.size()); ++i) {
+        if (issues[std::size_t(i)].review == IssueReview::Pending) {
+          initialRow = i;
+          break;
+        }
+      }
+      if (initialRow < 0 && !issues.empty()) {
+        initialRow = 0;
       }
     }
     if (initialRow >= 0) {

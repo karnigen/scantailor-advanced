@@ -193,7 +193,7 @@ show `?` if comparison is needed and `!` if differences still need review.
 The tooltip gives the remaining difference count. Document OCR statistics
 show clickable page counts for both states, separately from page confirmation.
 Only differences you can approve and unresolved saved corrections count;
-informational “missing from output” entries do not. Rerunning OCR or changing
+informational source-only OCR readings do not. Rerunning OCR or changing
 the output engine requires a new comparison.
 
 Use **Omit selected text** to exclude a hallucinated word or selected group
