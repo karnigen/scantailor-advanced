@@ -2287,8 +2287,9 @@ void TestUxQt::testDocumentOcrComparisonReviewProgress() {
       = initialIssues->findItems(QStringLiteral("docTR only (not in output): source-only"), Qt::MatchExactly);
   QCOMPARE(informational.size(), 1);
   initialIssues->setCurrentItem(informational.first());
-  QVERIFY(initialSuggestion->text().contains(QStringLiteral("Informational only")));
-  QVERIFY(initialSuggestion->text().contains(QStringLiteral("Ctrl+Down")));
+  QVERIFY(initialSuggestion->text().contains(QStringLiteral("Check or edit this OCR reading")));
+  auto* initialAdd = initialDialog->findChild<QPushButton*>(QStringLiteral("documentOcrAddOutputText"));
+  QVERIFY(initialAdd && initialAdd->isEnabled());
   QVERIFY(!initialApply->isEnabled());
   initialIssues->setCurrentItem(initialIssues->findItems(QStringLiteral("first"), Qt::MatchExactly).first());
 
@@ -2343,6 +2344,93 @@ void TestUxQt::testDocumentOcrComparisonReviewProgress() {
   compare->click();
   QCOMPARE(comparisonReviewStatus(page), ComparisonReviewStatus::Pending);
   QCOMPARE(Filter::thumbnailStatus(page).pendingOcrDifferences, 1);
+}
+
+void TestUxQt::testDocumentOcrAddsAlternativeTextToOutput() {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.rasterSize = QSize(200, 60);
+  page.outputModel = OutputModel::Pero;
+  QImage image(page.rasterSize, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  Paragraph outputParagraph;
+  outputParagraph.box = image.rect();
+  outputParagraph.lines = {{outputParagraph.box, 0, 0, {{"base", QRect(10, 10, 45, 20)}}}};
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  pero.geometryKey = page.geometryKey;
+  pero.rasterSize = page.rasterSize;
+  pero.paragraphs = {outputParagraph};
+  page.modelResults.emplace(QStringLiteral("pero"), pero);
+  OcrModelResult tesseract = pero;
+  tesseract.model = QStringLiteral("tesseract");
+  tesseract.paragraphs[0].lines[0].words.append({QStringLiteral("->α"), QRect(90, 10, 40, 20)});
+  page.paragraphs = tesseract.paragraphs;
+  page.modelResults.emplace(QStringLiteral("tesseract"), tesseract);
+
+  Editor editor;
+  int edits = 0;
+  connect(&editor, &Editor::edited, &editor, [&](const Page& changed) {
+    page = changed;
+    ++edits;
+  });
+  editor.display(image, page, page.geometryKey, QStringLiteral("eng"), {QStringLiteral("eng")}, {});
+  auto* compare = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  QVERIFY(compare && compare->isEnabled());
+  compare->click();
+
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* text = dialog->findChild<QLineEdit*>(QStringLiteral("documentOcrReviewCorrection"));
+  auto* add = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrAddOutputText"));
+  QVERIFY(issues && text && add);
+  const auto sourceOnly = issues->findItems(QStringLiteral("Tesseract only (not in output): ->α"), Qt::MatchExactly);
+  QCOMPARE(sourceOnly.size(), 1);
+  issues->setCurrentItem(sourceOnly.first());
+  QCOMPARE(text->text(), QStringLiteral("->α"));
+  QVERIFY(add->isEnabled());
+  text->setText(QStringLiteral("alpha"));
+  QVERIFY(add->isEnabled());
+  add->click();
+
+  QCOMPARE(edits, 1);
+  QCOMPARE(page.textAdditions.size(), 1);
+  QCOMPARE(page.textAdditions.first().sourceModel, QStringLiteral("tesseract"));
+  QCOMPARE(page.textAdditions.first().outputModel, QStringLiteral("pero"));
+  QCOMPARE(page.textAdditions.first().text, QStringLiteral("alpha"));
+  const OcrModelResult& unchangedTesseract = page.modelResults.at(QStringLiteral("tesseract"));
+  QCOMPARE(unchangedTesseract.paragraphs[0].lines[0].words[1].text, QStringLiteral("->α"));
+  const OcrModelResult& unchangedPero = page.modelResults.at(QStringLiteral("pero"));
+  QVERIFY(!unchangedPero.paragraphs.isEmpty());
+  QVERIFY(!unchangedPero.paragraphs[0].lines.isEmpty());
+  const auto addedOutput = outputParagraphs(page);
+  QVERIFY(!addedOutput.isEmpty());
+  QVERIFY(!addedOutput[0].lines.isEmpty());
+  QCOMPARE(addedOutput[0].lines[0].words.size(), 2);
+  QCOMPARE(addedOutput[0].lines[0].words[1].text, QStringLiteral("alpha"));
+
+  QDomDocument document;
+  document.appendChild(toXml(page, document));
+  auto restored = fromXml(document.documentElement());
+  QVERIFY(restored);
+  QCOMPARE(restored->textAdditions.size(), 1);
+  QVERIFY(restored->outputModel && *restored->outputModel == OutputModel::Pero);
+  QVERIFY(restored->modelResults.find(QStringLiteral("pero")) != restored->modelResults.end());
+  const OcrModelResult& restoredPero = restored->modelResults.at(QStringLiteral("pero"));
+  QVERIFY(!restoredPero.paragraphs.isEmpty());
+  QVERIFY(!restoredPero.paragraphs[0].lines.isEmpty());
+  const auto restoredPeroOutput = outputParagraphs(*restored);
+  QVERIFY(!restoredPeroOutput.isEmpty());
+  QVERIFY(!restoredPeroOutput[0].lines.isEmpty());
+  QCOMPARE(restoredPeroOutput[0].lines[0].words[1].text, QStringLiteral("alpha"));
+  restored->outputModel = OutputModel::Tesseract;
+  const auto restoredTesseractOutput = outputParagraphs(*restored);
+  QCOMPARE(restoredTesseractOutput[0].lines[0].words[1].text, QStringLiteral("->α"));
+  restored->outputModel = OutputModel::Pero;
+  const auto restoredPeroOutputAgain = outputParagraphs(*restored);
+  QCOMPARE(restoredPeroOutputAgain[0].lines[0].words[1].text, QStringLiteral("alpha"));
 }
 
 void TestUxQt::testDocumentOcrAllowsDoctrWithoutTesseract() {

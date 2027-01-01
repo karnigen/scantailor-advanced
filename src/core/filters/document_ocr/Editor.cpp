@@ -1581,6 +1581,9 @@ class Editor::Impl {
       int chandraStart = -1;
       int chandraEnd = -1;
       IssueReview review = IssueReview::Informational;
+      QString sourceModel;
+      QString sourceText;
+      QSize sourceRasterSize;
     };
     QList<WordPosition> positions;
     const auto& output = outputParagraphs(page);
@@ -1666,8 +1669,16 @@ class Editor::Impl {
         }
         for (int i = 0; i < model.text.words.size(); ++i) {
           if (unmatched[std::size_t(i)]) {
-            issues.push_back(
-                {{}, -1, model.text.boxes[i], tr("%1 only (not in output): %2").arg(model.name, model.text.words[i])});
+            Issue issue{
+                {}, -1, model.text.boxes[i], tr("%1 only (not in output): %2").arg(model.name, model.text.words[i])};
+            issue.sourceModel = model.id;
+            issue.sourceText = model.text.words[i];
+            const auto result = page.modelResults.find(model.id);
+            issue.sourceRasterSize = result != page.modelResults.end() && !result->second.rasterSize.isEmpty()
+                                         ? result->second.rasterSize
+                                     : !page.rasterSize.isEmpty() ? page.rasterSize
+                                                                  : pageImage.size();
+            issues.push_back(std::move(issue));
           }
         }
       }
@@ -1972,6 +1983,13 @@ class Editor::Impl {
     auto* apply = new QPushButton(tr("Approve current output text (Ctrl+Enter)"), dialog);
     apply->setObjectName(QStringLiteral("documentOcrApplyConsensus"));
     actions->addWidget(apply);
+    auto* additionActions = new QHBoxLayout;
+    layout->addLayout(additionActions);
+    auto* addOutput = new QPushButton(tr("Add to selected output"), dialog);
+    addOutput->setObjectName(QStringLiteral("documentOcrAddOutputText"));
+    addOutput->setToolTip(tr("Add this OCR-only text and its detected box to the selected PDF output."));
+    additionActions->addWidget(addOutput);
+    additionActions->addStretch();
     auto* omit = new QPushButton(tr("Exclude from PDF"), dialog);
     omit->setObjectName(QStringLiteral("documentOcrOmit"));
     omit->setToolTip(tr("Exclude this text from the PDF; it remains marked in the review list so you can restore it."));
@@ -2007,16 +2025,21 @@ class Editor::Impl {
       }
       return Issue{start, index, box, editedText.words.mid(index, count).join(QLatin1Char(' ')), -1, count};
     };
-    const auto updateApply = [this, list, text, apply, omit, remove, sourceButtons, issues, outputCurrent, editedText,
-                              selectedGroup] {
+    const auto updateApply = [this, list, text, apply, addOutput, omit, remove, sourceButtons, issues, outputCurrent,
+                              editedText, selectedGroup] {
       const int row = list->currentRow();
       const QString value = text->text().trimmed();
       const bool editable = outputCurrent && !page.confirmed && row >= 0 && row < int(issues.size())
                             && issues[std::size_t(row)].outputIndex >= 0;
+      const bool addable = outputCurrent && !page.confirmed && row >= 0 && row < int(issues.size())
+                           && issues[std::size_t(row)].outputIndex < 0
+                           && !issues[std::size_t(row)].sourceModel.isEmpty()
+                           && !issues[std::size_t(row)].sourceRasterSize.isEmpty() && !value.isEmpty();
       const auto group
           = row < 0 && outputCurrent && !page.confirmed && !value.isEmpty() ? selectedGroup() : std::nullopt;
       const bool replaceGroup = group && group->label != value;
       apply->setEnabled(editable || replaceGroup);
+      addOutput->setEnabled(addable);
       const QString current
           = editable ? editedText.words.mid(issues[std::size_t(row)].outputIndex, issues[std::size_t(row)].outputCount)
                            .join(QLatin1Char(' '))
@@ -2197,12 +2220,18 @@ class Editor::Impl {
                                       : tr("This text is excluded from the PDF. Click Undo omission to restore it."));
             } else {
               currentOutput->setText(tr("No matching output word"));
-              suggestion->setText(
-                  issue.correctionIndex >= 0
-                      ? tr("This approved correction cannot be matched. Check the scan; discard it only if it is no "
-                           "longer needed.")
-                      : tr("Informational only: this OCR text has no matching output word. Press Ctrl+Down to skip "
-                           "to the next item awaiting review."));
+              if (!issue.sourceModel.isEmpty()) {
+                text->setText(issue.sourceText);
+                suggestion->setText(tr(
+                    "Check or edit this OCR reading, then add it to the selected PDF output if the scan confirms it."));
+              } else {
+                suggestion->setText(
+                    issue.correctionIndex >= 0
+                        ? tr("This approved correction cannot be matched. Check the scan; discard it only if it is no "
+                             "longer needed.")
+                        : tr("Informational only: this OCR text has no matching output word. Press Ctrl+Down to skip "
+                             "to the next item awaiting review."));
+              }
             }
             updateApply();
             return;
@@ -2368,6 +2397,24 @@ class Editor::Impl {
       }
     });
     connect(omit, &QPushButton::clicked, dialog, [applyValue] { applyValue({}, true); });
+    connect(addOutput, &QPushButton::clicked, dialog, [this, dialog, columns, list, text, issues] {
+      const int row = list->currentRow();
+      if (row < 0 || row >= int(issues.size())) {
+        return;
+      }
+      const Issue& issue = issues[std::size_t(row)];
+      if (issue.sourceModel.isEmpty()
+          || !addOutputText(page, issue.box, issue.sourceRasterSize, text->text(), issue.sourceModel, geometryKey)) {
+        QMessageBox::warning(dialog, tr("Text not added"),
+                             tr("The OCR-only text could not be added because it overlaps existing text or the "
+                                "selected output is no longer current."));
+        return;
+      }
+      const QByteArray geometry = dialog->saveGeometry();
+      const QByteArray columnState = columns->saveState();
+      dialog->accept();
+      compareResults(-2, geometry, columnState, true);
+    });
     for (auto* button : sourceButtons) {
       if (button) {
         connect(button, &QPushButton::clicked, dialog,

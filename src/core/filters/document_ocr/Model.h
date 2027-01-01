@@ -143,6 +143,15 @@ struct OcrCorrection {
   int anchorCount = 0;
 };
 
+struct OcrTextAddition {
+  QByteArray geometryKey;
+  QString outputModel;
+  QString sourceModel;
+  QSize rasterSize;
+  QRect box;
+  QString text;
+};
+
 struct OcrReviewApproval {
   QByteArray geometryKey;
   QString outputModel;
@@ -174,6 +183,7 @@ struct Page {
   RecognitionStatistics recognitionStatistics;
   std::map<QString, OcrModelResult> modelResults;
   QList<OcrCorrection> corrections;
+  QList<OcrTextAddition> textAdditions;
   QList<OcrReviewApproval> reviewApprovals;
   std::optional<ComparisonReview> comparisonReview;
   std::map<QString, OcrAttemptStatus> modelAttempts;
@@ -203,6 +213,12 @@ bool correctOutputGroup(Page& page,
                         int count,
                         const QString& text,
                         const QByteArray& geometry);
+bool addOutputText(Page& page,
+                   const QRect& box,
+                   const QSize& rasterSize,
+                   const QString& text,
+                   const QString& sourceModel,
+                   const QByteArray& geometry);
 bool omitOutputGroup(Page& page, int paragraph, int line, int word, int count, const QByteArray& geometry);
 bool approveOutputGroup(Page& page, int paragraph, int line, int word, int count, const QByteArray& geometry);
 QList<OcrReviewApproval> currentOutputReviewApprovals(const Page& page,

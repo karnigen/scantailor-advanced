@@ -983,28 +983,120 @@ OutputModel outputModelForPage(const Page& page) {
 }
 
 namespace {
-const QList<Paragraph>& uncorrectedOutputParagraphs(const Page& page) {
-  static const QList<Paragraph> empty;
-  const OutputModel outputModel = outputModelForPage(page);
-  if (outputModel != OutputModel::Tesseract) {
-    const auto result = page.modelResults.find(outputModelId(outputModel));
-    return result == page.modelResults.end() ? empty : result->second.paragraphs;
-  }
-  if (!page.outputModel) {
-    if (!page.paragraphs.isEmpty()) {
-      return page.paragraphs;
+QByteArray outputGeometryKey(const Page& page);
+
+void appendOutputAddition(QList<Paragraph>& paragraphs, const QString& text, const QRect& box) {
+  int bestParagraph = -1;
+  int bestLine = -1;
+  int bestCenterDistance = std::numeric_limits<int>::max();
+  for (int p = 0; p < paragraphs.size(); ++p) {
+    for (int l = 0; l < paragraphs[p].lines.size(); ++l) {
+      const QRect& lineBox = paragraphs[p].lines[l].box;
+      const int overlap = std::min(box.bottom(), lineBox.bottom()) - std::max(box.top(), lineBox.top()) + 1;
+      if (overlap <= 0 || overlap * 2 < std::min(box.height(), lineBox.height())) {
+        continue;
+      }
+      const int centerDistance = std::abs(box.center().y() - lineBox.center().y());
+      if (centerDistance < bestCenterDistance) {
+        bestCenterDistance = centerDistance;
+        bestParagraph = p;
+        bestLine = l;
+      }
     }
+  }
+  if (bestParagraph >= 0) {
+    Line& line = paragraphs[bestParagraph].lines[bestLine];
+    const QRect previousBox = line.box;
+    const auto position = std::upper_bound(line.words.begin(), line.words.end(), box.left(),
+                                           [](const int left, const Word& word) { return left < word.box.left(); });
+    line.words.insert(int(position - line.words.begin()), Word{text, box});
+    const QRect expandedBox = previousBox.united(box);
+    line.intercept
+        += previousBox.bottom() - expandedBox.bottom() + line.slope * (expandedBox.left() - previousBox.left());
+    line.box = expandedBox;
+    paragraphs[bestParagraph].box |= box;
+    return;
+  }
+
+  Line newLine{box, 0, 0, {{text, box}}};
+  int paragraphIndex = -1;
+  int paragraphDistance = std::numeric_limits<int>::max();
+  for (int p = 0; p < paragraphs.size(); ++p) {
+    const QRect& paragraphBox = paragraphs[p].box;
+    const int overlap = std::min(box.bottom(), paragraphBox.bottom()) - std::max(box.top(), paragraphBox.top()) + 1;
+    if (overlap <= 0) {
+      continue;
+    }
+    const int distance = std::abs(box.center().y() - paragraphBox.center().y());
+    if (distance < paragraphDistance) {
+      paragraphDistance = distance;
+      paragraphIndex = p;
+    }
+  }
+  if (paragraphIndex < 0) {
+    paragraphs.append(Paragraph{box, {}, {}, {newLine}});
+    return;
+  }
+  Paragraph& paragraph = paragraphs[paragraphIndex];
+  const auto linePosition = std::upper_bound(paragraph.lines.begin(), paragraph.lines.end(), box.top(),
+                                             [](const int top, const Line& line) { return top < line.box.top(); });
+  paragraph.lines.insert(int(linePosition - paragraph.lines.begin()), std::move(newLine));
+  paragraph.box |= box;
+}
+
+QList<Paragraph> uncorrectedOutputParagraphs(const Page& page) {
+  QList<Paragraph> paragraphs;
+  const OutputModel outputModel = outputModelForPage(page);
+  const QString modelId = outputModelId(outputModel);
+  if (outputModel != OutputModel::Tesseract) {
+    const auto result = page.modelResults.find(modelId);
+    if (result != page.modelResults.end()) {
+      paragraphs = result->second.paragraphs;
+    }
+  } else if (!page.outputModel) {
+    if (!page.paragraphs.isEmpty()) {
+      paragraphs = page.paragraphs;
+    } else {
+      const auto result = page.modelResults.find(QStringLiteral("tesseract"));
+      if (result != page.modelResults.end()) {
+        paragraphs = result->second.paragraphs;
+      }
+    }
+  } else if (page.model.startsWith(QStringLiteral("tesseract"))) {
+    paragraphs = page.paragraphs;
+  } else {
     const auto result = page.modelResults.find(QStringLiteral("tesseract"));
-    return result == page.modelResults.end() ? empty : result->second.paragraphs;
+    if (result != page.modelResults.end()) {
+      paragraphs = result->second.paragraphs;
+    }
   }
-  if (page.model.startsWith(QStringLiteral("tesseract"))) {
-    return page.paragraphs;
+
+  const QByteArray geometry = outputGeometryKey(page);
+  QSize targetSize = page.rasterSize;
+  const auto result = page.modelResults.find(modelId);
+  if (result != page.modelResults.end() && !result->second.rasterSize.isEmpty()) {
+    targetSize = result->second.rasterSize;
   }
-  const auto result = page.modelResults.find(QStringLiteral("tesseract"));
-  if (result != page.modelResults.end()) {
-    return result->second.paragraphs;
+  if (targetSize.isEmpty()) {
+    const auto addition
+        = std::find_if(page.textAdditions.cbegin(), page.textAdditions.cend(), [&](const OcrTextAddition& entry) {
+            return entry.geometryKey == geometry && entry.outputModel == modelId && !entry.rasterSize.isEmpty();
+          });
+    if (addition != page.textAdditions.cend()) {
+      targetSize = addition->rasterSize;
+    }
   }
-  return empty;
+  if (!geometry.isEmpty() && !targetSize.isEmpty()) {
+    for (const OcrTextAddition& addition : page.textAdditions) {
+      if (addition.geometryKey != geometry || addition.outputModel != modelId || addition.box.isEmpty()
+          || addition.text.trimmed().isEmpty()) {
+        continue;
+      }
+      const QSize sourceSize = addition.rasterSize.isEmpty() ? targetSize : addition.rasterSize;
+      appendOutputAddition(paragraphs, addition.text, scaleRectForRaster(addition.box, sourceSize, targetSize));
+    }
+  }
+  return paragraphs;
 }
 
 QByteArray outputGeometryKey(const Page& page) {
@@ -1440,6 +1532,39 @@ bool correctOutputGroup(Page& page,
   return updateOutputGroup(page, paragraph, line, word, count, text, geometry, false);
 }
 
+bool addOutputText(Page& page,
+                   const QRect& box,
+                   const QSize& rasterSize,
+                   const QString& text,
+                   const QString& sourceModel,
+                   const QByteArray& geometry) {
+  const QString outputModel = outputModelId(outputModelForPage(page));
+  const QString value = text.trimmed();
+  if (page.confirmed || page.stale || geometry.isEmpty() || outputGeometryKey(page) != geometry || box.isEmpty()
+      || rasterSize.isEmpty() || value.isEmpty() || value.contains(QLatin1Char('\n'))
+      || value.contains(QLatin1Char('\r'))
+      || (sourceModel != QStringLiteral("tesseract") && sourceModel != QStringLiteral("doctr")
+          && sourceModel != QStringLiteral("pero"))) {
+    return false;
+  }
+  for (const OcrTextAddition& addition : page.textAdditions) {
+    if (addition.geometryKey != geometry || addition.outputModel != outputModel) {
+      continue;
+    }
+    const QRect overlap = addition.box.intersected(box);
+    if (overlap.isEmpty()) {
+      continue;
+    }
+    const double area = double(overlap.width()) * overlap.height();
+    if (area >= 0.8 * double(box.width()) * box.height()
+        && area >= 0.8 * double(addition.box.width()) * addition.box.height()) {
+      return false;
+    }
+  }
+  page.textAdditions.append({geometry, outputModel, sourceModel, rasterSize, box, value});
+  return true;
+}
+
 bool omitOutputGroup(Page& page, int paragraph, int line, int word, int count, const QByteArray& geometry) {
   return updateOutputGroup(page, paragraph, line, word, count, {}, geometry, true);
 }
@@ -1653,6 +1778,11 @@ void scalePageForRaster(Page& page, const QSize& targetSize) {
   for (auto& correction : page.corrections) {
     correction.box = scaleRectForRaster(correction.box, sourceSize, targetSize);
   }
+  for (auto& addition : page.textAdditions) {
+    const QSize additionSize = addition.rasterSize.isEmpty() ? sourceSize : addition.rasterSize;
+    addition.box = scaleRectForRaster(addition.box, additionSize, targetSize);
+    addition.rasterSize = targetSize;
+  }
   for (auto& approval : page.reviewApprovals) {
     approval.box = scaleRectForRaster(approval.box, sourceSize, targetSize);
   }
@@ -1738,6 +1868,20 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
       corrections.appendChild(correction);
     }
     root.appendChild(corrections);
+  }
+  if (!page.textAdditions.isEmpty()) {
+    auto additions = doc.createElement("ocr-text-additions");
+    for (const OcrTextAddition& entry : page.textAdditions) {
+      auto addition = boxElement(doc, "addition", entry.box);
+      addition.setAttribute("geometry", QString::fromLatin1(entry.geometryKey));
+      addition.setAttribute("output-model", entry.outputModel);
+      addition.setAttribute("source-model", entry.sourceModel);
+      addition.setAttribute("raster-width", entry.rasterSize.width());
+      addition.setAttribute("raster-height", entry.rasterSize.height());
+      addition.appendChild(doc.createTextNode(entry.text));
+      additions.appendChild(addition);
+    }
+    root.appendChild(additions);
   }
   if (!page.reviewApprovals.isEmpty()) {
     auto approvals = doc.createElement("ocr-review-approvals");
@@ -1887,6 +2031,29 @@ std::optional<Page> fromXml(const QDomElement& root) {
       }
     }
     page.corrections.append(std::move(correction));
+  }
+  const auto additions = root.firstChildElement("ocr-text-additions");
+  for (auto element = additions.firstChildElement("addition"); !element.isNull();
+       element = element.nextSiblingElement("addition")) {
+    bool widthOk = false;
+    bool heightOk = false;
+    OcrTextAddition addition;
+    addition.geometryKey = element.attribute("geometry").toLatin1();
+    addition.outputModel = element.attribute("output-model");
+    addition.sourceModel = element.attribute("source-model");
+    addition.rasterSize
+        = QSize(element.attribute("raster-width").toInt(&widthOk), element.attribute("raster-height").toInt(&heightOk));
+    addition.box = readBox(element);
+    addition.text = element.text();
+    if (addition.geometryKey.isEmpty() || addition.box.isEmpty() || addition.text.trimmed().isEmpty() || !widthOk
+        || !heightOk || addition.rasterSize.isEmpty()
+        || (addition.outputModel != QStringLiteral("tesseract") && addition.outputModel != QStringLiteral("doctr")
+            && addition.outputModel != QStringLiteral("pero"))
+        || (addition.sourceModel != QStringLiteral("tesseract") && addition.sourceModel != QStringLiteral("doctr")
+            && addition.sourceModel != QStringLiteral("pero"))) {
+      return std::nullopt;
+    }
+    page.textAdditions.append(std::move(addition));
   }
   const auto approvals = root.firstChildElement("ocr-review-approvals");
   for (auto element = approvals.firstChildElement("approval"); !element.isNull();
