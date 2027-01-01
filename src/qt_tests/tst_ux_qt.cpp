@@ -52,6 +52,7 @@
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QGraphicsView>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QKeySequence>
@@ -994,7 +995,7 @@ void TestUxQt::testDocumentOcrComparisonRepeatedContext() {
 
 void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   const QByteArray geometry = QByteArrayLiteral("current");
-  QImage image(320, 60, QImage::Format_RGB32);
+  QImage image(1600, 900, QImage::Format_RGB32);
   image.fill(Qt::white);
   const QRect bounds = image.rect();
   document_ocr::Paragraph paragraph;
@@ -1077,10 +1078,20 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(crop && !crop->pixmap(Qt::ReturnByValue).isNull());
   QTest::mouseClick(crop, Qt::LeftButton);
   auto* contextPopup = dialog->findChild<QDialog*>(QStringLiteral("documentOcrReviewContextPopup"));
-  auto* contextImage
-      = contextPopup ? contextPopup->findChild<QLabel*>(QStringLiteral("documentOcrReviewContextImage")) : nullptr;
-  QVERIFY(contextPopup && contextPopup->isVisible() && contextImage);
-  QVERIFY(contextImage->pixmap(Qt::ReturnByValue).width() > crop->pixmap(Qt::ReturnByValue).width());
+  auto* contextView = contextPopup
+                          ? contextPopup->findChild<QGraphicsView*>(QStringLiteral("documentOcrReviewContextImage"))
+                          : nullptr;
+  QVERIFY(contextPopup && contextPopup->isVisible() && contextView);
+  QCOMPARE(contextView->dragMode(), QGraphicsView::ScrollHandDrag);
+  QVERIFY(contextView->horizontalScrollBar()->maximum() > contextView->horizontalScrollBar()->minimum());
+  const int initialScroll = contextView->horizontalScrollBar()->value();
+  const QPoint dragStart = contextView->mapFromScene(QPointF(130, 15));
+  QVERIFY(contextView->viewport()->rect().contains(dragStart));
+  QTest::mousePress(contextView->viewport(), Qt::LeftButton, Qt::NoModifier, dragStart);
+  const QPoint dragEnd = dragStart - QPoint(60, 0);
+  QTest::mouseMove(contextView->viewport(), dragEnd);
+  QTest::mouseRelease(contextView->viewport(), Qt::LeftButton, Qt::NoModifier, dragEnd);
+  QVERIFY(contextView->horizontalScrollBar()->value() != initialScroll);
   contextPopup->close();
   auto* greekButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrGreekSymbols"));
   auto* mathButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrMathSymbols"));
@@ -1108,6 +1119,7 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QToolButton* capitalAlpha = findSymbol(greekGrid, QStringLiteral("Α"));
   QToolButton* plus = findSymbol(mathGrid, QStringLiteral("+"));
   QToolButton* rightArrow = findSymbol(mathGrid, QStringLiteral("→"));
+  QToolButton* overlinedOne = findSymbol(mathGrid, QStringLiteral("1\u0305"));
   QToolButton* angstrom = findSymbol(unitsGrid, QStringLiteral("Å"));
   QToolButton* celsius = findSymbol(unitsGrid, QStringLiteral("°C"));
   QToolButton* fahrenheit = findSymbol(unitsGrid, QStringLiteral("°F"));
@@ -1116,7 +1128,8 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QToolButton* euro = findSymbol(currencyGrid, QStringLiteral("€"));
   QToolButton* koruna = findSymbol(currencyGrid, QStringLiteral("Kč"));
   QToolButton* half = findSymbol(fractionsGrid, QStringLiteral("½"));
-  QVERIFY(plus && rightArrow && angstrom && celsius && fahrenheit && planck && reducedPlanck && euro && koruna && half);
+  QVERIFY(plus && rightArrow && overlinedOne && angstrom && celsius && fahrenheit && planck && reducedPlanck && euro
+          && koruna && half);
   QVERIFY(alpha && capitalAlpha);
   QCOMPARE(alpha->parentWidget(), greekGrid);
   QCOMPARE(capitalAlpha->parentWidget(), greekGrid);
@@ -1127,6 +1140,9 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   correction->setCursorPosition(3);
   rightArrow->click();
   QCOMPARE(correction->text(), QStringLiteral("vec→tor"));
+  correction->clear();
+  overlinedOne->click();
+  QCOMPARE(correction->text(), QStringLiteral("1\u0305"));
   correction->setText(QStringLiteral("0.25 "));
   correction->setCursorPosition(correction->text().size());
   angstrom->click();

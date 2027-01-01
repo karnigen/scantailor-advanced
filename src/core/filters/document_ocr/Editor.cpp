@@ -11,6 +11,7 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QGraphicsPixmapItem>
+#include <QGraphicsScene>
 #include <QGraphicsView>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -25,6 +26,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPalette>
+#include <QPen>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -1701,22 +1703,29 @@ class Editor::Impl {
                 QStringLiteral("Ψ"), QStringLiteral("ω"), QStringLiteral("Ω")});
     const auto math = makeSymbolPicker(tr("Math symbols"), QStringLiteral("documentOcrMathSymbols"),
                                        tr("Insert a mathematical symbol at the correction field's cursor."));
-    addSymbols(math,
-               {QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("±"), QStringLiteral("∓"), QStringLiteral("×"),
-                QStringLiteral("÷"), QStringLiteral("·"), QStringLiteral("⋅"), QStringLiteral("="), QStringLiteral("≠"),
-                QStringLiteral("<"), QStringLiteral(">"), QStringLiteral("≤"), QStringLiteral("≥"), QStringLiteral("≈"),
-                QStringLiteral("≡"), QStringLiteral("∝"), QStringLiteral("∞"), QStringLiteral("√"), QStringLiteral("∛"),
-                QStringLiteral("∑"), QStringLiteral("∏"), QStringLiteral("∫"), QStringLiteral("∮"), QStringLiteral("∂"),
-                QStringLiteral("∇"), QStringLiteral("∈"), QStringLiteral("∉"), QStringLiteral("⊂"), QStringLiteral("⊆"),
-                QStringLiteral("⊃"), QStringLiteral("⊇"), QStringLiteral("∪"), QStringLiteral("∩"), QStringLiteral("∀"),
-                QStringLiteral("∃"), QStringLiteral("←"), QStringLiteral("↑"), QStringLiteral("→"), QStringLiteral("↓"),
-                QStringLiteral("↔"), QStringLiteral("↕"), QStringLiteral("↖"), QStringLiteral("↗"), QStringLiteral("↘"),
-                QStringLiteral("↙"), QStringLiteral("⇒"), QStringLiteral("⇐"), QStringLiteral("⇑"), QStringLiteral("⇓"),
-                QStringLiteral("⇔"), QStringLiteral("⇕"), QStringLiteral("↦"), QStringLiteral("↩"), QStringLiteral("↪"),
-                QStringLiteral("⇌"), QStringLiteral("⟵"), QStringLiteral("⟶"), QStringLiteral("⟷"), QStringLiteral("₀"),
-                QStringLiteral("₁"), QStringLiteral("₂"), QStringLiteral("₃"), QStringLiteral("ₙ"), QStringLiteral("⁰"),
-                QStringLiteral("¹"), QStringLiteral("²"), QStringLiteral("³"), QStringLiteral("ⁿ"), QStringLiteral("⁺"),
-                QStringLiteral("⁻")});
+    addSymbols(
+        math,
+        {QStringLiteral("+"),       QStringLiteral("−"),       QStringLiteral("±"),       QStringLiteral("∓"),
+         QStringLiteral("×"),       QStringLiteral("÷"),       QStringLiteral("·"),       QStringLiteral("⋅"),
+         QStringLiteral("="),       QStringLiteral("≠"),       QStringLiteral("<"),       QStringLiteral(">"),
+         QStringLiteral("≤"),       QStringLiteral("≥"),       QStringLiteral("≈"),       QStringLiteral("≡"),
+         QStringLiteral("∝"),       QStringLiteral("∞"),       QStringLiteral("√"),       QStringLiteral("∛"),
+         QStringLiteral("∑"),       QStringLiteral("∏"),       QStringLiteral("∫"),       QStringLiteral("∮"),
+         QStringLiteral("∂"),       QStringLiteral("∇"),       QStringLiteral("∈"),       QStringLiteral("∉"),
+         QStringLiteral("⊂"),       QStringLiteral("⊆"),       QStringLiteral("⊃"),       QStringLiteral("⊇"),
+         QStringLiteral("∪"),       QStringLiteral("∩"),       QStringLiteral("∀"),       QStringLiteral("∃"),
+         QStringLiteral("←"),       QStringLiteral("↑"),       QStringLiteral("→"),       QStringLiteral("↓"),
+         QStringLiteral("↔"),       QStringLiteral("↕"),       QStringLiteral("↖"),       QStringLiteral("↗"),
+         QStringLiteral("↘"),       QStringLiteral("↙"),       QStringLiteral("⇒"),       QStringLiteral("⇐"),
+         QStringLiteral("⇑"),       QStringLiteral("⇓"),       QStringLiteral("⇔"),       QStringLiteral("⇕"),
+         QStringLiteral("↦"),       QStringLiteral("↩"),       QStringLiteral("↪"),       QStringLiteral("⇌"),
+         QStringLiteral("⟵"),       QStringLiteral("⟶"),       QStringLiteral("⟷"),       QStringLiteral("₀"),
+         QStringLiteral("₁"),       QStringLiteral("₂"),       QStringLiteral("₃"),       QStringLiteral("ₙ"),
+         QStringLiteral("⁰"),       QStringLiteral("¹"),       QStringLiteral("²"),       QStringLiteral("³"),
+         QStringLiteral("ⁿ"),       QStringLiteral("⁺"),       QStringLiteral("⁻"),       QStringLiteral("0\u0305"),
+         QStringLiteral("1\u0305"), QStringLiteral("2\u0305"), QStringLiteral("3\u0305"), QStringLiteral("4\u0305"),
+         QStringLiteral("5\u0305"), QStringLiteral("6\u0305"), QStringLiteral("7\u0305"), QStringLiteral("8\u0305"),
+         QStringLiteral("9\u0305")});
     const auto units = makeSymbolPicker(tr("Units / constants"), QStringLiteral("documentOcrUnitSymbols"),
                                         tr("Insert a unit or physical constant at the correction field's cursor."));
     addSymbols(units, {QStringLiteral("Å"),  QStringLiteral("°C"), QStringLiteral("°F"), QStringLiteral("°"),
@@ -1867,20 +1876,25 @@ class Editor::Impl {
       contextDialog->setWindowTitle(tr("Larger scan context"));
       contextDialog->setAttribute(Qt::WA_DeleteOnClose);
       auto* contextLayout = new QVBoxLayout(contextDialog);
-      auto* contextImage = new QLabel(contextDialog);
+      auto* contextImage = new QGraphicsView(contextDialog);
       contextImage->setObjectName(QStringLiteral("documentOcrReviewContextImage"));
-      contextImage->setAlignment(Qt::AlignCenter);
+      contextImage->setDragMode(QGraphicsView::ScrollHandDrag);
+      contextImage->setToolTip(tr("Drag the image to pan around the page."));
+      auto* contextScene = new QGraphicsScene(contextImage);
+      contextImage->setScene(contextScene);
+      contextScene->addPixmap(QPixmap::fromImage(pageImage));
+      contextScene->addRect(QRectF(box), QPen(Qt::red, 0), Qt::NoBrush);
+      contextScene->setSceneRect(QRectF(pageImage.rect()));
       QSize maximumSize(1200, 700);
       if (const QScreen* screen = contextDialog->screen()) {
         const QSize available = screen->availableGeometry().size();
         maximumSize = QSize(std::min(maximumSize.width(), available.width() * 4 / 5),
                             std::min(maximumSize.height(), available.height() * 4 / 5));
       }
-      contextImage->setPixmap(QPixmap::fromImage(pageImage.copy(region))
-                                  .scaled(maximumSize, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+      contextImage->setFixedSize(maximumSize);
       contextLayout->addWidget(contextImage);
-      auto* caption
-          = new QLabel(tr("%1 — click outside or press Esc to close.").arg(currentOutput->text()), contextDialog);
+      auto* caption = new QLabel(
+          tr("%1 — drag to pan; click outside or press Esc to close.").arg(currentOutput->text()), contextDialog);
       caption->setAlignment(Qt::AlignCenter);
       contextLayout->addWidget(caption);
       contextDialog->adjustSize();
@@ -1892,6 +1906,8 @@ class Editor::Impl {
       }
       contextDialog->move(position);
       contextDialog->show();
+      contextImage->fitInView(QRectF(region), Qt::KeepAspectRatio);
+      contextImage->centerOn(box.center());
     });
     connect(editedView, &QPlainTextEdit::selectionChanged, dialog,
             [this, editedView, list, outputCurrent, text, crop, currentOutput, suggestion, selectedGroup, resetReview,
