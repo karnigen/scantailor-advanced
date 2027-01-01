@@ -2692,11 +2692,19 @@ void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
     return std::pair<int, int>{top, bottom};
   };
   const auto star = horizontalExtent(QColor(0xff, 0xc1, 0x07));
-  const auto tesseractBadge = horizontalExtent(QColor(0x15, 0x65, 0xc0));
-  const auto chandraBadge = horizontalExtent(QColor(0xb4, 0x53, 0x09));
+  const QColor tesseractColor(0x15, 0x65, 0xc0);
+  const QColor chandraColor(0xb4, 0x53, 0x09);
+  const auto tesseractBadge = horizontalExtent(tesseractColor);
+  const auto chandraBadge = horizontalExtent(chandraColor);
+  const auto selectedTesseractHeight = verticalExtent(tesseractColor);
+  const auto chandraHeight = verticalExtent(chandraColor);
   QVERIFY(star.second >= 0);
   QVERIFY(tesseractBadge.second >= 0);
   QVERIFY(chandraBadge.second >= 0);
+  QVERIFY(selectedTesseractHeight.second >= 0);
+  QVERIFY(
+      qAbs(selectedTesseractHeight.first + selectedTesseractHeight.second - chandraHeight.first - chandraHeight.second)
+      <= 2);
   QVERIFY(star.second < tesseractBadge.first);
   ThumbnailStatus withoutChandra = combinedStatus;
   withoutChandra.chandra = false;

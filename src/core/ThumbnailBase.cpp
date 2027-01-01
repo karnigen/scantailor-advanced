@@ -205,29 +205,22 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
                     + int(m_status.pero) + int(m_status.chandra) + int(missingTesseractOutput) + int(missingDoctrOutput)
                     + int(missingPeroOutput);
   const qreal nominalHeight = std::min<qreal>(16.0, std::max<qreal>(10.0, displayRect.height() * 0.16));
-  const qreal nominalSelectedHeight = std::min<qreal>(20.0, std::max(nominalHeight, displayRect.height() * 0.22));
   const qreal nominalWidth = std::min<qreal>(14.0, nominalHeight * 0.9);
-  const qreal nominalSelectedWidth = std::min<qreal>(18.0, nominalSelectedHeight * 0.9);
-  const auto badgeWidth = [&](const bool selected) { return selected ? nominalSelectedWidth : nominalWidth; };
-  const qreal nominalTotal
-      = (m_status.tesseract ? badgeWidth(m_status.tesseractSelectedForOutput) : 0.0)
-        + (m_status.doctr ? badgeWidth(m_status.doctrSelectedForOutput) : 0.0)
-        + (m_status.pero ? badgeWidth(m_status.peroSelectedForOutput) : 0.0) + (m_status.chandra ? nominalWidth : 0.0)
-        + (m_status.otherOcr ? nominalWidth : 0.0) + (m_status.confirmed ? nominalWidth : 0.0)
-        + (missingTesseractOutput ? nominalSelectedWidth : 0.0) + (missingDoctrOutput ? nominalSelectedWidth : 0.0)
-        + (missingPeroOutput ? nominalSelectedWidth : 0.0) + std::max(0, count - 1);
+  const qreal nominalTotal = (m_status.tesseract || missingTesseractOutput ? nominalWidth : 0.0)
+                             + (m_status.doctr || missingDoctrOutput ? nominalWidth : 0.0)
+                             + (m_status.pero || missingPeroOutput ? nominalWidth : 0.0)
+                             + (m_status.chandra ? nominalWidth : 0.0) + (m_status.otherOcr ? nominalWidth : 0.0)
+                             + (m_status.confirmed ? nominalWidth : 0.0) + std::max(0, count - 1);
   const qreal unsavedWidth = m_unsavedSettings ? std::min<qreal>(14.0, displayRect.height() * 0.18) + 1.0 : 0.0;
   const qreal availableWidth = std::max<qreal>(0.0, displayRect.width() - 4.0 - unsavedWidth);
   const qreal scale = nominalTotal > 0.0 ? std::min<qreal>(1.0, availableWidth / nominalTotal) : 1.0;
   const qreal height = nominalHeight * scale;
-  const qreal selectedHeight = nominalSelectedHeight * scale;
   const qreal width = nominalWidth * scale;
-  const qreal selectedWidth = nominalSelectedWidth * scale;
   const qreal gap = scale;
   const qreal totalWidth = nominalTotal * scale;
   qreal left = displayRect.right() - totalWidth - 2.0;
   const qreal top = displayRect.top() + 2.0;
-  const qreal comparisonTop = top + selectedHeight + gap;
+  const qreal comparisonTop = top + height + gap;
   painter.save();
   painter.setWorldTransform(QTransform());
   painter.setRenderHint(QPainter::Antialiasing);
@@ -236,27 +229,33 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   font.setBold(true);
   font.setPixelSize(std::max(1, std::min(qRound(height), std::max(7, qRound(height * 0.68)))));
   painter.setFont(font);
-  const auto drawBadge
-      = [&](const QColor& color, const QString& text, const bool check = false, const bool selected = false) {
-          const qreal badgeHeight = selected ? selectedHeight : height;
-          const qreal badgeW = selected ? selectedWidth : width;
-          const QRectF badge(left, top, badgeW, badgeHeight);
-          painter.setPen(selected ? QPen(Qt::white, 1.5) : QPen(Qt::NoPen));
-          painter.setBrush(color);
-          painter.drawRoundedRect(badge, 2.0, 2.0);
-          if (check) {
-            QPen pen(Qt::white, std::max<qreal>(1.2, badgeHeight * 0.1), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-            painter.setPen(pen);
-            painter.drawLine(QPointF(badge.left() + badgeW * 0.25, badge.top() + badgeHeight * 0.52),
-                             QPointF(badge.left() + badgeW * 0.43, badge.top() + badgeHeight * 0.7));
-            painter.drawLine(QPointF(badge.left() + badgeW * 0.43, badge.top() + badgeHeight * 0.7),
-                             QPointF(badge.left() + badgeW * 0.76, badge.top() + badgeHeight * 0.32));
-          } else {
-            painter.setPen(Qt::white);
-            painter.drawText(badge, Qt::AlignCenter, text);
-          }
-          left += badgeW + gap;
-        };
+  const auto drawBadge = [&](const QColor& color, const QString& text, const bool check = false,
+                             const bool selected = false) {
+    const QRectF badge(left, top, width, height);
+    if (selected) {
+      const qreal outlineWidth = std::max<qreal>(1.0, scale * 1.4);
+      painter.setPen(QPen(color, outlineWidth));
+      painter.setBrush(Qt::white);
+      painter.drawRoundedRect(
+          badge.adjusted(outlineWidth / 2.0, outlineWidth / 2.0, -outlineWidth / 2.0, -outlineWidth / 2.0), 2.0, 2.0);
+    } else {
+      painter.setPen(Qt::NoPen);
+      painter.setBrush(color);
+      painter.drawRoundedRect(badge, 2.0, 2.0);
+    }
+    if (check) {
+      QPen pen(Qt::white, std::max<qreal>(1.2, height * 0.1), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+      painter.setPen(pen);
+      painter.drawLine(QPointF(badge.left() + width * 0.25, badge.top() + height * 0.52),
+                       QPointF(badge.left() + width * 0.43, badge.top() + height * 0.7));
+      painter.drawLine(QPointF(badge.left() + width * 0.43, badge.top() + height * 0.7),
+                       QPointF(badge.left() + width * 0.76, badge.top() + height * 0.32));
+    } else {
+      painter.setPen(selected ? color : Qt::white);
+      painter.drawText(badge, Qt::AlignCenter, text);
+    }
+    left += width + gap;
+  };
   if (m_status.tesseract) {
     drawBadge(QColor(0x15, 0x65, 0xc0), QStringLiteral("T"), false, m_status.tesseractSelectedForOutput);
   } else if (missingTesseractOutput) {
