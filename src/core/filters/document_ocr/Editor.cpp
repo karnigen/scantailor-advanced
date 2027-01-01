@@ -1615,18 +1615,22 @@ class Editor::Impl {
                 QStringLiteral("Ψ"), QStringLiteral("ω"), QStringLiteral("Ω")});
     const auto math = makeSymbolPicker(tr("Math symbols"), QStringLiteral("documentOcrMathSymbols"),
                                        tr("Insert a mathematical symbol at the correction field's cursor."));
-    addSymbols(
-        math,
-        {QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("±"), QStringLiteral("∓"), QStringLiteral("×"),
-         QStringLiteral("÷"), QStringLiteral("·"), QStringLiteral("⋅"), QStringLiteral("="), QStringLiteral("≠"),
-         QStringLiteral("<"), QStringLiteral(">"), QStringLiteral("≤"), QStringLiteral("≥"), QStringLiteral("≈"),
-         QStringLiteral("≡"), QStringLiteral("∝"), QStringLiteral("∞"), QStringLiteral("√"), QStringLiteral("∛"),
-         QStringLiteral("∑"), QStringLiteral("∏"), QStringLiteral("∫"), QStringLiteral("∮"), QStringLiteral("∂"),
-         QStringLiteral("∇"), QStringLiteral("∈"), QStringLiteral("∉"), QStringLiteral("⊂"), QStringLiteral("⊆"),
-         QStringLiteral("⊃"), QStringLiteral("⊇"), QStringLiteral("∪"), QStringLiteral("∩"), QStringLiteral("∀"),
-         QStringLiteral("∃"), QStringLiteral("⇒"), QStringLiteral("⇔"), QStringLiteral("₀"), QStringLiteral("₁"),
-         QStringLiteral("₂"), QStringLiteral("₃"), QStringLiteral("ₙ"), QStringLiteral("⁰"), QStringLiteral("¹"),
-         QStringLiteral("²"), QStringLiteral("³"), QStringLiteral("ⁿ"), QStringLiteral("⁺"), QStringLiteral("⁻")});
+    addSymbols(math,
+               {QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("±"), QStringLiteral("∓"), QStringLiteral("×"),
+                QStringLiteral("÷"), QStringLiteral("·"), QStringLiteral("⋅"), QStringLiteral("="), QStringLiteral("≠"),
+                QStringLiteral("<"), QStringLiteral(">"), QStringLiteral("≤"), QStringLiteral("≥"), QStringLiteral("≈"),
+                QStringLiteral("≡"), QStringLiteral("∝"), QStringLiteral("∞"), QStringLiteral("√"), QStringLiteral("∛"),
+                QStringLiteral("∑"), QStringLiteral("∏"), QStringLiteral("∫"), QStringLiteral("∮"), QStringLiteral("∂"),
+                QStringLiteral("∇"), QStringLiteral("∈"), QStringLiteral("∉"), QStringLiteral("⊂"), QStringLiteral("⊆"),
+                QStringLiteral("⊃"), QStringLiteral("⊇"), QStringLiteral("∪"), QStringLiteral("∩"), QStringLiteral("∀"),
+                QStringLiteral("∃"), QStringLiteral("←"), QStringLiteral("↑"), QStringLiteral("→"), QStringLiteral("↓"),
+                QStringLiteral("↔"), QStringLiteral("↕"), QStringLiteral("↖"), QStringLiteral("↗"), QStringLiteral("↘"),
+                QStringLiteral("↙"), QStringLiteral("⇒"), QStringLiteral("⇐"), QStringLiteral("⇑"), QStringLiteral("⇓"),
+                QStringLiteral("⇔"), QStringLiteral("⇕"), QStringLiteral("↦"), QStringLiteral("↩"), QStringLiteral("↪"),
+                QStringLiteral("⇌"), QStringLiteral("⟵"), QStringLiteral("⟶"), QStringLiteral("⟷"), QStringLiteral("₀"),
+                QStringLiteral("₁"), QStringLiteral("₂"), QStringLiteral("₃"), QStringLiteral("ₙ"), QStringLiteral("⁰"),
+                QStringLiteral("¹"), QStringLiteral("²"), QStringLiteral("³"), QStringLiteral("ⁿ"), QStringLiteral("⁺"),
+                QStringLiteral("⁻")});
     const auto units = makeSymbolPicker(tr("Units / constants"), QStringLiteral("documentOcrUnitSymbols"),
                                         tr("Insert a unit or physical constant at the correction field's cursor."));
     addSymbols(units, {QStringLiteral("Å"),  QStringLiteral("°C"), QStringLiteral("°F"), QStringLiteral("°"),

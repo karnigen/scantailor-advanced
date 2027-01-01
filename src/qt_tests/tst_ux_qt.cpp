@@ -1070,6 +1070,7 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QToolButton* alpha = findSymbol(greekGrid, QStringLiteral("α"));
   QToolButton* capitalAlpha = findSymbol(greekGrid, QStringLiteral("Α"));
   QToolButton* plus = findSymbol(mathGrid, QStringLiteral("+"));
+  QToolButton* rightArrow = findSymbol(mathGrid, QStringLiteral("→"));
   QToolButton* angstrom = findSymbol(unitsGrid, QStringLiteral("Å"));
   QToolButton* celsius = findSymbol(unitsGrid, QStringLiteral("°C"));
   QToolButton* fahrenheit = findSymbol(unitsGrid, QStringLiteral("°F"));
@@ -1078,13 +1079,17 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QToolButton* euro = findSymbol(currencyGrid, QStringLiteral("€"));
   QToolButton* koruna = findSymbol(currencyGrid, QStringLiteral("Kč"));
   QToolButton* half = findSymbol(fractionsGrid, QStringLiteral("½"));
-  QVERIFY(plus && angstrom && celsius && fahrenheit && planck && reducedPlanck && euro && koruna && half);
+  QVERIFY(plus && rightArrow && angstrom && celsius && fahrenheit && planck && reducedPlanck && euro && koruna && half);
   QVERIFY(alpha && capitalAlpha);
   QCOMPARE(alpha->parentWidget(), greekGrid);
   QCOMPARE(capitalAlpha->parentWidget(), greekGrid);
   correction->setCursorPosition(3);
   plus->click();
   QCOMPARE(correction->text(), QStringLiteral("500+ C."));
+  correction->setText(QStringLiteral("vector"));
+  correction->setCursorPosition(3);
+  rightArrow->click();
+  QCOMPARE(correction->text(), QStringLiteral("vec→tor"));
   correction->setText(QStringLiteral("0.25 "));
   correction->setCursorPosition(correction->text().size());
   angstrom->click();
