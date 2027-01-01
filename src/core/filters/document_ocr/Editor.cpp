@@ -1624,7 +1624,7 @@ class Editor::Impl {
         return static_cast<QPushButton*>(nullptr);
       }
       const QString shortcut = QString::number(key - int(Qt::Key_0));
-      auto* button = new QPushButton(Editor::tr("%1. No reading (Ctrl+%1)").arg(shortcut), view->parentWidget());
+      auto* button = new QPushButton(Editor::tr("No reading (Ctrl+%1)").arg(shortcut), view->parentWidget());
       button->setObjectName(name);
       button->setProperty("shortcut", shortcut);
       button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -1641,8 +1641,8 @@ class Editor::Impl {
       }
       button->setProperty("reading", reading);
       const QString shortcut = button->property("shortcut").toString();
-      button->setText(reading.isEmpty() ? Editor::tr("%1. No reading (Ctrl+%1)").arg(shortcut)
-                                        : Editor::tr("%1. %2 (Ctrl+%1)").arg(shortcut, reading));
+      button->setText(reading.isEmpty() ? Editor::tr("No reading (Ctrl+%1)").arg(shortcut)
+                                        : Editor::tr("%1 (Ctrl+%2)").arg(reading, shortcut));
       button->setToolTip(reading);
     };
     auto* tesseractButton = sourceButton(originalView, QStringLiteral("documentOcrUseTesseract"), Qt::Key_1);
