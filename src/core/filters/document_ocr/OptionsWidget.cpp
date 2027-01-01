@@ -120,13 +120,16 @@ OptionsWidget::OptionsWidget()
 
   m_recognize->setObjectName(QStringLiteral("documentOcrBatchRecognize"));
   m_recognize->setToolTip(
-      tr("Choose pages for Tesseract. Confirmed pages and pages with current Tesseract OCR are skipped by default."));
+      tr("Choose pages for Tesseract.\n"
+         "Confirmed pages and pages with current Tesseract OCR are skipped by default."));
   m_recognizeDoctrPages->setObjectName(QStringLiteral("documentOcrBatchRecognizeDoctr"));
   m_recognizeDoctrPages->setToolTip(
-      tr("Choose pages for docTR. Confirmed pages and pages with current docTR results are skipped by default."));
+      tr("Choose pages for docTR.\n"
+         "Confirmed pages and pages with current docTR results are skipped by default."));
   m_recognizePeroPages->setObjectName(QStringLiteral("documentOcrBatchRecognizePero"));
   m_recognizePeroPages->setToolTip(
-      tr("Choose pages for PERO. Confirmed pages and pages with current PERO results are skipped by default."));
+      tr("Choose pages for PERO.\n"
+         "Confirmed pages and pages with current PERO results are skipped by default."));
   m_recognizeChandraPages->setObjectName(QStringLiteral("documentOcrBatchRecognizeChandra"));
   m_recognizeChandraPages->setToolTip(tr("Choose pages for Chandra OCR on the configured SSH host."));
   m_status->setObjectName(QStringLiteral("documentOcrStatus"));
@@ -155,8 +158,9 @@ OptionsWidget::OptionsWidget()
   m_runStats->setWordWrap(true);
   m_runStats->setMinimumHeight(3 * m_runStats->fontMetrics().lineSpacing() + 4);
   m_runStats->setToolTip(
-      tr("Statistics from the latest full-page OCR run. Chandra time includes cache lookup and "
-         "transfer; a cache hit does not rerun OCR."));
+      tr("Statistics from the latest full-page OCR run.\n"
+         "Chandra time includes cache lookup and transfer.\n"
+         "Cache hits do not rerun OCR."));
   pageLayout->addWidget(m_projectLanguagesButton);
   auto* currentPageLabel = new QLabel(tr("This page:"), m_pageGroup);
   currentPageLabel->setObjectName(QStringLiteral("documentOcrThisPageLabel"));
@@ -207,8 +211,7 @@ OptionsWidget::OptionsWidget()
   layout->addWidget(m_paragraphGroup);
 
   m_reviewGroup->setObjectName(QStringLiteral("documentOcrReviewGroup"));
-  m_reviewGroup->setToolTip(
-      tr("Choose this page's default OCR result, confirm pages to lock their OCR text, or export OCR input images."));
+  m_reviewGroup->setToolTip(tr("Choose the default PDF text result, confirm to lock OCR text, or export OCR images."));
   auto* reviewLayout = new QVBoxLayout(m_reviewGroup);
 
   m_statisticsGroup->setObjectName(QStringLiteral("documentOcrStatisticsGroup"));
@@ -220,8 +223,8 @@ OptionsWidget::OptionsWidget()
   m_confirmationStats->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
   m_confirmationStats->setWordWrap(true);
   m_confirmationStats->setToolTip(
-      tr("For each engine, saved text and the latest attempt status are shown separately.\n"
-         "A no-text or failed rerun can leave previous text available.\n"
+      tr("Saved text and latest attempt status are shown separately for each engine.\n"
+         "An empty or failed rerun may leave previous text available.\n"
          "Chandra produces Markdown and cannot be selected as PDF output.\n"
          "Confirmation and review counts apply to the selected output.\n"
          "Click a category or count to choose a page."));
@@ -254,8 +257,8 @@ OptionsWidget::OptionsWidget()
   reviewLayout->addWidget(m_applyParameters);
   m_exportRasters->setObjectName(QStringLiteral("documentOcrExportRasters"));
   m_exportRasters->setToolTip(
-      tr("Export the selected pages as PNG images at Project DPI for use with external OCR tools.\n"
-         "Files are saved in the output directory's ocr_input subfolder (out/ocr_input by default)."));
+      tr("Export selected pages as PNG images at Project DPI for external OCR.\n"
+         "Files go to the output directory's ocr_input subfolder (out/ocr_input by default)."));
   reviewLayout->addWidget(m_exportRasters);
   layout->addWidget(m_reviewGroup);
 
@@ -312,7 +315,8 @@ void OptionsWidget::setRecognitionActive(const bool active) {
 void OptionsWidget::setRecognitionCancelable(const bool active, const QString& modelName) {
   m_cancelRecognition->setText(modelName.isEmpty() ? tr("Cancel OCR") : tr("Cancel %1").arg(modelName));
   m_cancelRecognition->setToolTip(
-      tr("Stop recognition and keep completed results. A remote or shared server may finish its current request."));
+      tr("Stop recognition and keep completed results.\n"
+         "A remote or shared server may finish its current request."));
   m_cancelRecognition->setVisible(active);
   m_cancelRecognition->setEnabled(active);
 }

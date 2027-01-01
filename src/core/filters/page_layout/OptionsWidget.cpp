@@ -827,8 +827,8 @@ void OptionsWidget::decorateSourceDpiField(QLineEdit* field, const ImageMetadata
       break;
     case ImageMetadata::DPI_TOO_SMALL_FOR_THIS_PIXEL_SIZE:
       field->setToolTip(
-          tr("An extremely low DPI value.\n"
-             "That might correspond to a very large paper size for the pixel size in question."));
+          tr("This is an extremely low DPI for the pixel size.\n"
+             "It may imply an unusually large paper size."));
       break;
     default:
       field->setToolTip(QString());

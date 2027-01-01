@@ -151,8 +151,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 
   m_filteredCharacters->setObjectName(QStringLiteral("pageNumberFilteredCharacters"));
   m_filteredCharacters->setToolTip(
-      tr("Project-wide filter: characters removed from OCR results\n"
-         "wherever they appear on any page.\n"
+      tr("Project-wide filter: removes characters wherever they appear in OCR results.\n"
          "Leave empty to keep all characters.\n"
          "Manual page numbers are not filtered."));
   auto* filteredCharactersLayout = new QHBoxLayout;
@@ -234,7 +233,8 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   auto* verificationGroup = new CollapsibleGroupBox(tr("Verify"), this);
   verificationGroup->setObjectName(QStringLiteral("pageNumberVerificationGroup"));
   verificationGroup->setToolTip(
-      tr("Thumbnail colors: green = confirmed, blue = current OCR, gray = old OCR.\n"
+      tr("Thumbnail colors:\n"
+         "Green = confirmed; blue = current OCR; gray = old OCR.\n"
          "Red = unconfirmed manual number; purple = no OCR result.\n"
          "! = warning."));
   auto* verificationLayout = new QVBoxLayout(verificationGroup);
@@ -261,15 +261,13 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
   m_validNumber->setObjectName(QStringLiteral("validPageNumber"));
   m_validNumber->setToolTip(
       tr("Confirm this page's number.\n"
-         "Confirmed numbers are not replaced by OCR,\n"
-         "even if the search region or OCR settings change."));
+         "Confirmed numbers are not replaced by OCR, even if the search region or OCR settings change."));
   verificationLayout->addWidget(m_validNumber);
   m_confirmNoNumber->setObjectName(QStringLiteral("confirmedNoPageNumber"));
   verificationLayout->addWidget(m_confirmNoNumber);
   m_sectionStart->setToolTip(
       tr("Treat this page as the beginning of a new numbering section.\n"
-         "This suppresses a sequence warning here\n"
-         "and checks following page numbers from this number."));
+         "This suppresses a sequence warning here and checks following page numbers from this number."));
   m_confirmNoNumber->setToolTip(tr("Confirm that this page intentionally has no printed page number. OCR skips it."));
   verificationLayout->addWidget(m_sectionStart);
   m_warningMessage->setObjectName(QStringLiteral("pageNumberWarningMessage"));
@@ -569,7 +567,7 @@ void OptionsWidget::updateResultMessage() {
     const QString number = QStringLiteral("<b><big>%1</big></b>").arg(result.recognizedNumber.toHtmlEscaped());
     m_resultMessage->setText(result.confirmedNumber ? tr("Confirmed: %1").arg(number) : tr("Old OCR: %1").arg(number));
     m_resultMessage->setToolTip(result.confirmedNumber
-                                    ? tr("The confirmed number remains valid after search settings changed.")
+                                    ? tr("The confirmed number remains valid after search settings change.")
                                     : tr("This OCR candidate is from older search settings. Confirm it or rerun OCR."));
   } else if (!result.processed) {
     m_resultMessage->setText(tr("No OCR result"));
@@ -743,17 +741,17 @@ void OptionsWidget::updateSummary() {
                                   .arg(tr("Category").toHtmlEscaped(), tr("Count").toHtmlEscaped());
   m_statisticsMessage->setText(QStringLiteral("<table width=\"100%\" cellspacing=\"0\" cellpadding=\"1\">%1%2</table>")
                                    .arg(tableHeader, rows.join(QString())));
-  m_statisticsMessage->setToolTip(
-      tr("OCR recognized: %1\nManually set: %2\nUndetermined: %3\nOCR errors: %4\nPages with warnings: %5\n"
-         "Missing pages (estimated from numbering gaps): %6\n"
-         "Click a category to choose a page.\n"
-         "Missing-pages entries open the first page after each gap.")
-          .arg(recognizedCount)
-          .arg(manualCount)
-          .arg(undeterminedCount)
-          .arg(errorCount)
-          .arg(warningPageCount)
-          .arg(static_cast<qulonglong>(missingNumberCount)));
+  m_statisticsMessage->setToolTip(tr("OCR recognized: %1; manually set: %2; undetermined: %3.\n"
+                                     "OCR errors: %4; pages with warnings: %5.\n"
+                                     "Missing pages (estimated from numbering gaps): %6.\n"
+                                     "Click a category to choose a page.\n"
+                                     "Missing entries open the first page after each gap.")
+                                      .arg(recognizedCount)
+                                      .arg(manualCount)
+                                      .arg(undeterminedCount)
+                                      .arg(errorCount)
+                                      .arg(warningPageCount)
+                                      .arg(static_cast<qulonglong>(missingNumberCount)));
 }
 
 void OptionsWidget::showStatisticsPages(const QString& category) {

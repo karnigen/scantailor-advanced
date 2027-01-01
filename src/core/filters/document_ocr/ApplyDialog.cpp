@@ -126,14 +126,14 @@ ApplyDialog::ApplyDialog(QWidget* parent,
     m_skipExistingOcrResults->setChecked(true);
     if (recognitionMethod == RecognitionMethod::Chandra) {
       m_skipExistingOcrResults->setToolTip(
-          tr("Skip pages with a Chandra result for the current page image without contacting the remote host.\n"
-             "This does not check for changes to the remote model. Uncheck to retrieve results again; unchanged pages "
-             "may still use the remote cache."));
+          tr("Skip pages with a Chandra result for this image without contacting the remote host.\n"
+             "Changes to the remote model are not checked.\n"
+             "Uncheck to retry; unchanged pages may still use the remote cache."));
     } else {
-      m_skipExistingOcrResults->setToolTip(
-          tr("Pages with a current result from %1 are skipped. Pages whose OCR no longer matches the current page "
-             "image are recognized again. Uncheck to replace existing results.")
-              .arg(method));
+      m_skipExistingOcrResults->setToolTip(tr("Pages with a current result from %1 are skipped.\n"
+                                              "Outdated pages are recognized again.\n"
+                                              "Uncheck to replace existing results.")
+                                               .arg(method));
     }
     layout->addWidget(m_skipExistingOcrResults);
     if (recognitionMethod == RecognitionMethod::Chandra) {

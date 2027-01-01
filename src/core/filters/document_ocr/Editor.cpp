@@ -93,8 +93,10 @@ class PageView : public QGraphicsView {
     setRenderHint(QPainter::SmoothPixmapTransform);
     setAccessibleName(Editor::tr("Corrected source page"));
     setToolTip(
-        Editor::tr("Click an OCR paragraph or word to select it. Drag to pan the page and overlay; hold Ctrl "
-                   "and drag an overlaid word to move only the text overlay. Use the wheel to zoom."));
+        Editor::tr("Click an OCR paragraph or word to select it.\n"
+                   "Drag to pan the page and overlay.\n"
+                   "Hold Ctrl and drag an overlaid word to move only the text overlay.\n"
+                   "Use the wheel to zoom."));
     viewport()->setToolTip(toolTip());
   }
 
@@ -825,8 +827,8 @@ class Editor::Impl {
     outputOverlayToggle = new QCheckBox(tr("Show selected output text"), group);
     outputOverlayToggle->setObjectName(QStringLiteral("documentOcrOutputTextOverlay"));
     outputOverlayToggle->setToolTip(
-        tr("Draw the selected PDF text over the scan at each word's OCR box. Drag the page normally; hold Ctrl and "
-           "drag an overlaid word to adjust the text layer."));
+        tr("Draw selected PDF text over the scan at each word's OCR box.\n"
+           "Drag the page normally; hold Ctrl and drag an overlaid word to adjust the text layer."));
     section->addWidget(outputOverlayToggle);
     auto* overlayButtons = new QHBoxLayout;
     outputOverlayColorButton = new QPushButton(tr("Text color…"), group);
