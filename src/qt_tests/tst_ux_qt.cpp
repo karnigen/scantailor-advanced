@@ -1041,8 +1041,10 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
   auto* readings = dialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
   auto* suggestion = dialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
-  QVERIFY(issues && readings && suggestion && issues->currentItem());
+  auto* correction = dialog->findChild<QLineEdit*>(QStringLiteral("documentOcrReviewCorrection"));
+  QVERIFY(issues && readings && suggestion && correction && issues->currentItem());
   QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
+  QCOMPARE(correction->text(), QStringLiteral("500 C."));
   QVERIFY(readings->findText(QStringLiteral("Tesseract: 500 C.")) > 0);
   QVERIFY(readings->findText(QStringLiteral("PERO: 500 C.")) > 0);
   QVERIFY(readings->findText(QStringLiteral("docTR: 500°C.")) > 0);
@@ -1307,6 +1309,8 @@ void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
   QVERIFY(!omit->isEnabled());
   correction->setFocus();
   QVERIFY(correction->hasFocus());
+  QCOMPARE(correction->text(), QStringLiteral("martenzi tu"));
+  correction->selectAll();
   QTest::keyClicks(correction, QStringLiteral("martenzitu"));
   QVERIFY(apply->isEnabled());
   QVERIFY(apply->text().contains(QStringLiteral("Apply correction to PDF")));

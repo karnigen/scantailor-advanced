@@ -1666,6 +1666,7 @@ class Editor::Impl {
               if (group) {
                 showCrop(group->box);
                 currentOutput->setText(group->label);
+                text->setText(group->label);
                 suggestion->setText(editable ? tr("Enter one word to merge the selected boxes, then press Ctrl+Enter.")
                                              : tr("The selected output cannot be edited."));
               } else {
@@ -1712,6 +1713,7 @@ class Editor::Impl {
             return;
           }
           currentOutput->setText(editedText.words.mid(issue.outputIndex, issue.outputCount).join(QLatin1Char(' ')));
+          text->setText(currentOutput->text());
           QTextCursor outputCursor = editedView->textCursor();
           outputCursor.setPosition(editedText.ranges[issue.outputIndex].first);
           outputCursor.setPosition(editedText.ranges[issue.outputIndex + issue.outputCount - 1].second,
