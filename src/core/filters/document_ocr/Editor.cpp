@@ -2113,6 +2113,93 @@ class Editor::Impl {
         });
       }
     };
+    const auto latin = makeSymbolPicker(tr("Latin letters"), QStringLiteral("documentOcrLatinLetters"),
+                                        tr("Choose a Latin letter, then select its European language variant."));
+    const auto accentedVariants = [](QChar letter) {
+      switch (letter.toLower().unicode()) {
+        case 'a':
+          return QStringLiteral("àáâäãåāăąæ");
+        case 'c':
+          return QStringLiteral("çćĉč");
+        case 'd':
+          return QStringLiteral("ďđð");
+        case 'e':
+          return QStringLiteral("èéêëēęě");
+        case 'g':
+          return QStringLiteral("ĝğġģ");
+        case 'h':
+          return QStringLiteral("ħ");
+        case 'i':
+          return QStringLiteral("ìíîïīįı");
+        case 'j':
+          return QStringLiteral("ĵ");
+        case 'k':
+          return QStringLiteral("ķ");
+        case 'l':
+          return QStringLiteral("ĺļľł");
+        case 'n':
+          return QStringLiteral("ñńņň");
+        case 'o':
+          return QStringLiteral("òóôõöøōőœ");
+        case 'r':
+          return QStringLiteral("ŕřŗ");
+        case 's':
+          return QStringLiteral("śşšșß");
+        case 't':
+          return QStringLiteral("ţťțþ");
+        case 'u':
+          return QStringLiteral("ùúûüūůűų");
+        case 'w':
+          return QStringLiteral("ŵ");
+        case 'y':
+          return QStringLiteral("ýÿŷ");
+        case 'z':
+          return QStringLiteral("źżž");
+        default:
+          return QString();
+      }
+    };
+    const QString latinLetters = QStringLiteral("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+    const int latinColumns = 8;
+    for (int i = 0; i < latinLetters.size(); ++i) {
+      const QChar letter = latinLetters[i];
+      auto* letterButton = new QToolButton(latin.grid->parentWidget());
+      letterButton->setObjectName(latin.grid->objectName() + QStringLiteral("Letter_") + letter);
+      letterButton->setText(QString(letter));
+      letterButton->setAccessibleName(tr("Choose variants for %1").arg(letter));
+      letterButton->setToolTip(tr("Choose %1 or an accented variant").arg(letter));
+      letterButton->setPopupMode(QToolButton::InstantPopup);
+      letterButton->setFixedSize(36, 36);
+      auto* variantsMenu = new QMenu(letterButton);
+      variantsMenu->setObjectName(latin.grid->objectName() + QStringLiteral("Variants_") + letter);
+      QStringList variants{QString(letter)};
+      const QString accented = accentedVariants(letter);
+      for (const QChar variant : accented) {
+        QString value(variant);
+        if (letter.isUpper()) {
+          value = variant == QChar(0x00DF) ? QStringLiteral("ẞ") : value.toUpper();
+        }
+        if (!variants.contains(value)) {
+          variants.append(value);
+        }
+      }
+      if (letter == QLatin1Char('I')) {
+        variants.append(QStringLiteral("İ"));
+      }
+      for (int variantIndex = 0; variantIndex < variants.size(); ++variantIndex) {
+        const QString value = variants[variantIndex];
+        auto* action = variantsMenu->addAction(value);
+        action->setObjectName(variantsMenu->objectName() + QStringLiteral("Action%1").arg(variantIndex));
+        connect(action, &QAction::triggered, variantsMenu, [text, value, variantsMenu, latinMenu = latin.menu] {
+          text->insert(value);
+          variantsMenu->close();
+          latinMenu->close();
+          text->setFocus(Qt::OtherFocusReason);
+        });
+      }
+      letterButton->setMenu(variantsMenu);
+      latin.grid->addWidget(letterButton, i / latinColumns, i % latinColumns);
+    }
     const auto greek = makeSymbolPicker(tr("Greek letters"), QStringLiteral("documentOcrGreekSymbols"),
                                         tr("Insert a Greek letter at the correction field's cursor."));
     addSymbols(greek,
