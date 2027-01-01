@@ -10,6 +10,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
+#include <QFont>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QGraphicsView>
@@ -1144,7 +1145,8 @@ class Editor::Impl {
   void compareResults(int reviewAfter = -2,
                       const QByteArray& previousGeometry = {},
                       const QByteArray& previousColumns = {},
-                      bool edited = false) {
+                      bool edited = false,
+                      int focusCorrection = -1) {
     auto* dialog = new QDialog(&owner);
     dialog->setObjectName(QStringLiteral("documentOcrComparisonDialog"));
     dialog->setWindowTitle(tr("Compare OCR results"));
@@ -1157,7 +1159,8 @@ class Editor::Impl {
     auto* layout = new QVBoxLayout(dialog);
     auto* description = new QLabel(
         tr("Yellow: differences from the selected output. Choose a suspicious word below to inspect the scan and "
-           "OCR readings. To merge split words, select them in the output column."),
+           "OCR readings. Omitted text is struck through in the list and can be restored. To merge split words, "
+           "select them in the output column."),
         dialog);
     description->setWordWrap(true);
     layout->addWidget(description);
@@ -1573,6 +1576,13 @@ class Editor::Impl {
     for (const Issue& issue : issues) {
       auto* item = new QListWidgetItem(issue.label, list);
       item->setData(Qt::UserRole, issue.review == IssueReview::Pending);
+      if (issue.correctionIndex >= 0 && issue.correctionIndex < page.corrections.size()
+          && page.corrections[issue.correctionIndex].omitted) {
+        QFont font = item->font();
+        font.setStrikeOut(true);
+        item->setFont(font);
+        item->setToolTip(tr("Excluded from PDF output. Select this item and choose Undo omission to restore it."));
+      }
     }
     auto* summary = new QLabel(!outputCurrent ? tr("The selected output is outdated or unavailable.")
                                : !comparedAlternative && issues.empty()
@@ -1752,8 +1762,9 @@ class Editor::Impl {
     auto* apply = new QPushButton(tr("Approve current output text (Ctrl+Enter)"), dialog);
     apply->setObjectName(QStringLiteral("documentOcrApplyConsensus"));
     actions->addWidget(apply);
-    auto* omit = new QPushButton(tr("Omit selected text"), dialog);
+    auto* omit = new QPushButton(tr("Exclude from PDF"), dialog);
     omit->setObjectName(QStringLiteral("documentOcrOmit"));
+    omit->setToolTip(tr("Exclude this text from the PDF; it remains marked in the review list so you can restore it."));
     actions->addWidget(omit);
     auto* remove = new QPushButton(tr("Discard unmatched correction…"), dialog);
     remove->setObjectName(QStringLiteral("documentOcrDiscardCorrection"));
@@ -1812,7 +1823,9 @@ class Editor::Impl {
       remove->setEnabled(!page.confirmed && row >= 0 && row < int(issues.size())
                          && issues[std::size_t(row)].correctionIndex >= 0);
       const bool omitted = remove->isEnabled() && page.corrections[issues[std::size_t(row)].correctionIndex].omitted;
-      remove->setText(omitted ? tr("Restore omitted text…") : tr("Discard unmatched correction…"));
+      remove->setText(omitted ? tr("Undo omission") : tr("Discard unmatched correction…"));
+      remove->setToolTip(omitted ? tr("Restore this text to the PDF output.")
+                                 : tr("Discard this unmatched correction."));
     };
     connect(text, &QLineEdit::textChanged, dialog, updateApply);
     connect(readings, &QComboBox::currentIndexChanged, dialog,
@@ -1945,6 +1958,9 @@ class Editor::Impl {
          setActiveHighlight, setSourceReading, showCrop, updateApply](int row) {
           const QSignalBlocker guard(editedView);
           resetReview(false);
+          QFont currentOutputFont = currentOutput->font();
+          currentOutputFont.setStrikeOut(false);
+          currentOutput->setFont(currentOutputFont);
           text->setEnabled(true);
           clearTextSelection(editedView);
           if (row < 0 || row >= int(issues.size())) {
@@ -1957,16 +1973,27 @@ class Editor::Impl {
           const Issue& issue = issues[std::size_t(row)];
           showCrop(issue.box);
           if (issue.outputIndex < 0) {
-            currentOutput->setText(tr("No matching output word"));
-            suggestion->setText(issue.correctionIndex >= 0 && page.corrections[issue.correctionIndex].omitted
-                                    ? (unresolved.contains(issue.correctionIndex)
-                                           ? tr("This omission cannot be matched safely. Restore it before exporting.")
-                                           : tr("This text is omitted from the output. Restore it if it is needed."))
-                                : issue.correctionIndex >= 0
-                                    ? tr("This approved correction cannot be matched. Check the scan; discard it "
-                                         "only if it is no longer needed.")
-                                    : tr("Informational only: this OCR text has no matching output word. Press "
-                                         "Ctrl+Down to skip to the next item awaiting review."));
+            const bool omitted = issue.correctionIndex >= 0 && issue.correctionIndex < page.corrections.size()
+                                 && page.corrections[issue.correctionIndex].omitted;
+            if (omitted) {
+              const auto& correction = page.corrections[issue.correctionIndex];
+              currentOutput->setText(tr("Omitted from output: %1").arg(correction.text));
+              QFont omittedFont = currentOutput->font();
+              omittedFont.setStrikeOut(true);
+              currentOutput->setFont(omittedFont);
+              suggestion->setText(unresolved.contains(issue.correctionIndex)
+                                      ? tr("This omission cannot be matched safely. Click Undo omission to restore it "
+                                           "before exporting.")
+                                      : tr("This text is excluded from the PDF. Click Undo omission to restore it."));
+            } else {
+              currentOutput->setText(tr("No matching output word"));
+              suggestion->setText(
+                  issue.correctionIndex >= 0
+                      ? tr("This approved correction cannot be matched. Check the scan; discard it only if it is no "
+                           "longer needed.")
+                      : tr("Informational only: this OCR text has no matching output word. Press Ctrl+Down to skip "
+                           "to the next item awaiting review."));
+            }
             updateApply();
             return;
           }
@@ -2105,8 +2132,18 @@ class Editor::Impl {
           const QByteArray geometry = dialog->saveGeometry();
           const QByteArray columnState = columns->saveState();
           const int nextIndex = issue.outputIndex - (omitWord ? 1 : 0);
+          int focusCorrection = -1;
+          if (omitWord) {
+            for (int index = 0; index < page.corrections.size(); ++index) {
+              const auto& correction = page.corrections[index];
+              if (correction.omitted && correction.box == issue.box) {
+                focusCorrection = index;
+                break;
+              }
+            }
+          }
           dialog->accept();
-          compareResults(nextIndex, geometry, columnState, true);
+          compareResults(omitWord ? -2 : nextIndex, geometry, columnState, true, focusCorrection);
         } else {
           QMessageBox::warning(dialog, tr("Review not applied"),
                                tr("The selected text cannot be matched unambiguously, overlaps another correction, "
@@ -2138,23 +2175,32 @@ class Editor::Impl {
       }
       const int index = issues[std::size_t(row)].correctionIndex;
       const bool omitted = page.corrections[index].omitted;
-      auto* confirmation
-          = new QMessageBox(QMessageBox::Question, omitted ? tr("Restore omitted text?") : tr("Discard correction?"),
-                            omitted ? tr("Restore this text to the output?")
-                                    : tr("Discard this approved correction? The original OCR results are kept."),
-                            QMessageBox::Yes | QMessageBox::No, dialog);
+      if (omitted) {
+        if (page.confirmed || index >= page.corrections.size()) {
+          return;
+        }
+        const QByteArray geometry = dialog->saveGeometry();
+        const QByteArray columnState = columns->saveState();
+        if (page.corrections[index].restoreCorrection) {
+          page.corrections[index].omitted = false;
+          page.corrections[index].restoreCorrection = false;
+          page.corrections[index].omissionModel.clear();
+          page.corrections[index].omissionSource.clear();
+        } else {
+          page.corrections.removeAt(index);
+        }
+        dialog->accept();
+        compareResults(-2, geometry, columnState, true);
+        return;
+      }
+      auto* confirmation = new QMessageBox(QMessageBox::Question, tr("Discard correction?"),
+                                           tr("Discard this approved correction? The original OCR results are kept."),
+                                           QMessageBox::Yes | QMessageBox::No, dialog);
       confirmation->setDefaultButton(QMessageBox::No);
       confirmation->setAttribute(Qt::WA_DeleteOnClose);
-      connect(confirmation, &QDialog::finished, dialog, [this, dialog, columns, index, omitted](int result) {
+      connect(confirmation, &QDialog::finished, dialog, [this, dialog, columns, index](int result) {
         if (result == QMessageBox::Yes && !page.confirmed && index >= 0 && index < page.corrections.size()) {
-          if (omitted && page.corrections[index].omitted && page.corrections[index].restoreCorrection) {
-            page.corrections[index].omitted = false;
-            page.corrections[index].restoreCorrection = false;
-            page.corrections[index].omissionModel.clear();
-            page.corrections[index].omissionSource.clear();
-          } else {
-            page.corrections.removeAt(index);
-          }
+          page.corrections.removeAt(index);
           const QByteArray geometry = dialog->saveGeometry();
           const QByteArray columnState = columns->saveState();
           dialog->accept();
@@ -2165,14 +2211,22 @@ class Editor::Impl {
     });
     connect(close, &QPushButton::clicked, dialog, &QDialog::accept);
     int initialRow = -1;
-    if (reviewAfter >= -1) {
+    if (focusCorrection >= 0) {
+      for (int i = 0; i < int(issues.size()); ++i) {
+        if (issues[std::size_t(i)].correctionIndex == focusCorrection) {
+          initialRow = i;
+          break;
+        }
+      }
+    }
+    if (initialRow < 0 && reviewAfter >= -1) {
       for (int i = 0; i < int(issues.size()); ++i) {
         if (issues[std::size_t(i)].outputIndex > reviewAfter) {
           initialRow = i;
           break;
         }
       }
-    } else {
+    } else if (initialRow < 0) {
       for (int i = 0; i < int(issues.size()); ++i) {
         if (issues[std::size_t(i)].review == IssueReview::Pending) {
           initialRow = i;

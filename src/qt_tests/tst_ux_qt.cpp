@@ -2142,16 +2142,18 @@ void TestUxQt::testDocumentOcrReviewShortcutsAndOmission() {
   QVERIFY(dialog);
   auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
   QVERIFY(issues && issues->currentItem());
-  QCOMPARE(issues->currentItem()->text(), QStringLiteral("vody"));
   const auto omitted = issues->findItems(QStringLiteral("Omitted from output:"), Qt::MatchStartsWith);
   QCOMPARE(omitted.size(), 1);
-  issues->setCurrentItem(omitted.first());
+  QCOMPARE(issues->currentItem()->text(), omitted.first()->text());
+  QVERIFY(omitted.first()->font().strikeOut());
+  auto* omittedOutput = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
+  QVERIFY(omittedOutput && omittedOutput->font().strikeOut());
+  QCOMPARE(omittedOutput->text(), QStringLiteral("Omitted from output: first"));
   auto* restore = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrDiscardCorrection"));
   QVERIFY(restore && restore->isEnabled());
+  QCOMPARE(restore->text(), QStringLiteral("Undo omission"));
   restore->click();
-  auto* confirmation = dialog->findChild<QMessageBox*>();
-  QVERIFY(confirmation);
-  confirmation->button(QMessageBox::Yes)->click();
+  QVERIFY(!dialog->findChild<QMessageBox*>());
   QVERIFY(result.corrections.isEmpty());
   QCOMPARE(document_ocr::outputParagraphs(result)[0].lines[0].words[1].text, QStringLiteral("first"));
 
@@ -2182,10 +2184,8 @@ void TestUxQt::testDocumentOcrReviewShortcutsAndOmission() {
   issues->setCurrentItem(omittedCorrection.first());
   restore = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrDiscardCorrection"));
   QVERIFY(restore && restore->isEnabled());
+  QCOMPARE(restore->text(), QStringLiteral("Undo omission"));
   restore->click();
-  confirmation = dialog->findChild<QMessageBox*>();
-  QVERIFY(confirmation);
-  confirmation->button(QMessageBox::Yes)->click();
   QCOMPARE(result.corrections.size(), 1);
   QVERIFY(!result.corrections[0].omitted);
   QCOMPARE(document_ocr::outputParagraphs(result)[0].lines[0].words[1].text, QStringLiteral("recovered"));
