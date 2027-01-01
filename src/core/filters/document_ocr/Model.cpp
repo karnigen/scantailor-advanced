@@ -1133,10 +1133,10 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
     }
     std::optional<OutputGroupHint> hint;
     if (correction.anchorModel == outputModelId(outputModelForPage(page)) && !correction.anchorSource.isEmpty()
-        && correction.anchorCount >= 1 && correction.anchorCount <= 3) {
+        && correction.anchorCount >= 1 && correction.anchorCount <= maxOutputGroupWords) {
       hint = OutputGroupHint{correction.anchorSource, correction.anchorCount};
     }
-    const auto candidate = matchOutputGroup(words, correction.box, correction.group ? 3 : 1, hint);
+    const auto candidate = matchOutputGroup(words, correction.box, correction.group ? maxOutputGroupWords : 1, hint);
     if (!candidate) {
       continue;
     }
@@ -1254,7 +1254,7 @@ std::optional<QString> sourceTextAtBox(const QList<Paragraph>& paragraphs,
                                        const bool group,
                                        const std::optional<OutputGroupHint>& hint) {
   const auto words = outputWordPositions(paragraphs);
-  const auto match = matchOutputGroup(words, box, group ? 3 : 1, hint);
+  const auto match = matchOutputGroup(words, box, group ? maxOutputGroupWords : 1, hint);
   if (!match) {
     return std::nullopt;
   }
@@ -1280,7 +1280,8 @@ bool updateOutputGroup(Page& page,
   }
   const auto paragraphs = outputParagraphs(page);
   if (paragraph < 0 || paragraph >= paragraphs.size() || line < 0 || line >= paragraphs[paragraph].lines.size()
-      || word < 0 || count < 1 || count > 3 || word > paragraphs[paragraph].lines[line].words.size() - count) {
+      || word < 0 || count < 1 || count > maxOutputGroupWords
+      || word > paragraphs[paragraph].lines[line].words.size() - count) {
     return false;
   }
   QRect box;
@@ -1394,7 +1395,7 @@ bool forEachOutputGroup(const QList<Paragraph>& paragraphs, Callback callback) {
       for (int start = 0; start < line.words.size(); ++start) {
         QRect candidateBox;
         QStringList candidateWords;
-        for (int count = 1; count <= 3 && start + count <= line.words.size(); ++count) {
+        for (int count = 1; count <= maxOutputGroupWords && start + count <= line.words.size(); ++count) {
           const Word& word = line.words[start + count - 1];
           candidateBox |= word.box;
           candidateWords.append(word.text);
@@ -1480,7 +1481,8 @@ bool approveOutputGroup(Page& page,
   }
   const auto paragraphs = outputParagraphs(page);
   if (paragraph < 0 || paragraph >= paragraphs.size() || line < 0 || line >= paragraphs[paragraph].lines.size()
-      || word < 0 || count < 1 || count > 3 || word > paragraphs[paragraph].lines[line].words.size() - count) {
+      || word < 0 || count < 1 || count > maxOutputGroupWords
+      || word > paragraphs[paragraph].lines[line].words.size() - count) {
     return false;
   }
   QRect box;
@@ -1820,7 +1822,8 @@ std::optional<Page> fromXml(const QDomElement& root) {
       correction.anchorSource = element.attribute("anchor-source");
       bool countOk = false;
       correction.anchorCount = element.attribute("anchor-count").toInt(&countOk);
-      if (correction.anchorSource.isEmpty() || !countOk || correction.anchorCount < 1 || correction.anchorCount > 3
+      if (correction.anchorSource.isEmpty() || !countOk || correction.anchorCount < 1
+          || correction.anchorCount > maxOutputGroupWords
           || (correction.anchorModel != QStringLiteral("tesseract") && correction.anchorModel != QStringLiteral("doctr")
               && correction.anchorModel != QStringLiteral("pero"))) {
         return std::nullopt;

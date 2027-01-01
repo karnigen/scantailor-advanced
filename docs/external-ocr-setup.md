@@ -212,6 +212,13 @@ context on both sides. At an OCR line break, matching word parts can also
 confirm a hyphenated reading. Chandra may show the whole word for context,
 but applying a reading edits only the selected part, not the next line.
 
+If a split word is listed as separate differences, select its parts directly
+in **Selected output (used for PDF)**. You can select two or three neighboring
+words on the same OCR line. The crop and preview show the full selected words.
+Enter the joined word (for example, `martenzitu` for `martenzi tu`) and press
+`Ctrl+Enter` or click **Apply correction**. The new box covers all selected
+words; the original OCR stays unchanged.
+
 Approved text replacements are saved separately from the original engine
 results and apply to the selected PDF output, including after switching engines. The
 ordinary word editor remains disabled. If a correction cannot be matched

@@ -193,6 +193,7 @@ OutputModel outputModelForPage(const Page& page);
 QList<Paragraph> outputParagraphs(const Page& page);
 int unresolvedOcrCorrections(const Page& page);
 QList<int> unresolvedOcrCorrectionIndexes(const Page& page);
+inline constexpr int maxOutputGroupWords = 3;
 bool correctOutputWord(Page& page, int paragraph, int line, int word, const QString& text, const QByteArray& geometry);
 bool correctOutputGroup(Page& page,
                         int paragraph,

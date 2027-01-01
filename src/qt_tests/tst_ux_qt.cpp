@@ -1138,6 +1138,122 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(ambiguousSuggestion->text().contains(QStringLiteral("Could not match 2 of 4 sources: docTR, PERO")));
 }
 
+void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
+  using namespace document_ocr;
+  Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.model = QStringLiteral("pero");
+  page.outputModel = OutputModel::Pero;
+  QImage image(320, 80, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QRect firstPart(85, 10, 72, 20);
+  const QRect lastPart(159, 10, 17, 20);
+  Paragraph paragraph;
+  paragraph.box = image.rect();
+  paragraph.lines = {{{5, 10, 240, 20},
+                      0,
+                      0,
+                      {{"before", QRect(5, 10, 45, 20)},
+                       {"martenzi", firstPart},
+                       {"tu", lastPart},
+                       {"after", QRect(192, 10, 48, 20)}}},
+                     {{5, 45, 45, 20}, 0, 0, {{"next", QRect(5, 45, 45, 20)}}}};
+  page.paragraphs = {paragraph};
+  OcrModelResult source;
+  source.model = page.model;
+  source.geometryKey = page.geometryKey;
+  source.paragraphs = page.paragraphs;
+  page.modelResults.emplace(source.model, source);
+  OcrModelResult alternative = source;
+  alternative.model = QStringLiteral("doctr");
+  auto& alternativeWords = alternative.paragraphs[0].lines[0].words;
+  alternativeWords[1] = {QStringLiteral("martenzitu"), firstPart.united(lastPart)};
+  alternativeWords.removeAt(2);
+  page.modelResults.emplace(alternative.model, alternative);
+
+  Editor editor;
+  Page changed;
+  connect(&editor, &Editor::edited, &editor, [&](const Page& result) { changed = result; });
+  editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  editor.show();
+  editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* view = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
+  auto* list = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* preview = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
+  auto* correction = dialog->findChild<QLineEdit*>(QStringLiteral("documentOcrReviewCorrection"));
+  auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  auto* approve = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApprove"));
+  auto* omit = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrOmit"));
+  QVERIFY(view && list && preview && correction && apply && approve && omit);
+  const auto firstIssue = list->findItems(QStringLiteral("martenzi"), Qt::MatchExactly);
+  QCOMPARE(firstIssue.size(), 1);
+  QCOMPARE(list->findItems(QStringLiteral("tu"), Qt::MatchExactly).size(), 1);
+  list->setCurrentItem(firstIssue.first());
+  QVERIFY(approve->isEnabled());
+  QCOMPARE(preview->text(), QStringLiteral("martenzi"));
+
+  const QString output = view->toPlainText();
+  const int start = output.indexOf(QStringLiteral("martenzi"));
+  const int end = start + QStringLiteral("martenzi tu").size();
+  auto cursor = view->textCursor();
+  cursor.setPosition(output.indexOf(QStringLiteral("after")));
+  cursor.setPosition(output.size(), QTextCursor::KeepAnchor);
+  view->setTextCursor(cursor);
+  QVERIFY(!correction->isEnabled());
+  QVERIFY(!approve->isEnabled());
+  QCOMPARE(list->currentRow(), -1);
+
+  cursor.setPosition(0);
+  cursor.setPosition(output.indexOf(QLatin1Char('\n')), QTextCursor::KeepAnchor);
+  view->setTextCursor(cursor);
+  QVERIFY(!correction->isEnabled());
+  QVERIFY(!apply->isEnabled());
+  QVERIFY(changed.corrections.isEmpty());
+
+  list->setCurrentItem(firstIssue.first());
+  QVERIFY(correction->isEnabled() && approve->isEnabled());
+  cursor.setPosition(end);
+  view->setTextCursor(cursor);
+  view->setFocus();
+  QTRY_VERIFY(view->hasFocus());
+  for (int i = 0; i < 5; ++i) {
+    QTest::keyClick(view, Qt::Key_Left, Qt::ShiftModifier);
+  }
+  QCOMPARE(view->textCursor().selectedText(), QStringLiteral("zi tu"));
+  QCOMPARE(preview->text(), QStringLiteral("martenzi tu"));
+  QVERIFY(correction->isEnabled());
+  QVERIFY(!approve->isEnabled());
+  QVERIFY(!omit->isEnabled());
+  correction->setFocus();
+  QVERIFY(correction->hasFocus());
+  QTest::keyClicks(correction, QStringLiteral("martenzitu"));
+  QVERIFY(apply->isEnabled());
+  QPointer<QDialog> guardedDialog = dialog;
+  QTimer::singleShot(0, &editor, [guardedDialog] {
+    if (guardedDialog) {
+      if (auto* warning = guardedDialog->findChild<QMessageBox*>()) {
+        warning->reject();
+      }
+    }
+  });
+  QTest::keyClick(correction, Qt::Key_Return, Qt::ControlModifier);
+  QCOMPARE(changed.corrections.size(), 1);
+  QCOMPARE(unresolvedOcrCorrections(changed), 0);
+  const auto corrected = outputParagraphs(changed);
+  const auto& words = corrected[0].lines[0].words;
+  QCOMPARE(words.size(), 3);
+  QCOMPARE(words[0].text, QStringLiteral("before"));
+  QCOMPARE(words[1].text, QStringLiteral("martenzitu"));
+  QCOMPARE(words[1].box, firstPart.united(lastPart));
+  QCOMPARE(words[2].text, QStringLiteral("after"));
+  const auto& original = changed.modelResults.at(QStringLiteral("pero")).paragraphs[0].lines[0].words;
+  QCOMPARE(original.size(), 4);
+  QCOMPARE(original[1].text, QStringLiteral("martenzi"));
+  QCOMPARE(original[2].text, QStringLiteral("tu"));
+}
+
 void TestUxQt::testDocumentOcrComparisonLineEndReadings() {
   using namespace document_ocr;
   const QByteArray geometry = QByteArrayLiteral("current");

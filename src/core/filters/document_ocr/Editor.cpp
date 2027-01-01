@@ -1122,7 +1122,7 @@ class Editor::Impl {
     auto* layout = new QVBoxLayout(dialog);
     auto* description = new QLabel(
         tr("Yellow: differences from the selected output. Choose a suspicious word below to inspect the scan and "
-           "OCR readings. Different segmentation can produce additional differences."),
+           "OCR readings. To merge split words, select them in the output column."),
         dialog);
     description->setWordWrap(true);
     layout->addWidget(description);
@@ -1237,6 +1237,9 @@ class Editor::Impl {
               : nullptr;
     auto* editedView
         = addColumn(tr("Selected output (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
+    editedView->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    editedView->setToolTip(
+        tr("To correct split text, select neighboring words on one line, then enter a replacement."));
     const auto sourceButton = [](QPlainTextEdit* view, const QString& name, const QString& label, int key) {
       if (!view) {
         return static_cast<QPushButton*>(nullptr);
@@ -1294,14 +1297,14 @@ class Editor::Impl {
       int chandraEnd = -1;
       IssueReview review = IssueReview::Informational;
     };
-    std::vector<WordPosition> positions;
+    QList<WordPosition> positions;
     const auto& output = outputParagraphs(page);
     const auto approvedOutput = currentOutputReviewApprovals(page, output, geometryKey);
     for (int p = 0; p < output.size(); ++p) {
       for (int l = 0; l < output[p].lines.size(); ++l) {
         for (int w = 0; w < output[p].lines[l].words.size(); ++w) {
           if (!output[p].lines[l].words[w].text.isEmpty()) {
-            positions.push_back({p, l, w});
+            positions.append({p, l, w});
           }
         }
       }
@@ -1327,10 +1330,10 @@ class Editor::Impl {
     tooLarge = tooLarge || groupTooLarge;
     std::vector<std::optional<ChandraGroupReading>> groups(editedText.words.size());
     for (const auto& group : chandraGroups) {
-      const auto& first = positions[std::size_t(group.start)];
+      const auto& first = positions[group.start];
       bool sameLine = true;
       for (int j = 1; j < group.count; ++j) {
-        const auto& next = positions[std::size_t(group.start + j)];
+        const auto& next = positions[group.start + j];
         if (next.paragraph != first.paragraph || next.line != first.line || next.word != first.word + j) {
           sameLine = false;
           break;
@@ -1340,7 +1343,7 @@ class Editor::Impl {
         groups[std::size_t(group.start)] = group;
       } else if (group.count == 2 && hasLineBreak(editedText, group.start)) {
         const int start = group.start;
-        const auto& next = positions[std::size_t(start + 1)];
+        const auto& next = positions[start + 1];
         const QString& head = editedText.words[start];
         const QString& tail = editedText.words[start + 1];
         const QString stem = withoutLineHyphen(head);
@@ -1414,7 +1417,7 @@ class Editor::Impl {
         if (approved) {
           label = tr("%1 (approved)").arg(label);
         }
-        issues.push_back({positions[std::size_t(i)], i, issueBox, label, -1, count, group ? group->text : QString(),
+        issues.push_back({positions[i], i, issueBox, label, -1, count, group ? group->text : QString(),
                           group ? group->markdownStart : -1, group ? group->markdownEnd : -1,
                           approved ? IssueReview::Approved : IssueReview::Pending});
       }
@@ -1562,13 +1565,44 @@ class Editor::Impl {
     actions->addWidget(remove);
     auto* close = new QPushButton(tr("Close"), dialog);
     actions->addWidget(close);
-    const auto updateApply = [this, list, text, apply, approve, omit, remove, sourceButtons, issues, outputCurrent] {
+    const auto selectedGroup = [editedView, editedText, positions]() -> std::optional<Issue> {
+      const QTextCursor cursor = editedView->textCursor();
+      if (!cursor.hasSelection()) {
+        return std::nullopt;
+      }
+      const auto begin = editedText.ranges.cbegin();
+      const auto end = editedText.ranges.cend();
+      const auto first = std::upper_bound(begin, end, cursor.selectionStart(),
+                                          [](int start, const auto& range) { return start < range.second; });
+      const auto last = std::lower_bound(first, end, cursor.selectionEnd(),
+                                         [](const auto& range, int finish) { return range.first < finish; });
+      const int count = int(last - first);
+      if (count < 2 || count > maxOutputGroupWords) {
+        return std::nullopt;
+      }
+      const int index = int(first - begin);
+      const auto& start = positions[index];
+      const auto& finish = positions[index + count - 1];
+      if (start.paragraph != finish.paragraph || start.line != finish.line || finish.word != start.word + count - 1) {
+        return std::nullopt;
+      }
+      QRect box;
+      for (int i = index; i < index + count; ++i) {
+        box |= editedText.boxes[i];
+      }
+      return Issue{start, index, box, editedText.words.mid(index, count).join(QLatin1Char(' ')), -1, count};
+    };
+    const auto updateApply = [this, list, text, apply, approve, omit, remove, sourceButtons, issues, outputCurrent,
+                              selectedGroup] {
       const int row = list->currentRow();
       const QString value = text->text().trimmed();
       const bool editable = outputCurrent && !page.confirmed && row >= 0 && row < int(issues.size())
                             && issues[std::size_t(row)].outputIndex >= 0;
-      apply->setEnabled(editable && !value.isEmpty());
-      approve->setEnabled(editable);
+      const auto group
+          = row < 0 && outputCurrent && !page.confirmed && !value.isEmpty() ? selectedGroup() : std::nullopt;
+      const bool replaceGroup = group && group->label != value;
+      apply->setEnabled((editable && !value.isEmpty()) || replaceGroup);
+      approve->setEnabled(editable || replaceGroup);
       omit->setEnabled(editable);
       for (auto* button : sourceButtons) {
         if (button) {
@@ -1583,37 +1617,76 @@ class Editor::Impl {
     connect(text, &QLineEdit::textChanged, dialog, updateApply);
     connect(readings, &QComboBox::currentIndexChanged, dialog,
             [readings, text](int index) { text->setText(readings->itemData(index).toString()); });
+    const auto clearTextSelection = [](QPlainTextEdit* view) {
+      if (view && view->textCursor().hasSelection()) {
+        QTextCursor cursor = view->textCursor();
+        cursor.clearSelection();
+        view->setTextCursor(cursor);
+      }
+    };
+    const auto resetReview = [sourceButtons, readings, text, chandraStatusLabel, chandraStatus, chandraView, models,
+                              clearTextSelection](bool manual) {
+      for (auto* button : sourceButtons) {
+        if (button) {
+          button->setProperty("reading", QString());
+        }
+      }
+      readings->clear();
+      readings->addItem(tr("Choose an OCR reading"), QString());
+      readings->setEnabled(!manual);
+      text->clear();
+      chandraStatusLabel->setText(chandraStatus);
+      clearTextSelection(chandraView);
+      for (const auto& model : models) {
+        clearTextSelection(model.view);
+      }
+    };
+    const auto showCrop = [this, crop](const QRect& box) {
+      const QRect region = box.adjusted(-30, -20, 30, 20).intersected(pageImage.rect());
+      if (region.isEmpty()) {
+        crop->setText(tr("The scan crop is unavailable."));
+      } else {
+        crop->setPixmap(
+            QPixmap::fromImage(pageImage.copy(region)).scaled(500, 100, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+      }
+    };
+    connect(editedView, &QPlainTextEdit::selectionChanged, dialog,
+            [this, editedView, list, outputCurrent, text, crop, currentOutput, suggestion, selectedGroup, resetReview,
+             showCrop, updateApply] {
+              if (!editedView->textCursor().hasSelection() && list->currentRow() >= 0) {
+                return;
+              }
+              const QSignalBlocker guard(list);
+              list->setCurrentRow(-1);
+              list->clearSelection();
+              resetReview(true);
+              const auto group = selectedGroup();
+              const bool editable = outputCurrent && !page.confirmed && group.has_value();
+              if (group) {
+                showCrop(group->box);
+                currentOutput->setText(group->label);
+                suggestion->setText(editable ? tr("Enter one word to merge the selected boxes, then press Ctrl+Enter.")
+                                             : tr("The selected output cannot be edited."));
+              } else {
+                crop->clear();
+                currentOutput->clear();
+                suggestion->setText(
+                    tr("Select 2 to %1 neighboring words on one OCR line, or choose a difference in the list.")
+                        .arg(maxOutputGroupWords));
+              }
+              text->setEnabled(editable);
+              updateApply();
+            });
     connect(
         list, &QListWidget::currentRowChanged, dialog,
         [this, issues, models, editedText, chandraReadings, chandraRanges, chandraLineEndWords, chandraView, editedView,
-         chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, list, crop, currentOutput, suggestion,
-         readings, readingsModel, text, sourceButtons, chandraButton, unresolved, updateApply](int row) {
-          for (auto* button : sourceButtons) {
-            if (button) {
-              button->setProperty("reading", QString());
-            }
-          }
-          readings->clear();
-          readings->addItem(tr("Choose an OCR reading"), QString());
-          text->clear();
-          chandraStatusLabel->setText(chandraStatus);
-          if (chandraView && chandraView->textCursor().hasSelection()) {
-            QTextCursor cursor = chandraView->textCursor();
-            cursor.clearSelection();
-            chandraView->setTextCursor(cursor);
-          }
-          if (editedView->textCursor().hasSelection()) {
-            QTextCursor cursor = editedView->textCursor();
-            cursor.clearSelection();
-            editedView->setTextCursor(cursor);
-          }
-          for (const auto& model : models) {
-            if (model.view && model.view->textCursor().hasSelection()) {
-              QTextCursor cursor = model.view->textCursor();
-              cursor.clearSelection();
-              model.view->setTextCursor(cursor);
-            }
-          }
+         chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, crop, currentOutput, suggestion, readings,
+         readingsModel, text, chandraButton, unresolved, resetReview, clearTextSelection, showCrop,
+         updateApply](int row) {
+          const QSignalBlocker guard(editedView);
+          resetReview(false);
+          text->setEnabled(true);
+          clearTextSelection(editedView);
           if (row < 0 || row >= int(issues.size())) {
             crop->clear();
             currentOutput->clear();
@@ -1622,13 +1695,7 @@ class Editor::Impl {
             return;
           }
           const Issue& issue = issues[std::size_t(row)];
-          const QRect region = issue.box.adjusted(-30, -20, 30, 20).intersected(pageImage.rect());
-          if (region.isEmpty()) {
-            crop->setText(tr("The scan crop is unavailable."));
-          } else {
-            crop->setPixmap(QPixmap::fromImage(pageImage.copy(region))
-                                .scaled(500, 100, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-          }
+          showCrop(issue.box);
           if (issue.outputIndex < 0) {
             currentOutput->setText(tr("No matching output word"));
             suggestion->setText(issue.correctionIndex >= 0 && page.corrections[issue.correctionIndex].omitted
@@ -1747,12 +1814,15 @@ class Editor::Impl {
           suggestion->setText(message);
           updateApply();
         });
-    const auto applyValue = [this, dialog, columns, list, issues, editedText, outputCurrent](const QString& value,
-                                                                                             bool omitWord) {
+    const auto applyValue = [this, dialog, columns, list, issues, editedText, outputCurrent, selectedGroup](
+                                const QString& value, bool omitWord) {
       const int row = list->currentRow();
-      if (outputCurrent && !page.confirmed && row >= 0 && row < int(issues.size())
-          && issues[std::size_t(row)].outputIndex >= 0) {
-        const auto& issue = issues[std::size_t(row)];
+      const auto group = row < 0 && !omitWord && !value.isEmpty() ? selectedGroup() : std::nullopt;
+      const Issue* target = row >= 0 && row < int(issues.size()) ? &issues[std::size_t(row)]
+                            : group && group->label != value     ? &*group
+                                                                 : nullptr;
+      if (outputCurrent && !page.confirmed && target && target->outputIndex >= 0) {
+        const auto& issue = *target;
         const auto& pos = issue.position;
         const QString current = editedText.words.mid(issue.outputIndex, issue.outputCount).join(QLatin1Char(' '));
         const bool succeeded
@@ -1768,7 +1838,8 @@ class Editor::Impl {
           compareResults(nextIndex, geometry, columnState, true);
         } else {
           QMessageBox::warning(dialog, tr("Review not applied"),
-                               tr("The word cannot be matched unambiguously, or the output is no longer current."));
+                               tr("The selected text cannot be matched unambiguously, overlaps another correction, "
+                                  "or the output is no longer current."));
         }
       }
     };
