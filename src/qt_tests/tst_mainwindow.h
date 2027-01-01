@@ -29,6 +29,7 @@ class TestMainWindowAsync : public QObject {
   void restoreSavedMarginsMenuTargets();
   void applyAlignmentCopiesSelectedSettingsIndependently();
   void applySourceDpiCopiesSelectedAxesIndependently();
+  void filterDockCanBeClosedAndReopenedFromViewMenu();
   void filterDockWidthRestoresFromConfiguration();
   void sourceDpiChangesPersistInMargins();
   void marginsGuideContextMenuIsAvailableAcrossView();

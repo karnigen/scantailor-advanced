@@ -53,6 +53,7 @@
 #include <QCursor>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDockWidget>
 #include <QDir>
 #include <QDomDocument>
 #include <QDoubleSpinBox>
@@ -3744,6 +3745,27 @@ void TestMainWindowAsync::applySourceDpiCopiesSelectedAxesIndependently() {
   QTRY_COMPARE_WITH_TIMEOUT(pages->toPageSequence(PAGE_VIEW).pageAt(secondPage).metadata().dpi().horizontal(), 300,
                             10000);
   QCOMPARE(pages->toPageSequence(PAGE_VIEW).pageAt(secondPage).metadata().dpi().vertical(), 400);
+}
+
+void TestMainWindowAsync::filterDockCanBeClosedAndReopenedFromViewMenu() {
+  MainWindow window;
+  window.resize(1100, 700);
+  window.setDockWidgetsVisible(true);
+  window.show();
+  QTRY_VERIFY(window.filterDockWidget->isVisible());
+  QVERIFY(window.filterDockWidget->features().testFlag(QDockWidget::DockWidgetClosable));
+
+  auto* viewMenu = window.findChild<QMenu*>(QStringLiteral("menuView"));
+  QVERIFY(viewMenu);
+  QAction* filtersPanelAction = window.filterDockWidget->toggleViewAction();
+  QVERIFY(viewMenu->actions().contains(filtersPanelAction));
+
+  window.filterDockWidget->close();
+  QTRY_VERIFY(!window.filterDockWidget->isVisible());
+  QVERIFY(!filtersPanelAction->isChecked());
+  filtersPanelAction->trigger();
+  QTRY_VERIFY(window.filterDockWidget->isVisible());
+  QVERIFY(filtersPanelAction->isChecked());
 }
 
 void TestMainWindowAsync::filterDockWidthRestoresFromConfiguration() {

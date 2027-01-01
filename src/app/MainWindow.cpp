@@ -332,6 +332,10 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
   addThemeAction(tr("Dark"), QStringLiteral("dark"), QStringLiteral("actionThemeDark"));
   addThemeAction(tr("Light"), QStringLiteral("light"), QStringLiteral("actionThemeLight"));
   addThemeAction(tr("Native"), QStringLiteral("native"), QStringLiteral("actionThemeNative"));
+  m_viewMenu->addSeparator();
+  QAction* filtersPanelAction = filterDockWidget->toggleViewAction();
+  filtersPanelAction->setObjectName(QStringLiteral("actionToggleFiltersPanel"));
+  m_viewMenu->addAction(filtersPanelAction);
   menuBar()->insertMenu(menuDebug->menuAction(), m_viewMenu);
   updateThemeMenu();
 
