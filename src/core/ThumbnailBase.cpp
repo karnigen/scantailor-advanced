@@ -203,7 +203,7 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   const bool showComparisonBadge = m_status.ocrComparisonNeeded || m_status.pendingOcrDifferences > 0;
   const int count = int(m_status.tesseract) + int(m_status.doctr) + int(m_status.otherOcr) + int(m_status.confirmed)
                     + int(m_status.pero) + int(m_status.chandra) + int(missingTesseractOutput) + int(missingDoctrOutput)
-                    + int(missingPeroOutput) + int(showComparisonBadge);
+                    + int(missingPeroOutput);
   const qreal nominalHeight = std::min<qreal>(16.0, std::max<qreal>(10.0, displayRect.height() * 0.16));
   const qreal nominalSelectedHeight = std::min<qreal>(20.0, std::max(nominalHeight, displayRect.height() * 0.22));
   const qreal nominalWidth = std::min<qreal>(14.0, nominalHeight * 0.9);
@@ -215,10 +215,10 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
         + (m_status.pero ? badgeWidth(m_status.peroSelectedForOutput) : 0.0) + (m_status.chandra ? nominalWidth : 0.0)
         + (m_status.otherOcr ? nominalWidth : 0.0) + (m_status.confirmed ? nominalWidth : 0.0)
         + (missingTesseractOutput ? nominalSelectedWidth : 0.0) + (missingDoctrOutput ? nominalSelectedWidth : 0.0)
-        + (missingPeroOutput ? nominalSelectedWidth : 0.0) + (showComparisonBadge ? nominalWidth : 0.0) + (count - 1);
+        + (missingPeroOutput ? nominalSelectedWidth : 0.0) + std::max(0, count - 1);
   const qreal unsavedWidth = m_unsavedSettings ? std::min<qreal>(14.0, displayRect.height() * 0.18) + 1.0 : 0.0;
   const qreal availableWidth = std::max<qreal>(0.0, displayRect.width() - 4.0 - unsavedWidth);
-  const qreal scale = std::min<qreal>(1.0, availableWidth / nominalTotal);
+  const qreal scale = nominalTotal > 0.0 ? std::min<qreal>(1.0, availableWidth / nominalTotal) : 1.0;
   const qreal height = nominalHeight * scale;
   const qreal selectedHeight = nominalSelectedHeight * scale;
   const qreal width = nominalWidth * scale;
@@ -227,6 +227,7 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   const qreal totalWidth = nominalTotal * scale;
   qreal left = displayRect.right() - totalWidth - 2.0;
   const qreal top = displayRect.top() + 2.0;
+  const qreal comparisonTop = top + selectedHeight + gap;
   painter.save();
   painter.setWorldTransform(QTransform());
   painter.setRenderHint(QPainter::Antialiasing);
@@ -277,13 +278,30 @@ void ThumbnailBase::paintStatus(QPainter& painter, const QRectF& displayRect) co
   if (m_status.otherOcr) {
     drawBadge(QColor(0x54, 0x6e, 0x7a), QStringLiteral("?"));
   }
-  if (m_status.ocrComparisonNeeded) {
-    drawBadge(QColor(0x54, 0x6e, 0x7a), QStringLiteral("?"));
-  } else if (m_status.pendingOcrDifferences > 0) {
-    drawBadge(QColor(0xb4, 0x53, 0x09), QStringLiteral("!"));
-  }
   if (m_status.confirmed) {
     drawBadge(QColor(0x2e, 0x7d, 0x32), QString(), true);
+  }
+  const qreal comparisonHeight = height * 2.0;
+  if (showComparisonBadge && comparisonTop + comparisonHeight <= displayRect.bottom() - 1.0) {
+    const qreal comparisonWidth = std::min<qreal>(40.0, height * 2.8);
+    const QRectF badge(displayRect.right() - comparisonWidth - 2.0, comparisonTop, comparisonWidth, comparisonHeight);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(m_status.ocrComparisonNeeded ? QColor(0x45, 0x5a, 0xa6) : QColor(0xff, 0x8f, 0x00));
+    painter.drawRoundedRect(badge, 2.0, 2.0);
+    const QPen documentPen(Qt::white, std::max<qreal>(1.5, comparisonHeight * 0.08), Qt::SolidLine, Qt::SquareCap,
+                           Qt::MiterJoin);
+    painter.setPen(documentPen);
+    painter.setBrush(Qt::NoBrush);
+    const QRectF backPage(badge.left() + comparisonWidth * 0.17, badge.top() + comparisonHeight * 0.2,
+                          comparisonWidth * 0.43, comparisonHeight * 0.62);
+    const QRectF frontPage(badge.left() + comparisonWidth * 0.38, badge.top() + comparisonHeight * 0.16,
+                           comparisonWidth * 0.43, comparisonHeight * 0.62);
+    painter.drawRect(backPage);
+    painter.drawRect(frontPage);
+    for (const qreal line : {0.4, 0.51, 0.62}) {
+      painter.drawLine(QPointF(frontPage.left() + frontPage.width() * 0.2, badge.top() + comparisonHeight * line),
+                       QPointF(frontPage.right() - frontPage.width() * 0.2, badge.top() + comparisonHeight * line));
+    }
   }
   painter.restore();
 }

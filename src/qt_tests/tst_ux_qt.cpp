@@ -2632,6 +2632,11 @@ void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
   QVERIFY(!combinedStatus.otherOcr);
   QVERIFY(combinedStatus.confirmed);
 
+  ThumbnailStatus needsComparison = combinedStatus;
+  needsComparison.ocrComparisonNeeded = true;
+  ThumbnailStatus hasDifferences = combinedStatus;
+  hasDifferences.pendingOcrDifferences = 3;
+
   Page unknownPage;
   OcrModelResult unknown;
   unknown.model = QStringLiteral("custom");
@@ -2654,10 +2659,12 @@ void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
   thumbnail.setUnsavedSettings(true);
   QVERIFY(thumbnail.toolTip().contains(QStringLiteral("Chandra OCR")));
   QImage rendered(74, 120, QImage::Format_ARGB32_Premultiplied);
-  rendered.fill(Qt::transparent);
-  QPainter painter(&rendered);
-  thumbnail.paint(&painter, nullptr, nullptr);
-  painter.end();
+  const auto renderThumbnail = [&] {
+    rendered.fill(Qt::transparent);
+    QPainter painter(&rendered);
+    thumbnail.paint(&painter, nullptr, nullptr);
+  };
+  renderThumbnail();
   const auto horizontalExtent = [&rendered](const QColor& color) {
     int left = rendered.width();
     int right = -1;
@@ -2671,6 +2678,19 @@ void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
     }
     return std::pair<int, int>{left, right};
   };
+  const auto verticalExtent = [&rendered](const QColor& color) {
+    int top = rendered.height();
+    int bottom = -1;
+    for (int y = 0; y < rendered.height(); ++y) {
+      for (int x = 0; x < rendered.width(); ++x) {
+        if (rendered.pixelColor(x, y) == color) {
+          top = std::min(top, y);
+          bottom = std::max(bottom, y);
+        }
+      }
+    }
+    return std::pair<int, int>{top, bottom};
+  };
   const auto star = horizontalExtent(QColor(0xff, 0xc1, 0x07));
   const auto tesseractBadge = horizontalExtent(QColor(0x15, 0x65, 0xc0));
   const auto chandraBadge = horizontalExtent(QColor(0xb4, 0x53, 0x09));
@@ -2680,6 +2700,19 @@ void TestUxQt::testDocumentOcrThumbnailStatusDistinguishesEngines() {
   QVERIFY(star.second < tesseractBadge.first);
   ThumbnailStatus withoutChandra = combinedStatus;
   withoutChandra.chandra = false;
+  thumbnail.setThumbnailStatus(needsComparison);
+  QVERIFY(thumbnail.toolTip().contains(QStringLiteral("OCR comparison needed")));
+  renderThumbnail();
+  const QColor needsComparisonColor(0x45, 0x5a, 0xa6);
+  const auto neededComparisonBadge = verticalExtent(needsComparisonColor);
+  QVERIFY(neededComparisonBadge.second >= 0);
+  QVERIFY(neededComparisonBadge.first > 2);
+  QVERIFY(neededComparisonBadge.second > 20);
+  thumbnail.setThumbnailStatus(hasDifferences);
+  QVERIFY(thumbnail.toolTip().contains(QStringLiteral("3 OCR difference(s) awaiting review")));
+  renderThumbnail();
+  const QColor pendingComparisonColor(0xff, 0x8f, 0x00);
+  QVERIFY(verticalExtent(pendingComparisonColor).second >= 0);
   thumbnail.setThumbnailStatus(withoutChandra);
   QVERIFY(!thumbnail.toolTip().contains(QStringLiteral("Chandra OCR")));
 }
