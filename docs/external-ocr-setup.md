@@ -216,7 +216,7 @@ If a split word is listed as separate differences, select its parts directly
 in **Selected output (used for PDF)**. You can select two or three neighboring
 words on the same OCR line. The crop and preview show the full selected words.
 Enter the joined word (for example, `martenzitu` for `martenzi tu`) and press
-`Ctrl+Enter` or click **Apply correction**. The new box covers all selected
+`Ctrl+Enter` or click **Apply correction to PDF**. The new box covers all selected
 words; the original OCR stays unchanged.
 
 Approved text replacements are saved separately from the original engine

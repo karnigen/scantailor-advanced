@@ -1551,12 +1551,9 @@ class Editor::Impl {
     layout->addWidget(text);
     auto* actions = new QHBoxLayout;
     layout->addLayout(actions);
-    auto* apply = new QPushButton(tr("Apply correction"), dialog);
+    auto* apply = new QPushButton(tr("Approve current output text (Ctrl+Enter)"), dialog);
     apply->setObjectName(QStringLiteral("documentOcrApplyConsensus"));
     actions->addWidget(apply);
-    auto* approve = new QPushButton(tr("Approve / apply (Ctrl+Enter)"), dialog);
-    approve->setObjectName(QStringLiteral("documentOcrApprove"));
-    actions->addWidget(approve);
     auto* omit = new QPushButton(tr("Omit selected text"), dialog);
     omit->setObjectName(QStringLiteral("documentOcrOmit"));
     actions->addWidget(omit);
@@ -1592,7 +1589,7 @@ class Editor::Impl {
       }
       return Issue{start, index, box, editedText.words.mid(index, count).join(QLatin1Char(' ')), -1, count};
     };
-    const auto updateApply = [this, list, text, apply, approve, omit, remove, sourceButtons, issues, outputCurrent,
+    const auto updateApply = [this, list, text, apply, omit, remove, sourceButtons, issues, outputCurrent, editedText,
                               selectedGroup] {
       const int row = list->currentRow();
       const QString value = text->text().trimmed();
@@ -1601,8 +1598,14 @@ class Editor::Impl {
       const auto group
           = row < 0 && outputCurrent && !page.confirmed && !value.isEmpty() ? selectedGroup() : std::nullopt;
       const bool replaceGroup = group && group->label != value;
-      apply->setEnabled((editable && !value.isEmpty()) || replaceGroup);
-      approve->setEnabled(editable || replaceGroup);
+      apply->setEnabled(editable || replaceGroup);
+      const QString current
+          = editable ? editedText.words.mid(issues[std::size_t(row)].outputIndex, issues[std::size_t(row)].outputCount)
+                           .join(QLatin1Char(' '))
+                     : QString();
+      apply->setText(editable && !value.isEmpty() && value != current || replaceGroup
+                         ? tr("Apply correction to PDF (Ctrl+Enter)")
+                         : tr("Approve current output text (Ctrl+Enter)"));
       omit->setEnabled(editable);
       for (auto* button : sourceButtons) {
         if (button) {
@@ -1844,10 +1847,9 @@ class Editor::Impl {
       }
     };
     connect(apply, &QPushButton::clicked, dialog, [text, applyValue] { applyValue(text->text().trimmed(), false); });
-    connect(approve, &QPushButton::clicked, dialog, [text, applyValue] { applyValue(text->text().trimmed(), false); });
-    connect(text, &QLineEdit::returnPressed, dialog, [text, approve] {
+    connect(text, &QLineEdit::returnPressed, dialog, [text, apply] {
       if ((QApplication::keyboardModifiers() & ~Qt::KeypadModifier) == Qt::ControlModifier) {
-        approve->click();
+        apply->click();
       }
     });
     connect(omit, &QPushButton::clicked, dialog, [applyValue] { applyValue({}, true); });
@@ -1859,7 +1861,7 @@ class Editor::Impl {
     }
     for (const int key : {int(Qt::Key_Return), int(Qt::Key_Enter)}) {
       auto* shortcut = new QShortcut(QKeySequence(Qt::ControlModifier | key), dialog);
-      connect(shortcut, &QShortcut::activated, approve, &QPushButton::click);
+      connect(shortcut, &QShortcut::activated, apply, &QPushButton::click);
     }
     connect(remove, &QPushButton::clicked, dialog, [this, dialog, columns, list, issues] {
       const int row = list->currentRow();

@@ -818,12 +818,12 @@ void TestUxQt::testDocumentOcrComparisonIsReadOnly() {
   QVERIFY(!doctrView->extraSelections().isEmpty());
   QVERIFY(!editedView->extraSelections().isEmpty());
   QCOMPARE(issues->count(), 1);
-  QVERIFY(!apply->isEnabled());
+  QVERIFY(apply->isEnabled());
+  QVERIFY(apply->text().contains(QStringLiteral("Approve current output text")));
   QTextCursor cursor = doctrView->textCursor();
   cursor.select(QTextCursor::Document);
   doctrView->setTextCursor(cursor);
-  QVERIFY(!apply->isEnabled());
-  apply->click();
+  QVERIFY(apply->isEnabled());
   QVERIFY(!changed);
 
   QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -840,7 +840,8 @@ void TestUxQt::testDocumentOcrComparisonIsReadOnly() {
   cursor = doctrView->textCursor();
   cursor.select(QTextCursor::Document);
   doctrView->setTextCursor(cursor);
-  QVERIFY(!apply->isEnabled());
+  QVERIFY(apply->isEnabled());
+  QVERIFY(apply->text().contains(QStringLiteral("Approve current output text")));
 }
 
 void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
@@ -1184,14 +1185,15 @@ void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
   auto* preview = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
   auto* correction = dialog->findChild<QLineEdit*>(QStringLiteral("documentOcrReviewCorrection"));
   auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
-  auto* approve = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApprove"));
   auto* omit = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrOmit"));
-  QVERIFY(view && list && preview && correction && apply && approve && omit);
+  QVERIFY(view && list && preview && correction && apply && omit);
+  QVERIFY(!dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApprove")));
   const auto firstIssue = list->findItems(QStringLiteral("martenzi"), Qt::MatchExactly);
   QCOMPARE(firstIssue.size(), 1);
   QCOMPARE(list->findItems(QStringLiteral("tu"), Qt::MatchExactly).size(), 1);
   list->setCurrentItem(firstIssue.first());
-  QVERIFY(approve->isEnabled());
+  QVERIFY(apply->isEnabled());
+  QVERIFY(apply->text().contains(QStringLiteral("Approve current output text")));
   QCOMPARE(preview->text(), QStringLiteral("martenzi"));
 
   const QString output = view->toPlainText();
@@ -1202,7 +1204,7 @@ void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
   cursor.setPosition(output.size(), QTextCursor::KeepAnchor);
   view->setTextCursor(cursor);
   QVERIFY(!correction->isEnabled());
-  QVERIFY(!approve->isEnabled());
+  QVERIFY(!apply->isEnabled());
   QCOMPARE(list->currentRow(), -1);
 
   cursor.setPosition(0);
@@ -1213,7 +1215,7 @@ void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
   QVERIFY(changed.corrections.isEmpty());
 
   list->setCurrentItem(firstIssue.first());
-  QVERIFY(correction->isEnabled() && approve->isEnabled());
+  QVERIFY(correction->isEnabled() && apply->isEnabled());
   cursor.setPosition(end);
   view->setTextCursor(cursor);
   view->setFocus();
@@ -1224,12 +1226,13 @@ void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
   QCOMPARE(view->textCursor().selectedText(), QStringLiteral("zi tu"));
   QCOMPARE(preview->text(), QStringLiteral("martenzi tu"));
   QVERIFY(correction->isEnabled());
-  QVERIFY(!approve->isEnabled());
+  QVERIFY(!apply->isEnabled());
   QVERIFY(!omit->isEnabled());
   correction->setFocus();
   QVERIFY(correction->hasFocus());
   QTest::keyClicks(correction, QStringLiteral("martenzitu"));
   QVERIFY(apply->isEnabled());
+  QVERIFY(apply->text().contains(QStringLiteral("Apply correction to PDF")));
   QPointer<QDialog> guardedDialog = dialog;
   QTimer::singleShot(0, &editor, [guardedDialog] {
     if (guardedDialog) {
@@ -1408,7 +1411,8 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QVERIFY(readings);
   const int chandraReading = readings->findData(QStringLiteral("recovered"));
   QVERIFY(chandraReading > 0);
-  QVERIFY(!apply->isEnabled());
+  QVERIFY(apply->isEnabled());
+  QVERIFY(apply->text().contains(QStringLiteral("Approve current output text")));
   readings->setCurrentIndex(chandraReading);
   QVERIFY(apply->isEnabled());
   apply->click();
@@ -1433,7 +1437,8 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QVERIFY(doctrDialog);
   auto* doctrApply = doctrDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
   QVERIFY(doctrApply);
-  QVERIFY(!doctrApply->isEnabled());
+  QVERIFY(doctrApply->isEnabled());
+  QVERIFY(doctrApply->text().contains(QStringLiteral("Approve current output text")));
   auto* doctrReadings = doctrDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
   QVERIFY(doctrReadings);
   doctrReadings->setCurrentIndex(doctrReadings->findData(QStringLiteral("recovered")));
@@ -1455,7 +1460,8 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   auto* staleApply = staleDialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
   QVERIFY(staleStatus && staleApply);
   QVERIFY(staleStatus->text().contains(QStringLiteral("outdated")));
-  QVERIFY(!staleApply->isEnabled());
+  QVERIFY(staleApply->isEnabled());
+  QVERIFY(staleApply->text().contains(QStringLiteral("Approve current output text")));
   auto* staleChandra = staleDialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseChandra"));
   QVERIFY(staleChandra && !staleChandra->isEnabled());
   auto* staleReadings = staleDialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
@@ -1479,7 +1485,8 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QVERIFY(missingSuggestion && missingApply);
   QVERIFY(!missingDialog->findChild<QPushButton*>(QStringLiteral("documentOcrUsePero")));
   QVERIFY(missingSuggestion->text().contains(QStringLiteral("No majority")));
-  QVERIFY(!missingApply->isEnabled());
+  QVERIFY(missingApply->isEnabled());
+  QVERIFY(missingApply->text().contains(QStringLiteral("Approve current output text")));
 
   document_ocr::Editor staleTesseractEditor;
   document_ocr::Page staleTesseractPage = page;
@@ -1982,7 +1989,7 @@ void TestUxQt::testDocumentOcrComparisonReviewProgress() {
         = issues->findItems(remaining ? QStringLiteral("first") : QStringLiteral("second"), Qt::MatchExactly);
     QCOMPARE(items.size(), 1);
     issues->setCurrentItem(items.first());
-    auto* approve = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApprove"));
+    auto* approve = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
     QVERIFY(approve && approve->isEnabled());
     approve->click();
     QCOMPARE(Filter::thumbnailStatus(page).pendingOcrDifferences, remaining);
@@ -2111,9 +2118,8 @@ void TestUxQt::testDocumentOcrActiveModelSelection() {
   cursor.setPosition(selectedStart);
   cursor.setPosition(selectedStart + selectedText.size(), QTextCursor::KeepAnchor);
   doctrView->setTextCursor(cursor);
-  QVERIFY(!apply->isEnabled());
-  QVERIFY(pageContextUpdates.isEmpty());
-  apply->click();
+  QVERIFY(apply->isEnabled());
+  QVERIFY(apply->text().contains(QStringLiteral("Approve current output text")));
   QVERIFY(pageContextUpdates.isEmpty());
 
   document_ocr::Page shiftedPage = page;
