@@ -14,6 +14,7 @@
 const bool ApplicationSettings::DEFAULT_OPENGL_STATE = false;
 const QString ApplicationSettings::DEFAULT_COLOR_SCHEME = "dark";
 const bool ApplicationSettings::DEFAULT_AUTO_SAVE_PROJECT = false;
+const bool ApplicationSettings::DEFAULT_TOOL_TIPS_ENABLED = true;
 const int ApplicationSettings::DEFAULT_TIFF_BW_COMPRESSION = COMPRESSION_CCITTFAX4;
 const int ApplicationSettings::DEFAULT_TIFF_COLOR_COMPRESSION = COMPRESSION_LZW;
 const bool ApplicationSettings::DEFAULT_BLACK_ON_WHITE_DETECTION = true;
@@ -40,6 +41,7 @@ const bool ApplicationSettings::DEFAULT_SHOW_CANCELING_SELECTION_QUESTION = true
 const QString ApplicationSettings::ROOT_KEY = "settings";
 const QString ApplicationSettings::OPENGL_STATE_KEY = "enable_opengl";
 const QString ApplicationSettings::AUTO_SAVE_PROJECT_KEY = "auto_save_project";
+const QString ApplicationSettings::TOOL_TIPS_ENABLED_KEY = "tooltips_enabled";
 const QString ApplicationSettings::COLOR_SCHEME_KEY = "color_scheme";
 const QString ApplicationSettings::TIFF_BW_COMPRESSION_KEY = "bw_compression";
 const QString ApplicationSettings::TIFF_COLOR_COMPRESSION_KEY = "color_compression";
@@ -177,6 +179,14 @@ bool ApplicationSettings::isAutoSaveProjectEnabled() const {
 
 void ApplicationSettings::setAutoSaveProjectEnabled(bool enabled) {
   m_settings.setValue(getKey(AUTO_SAVE_PROJECT_KEY), enabled);
+}
+
+bool ApplicationSettings::isToolTipsEnabled() const {
+  return m_settings.boolValue(getKey(TOOL_TIPS_ENABLED_KEY), DEFAULT_TOOL_TIPS_ENABLED);
+}
+
+void ApplicationSettings::setToolTipsEnabled(bool enabled) {
+  m_settings.setValue(getKey(TOOL_TIPS_ENABLED_KEY), enabled);
 }
 
 int ApplicationSettings::getTiffBwCompression() const {

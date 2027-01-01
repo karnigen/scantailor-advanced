@@ -4,6 +4,8 @@
 
 #include "OptionsWidget.h"
 
+#include <core/ApplicationSettings.h>
+
 #include <QToolTip>
 #include <utility>
 
@@ -391,7 +393,9 @@ void OptionsWidget::despeckleSliderValueChanged(int value) {
   tooltipPos.setY(center.y());
   tooltipPos.setX(qBound(0, tooltipPos.x(), despeckleSlider->width()));
   tooltipPos = despeckleSlider->mapToGlobal(tooltipPos);
-  QToolTip::showText(tooltipPos, tooltipText, despeckleSlider);
+  if (ApplicationSettings::getInstance().isToolTipsEnabled()) {
+    QToolTip::showText(tooltipPos, tooltipText, despeckleSlider);
+  }
 
   if (despeckleSlider->isSliderDown()) {
     return;
@@ -533,7 +537,9 @@ void OptionsWidget::depthPerceptionChangedSlot(int val) {
   tooltipPos.setY(center.y());
   tooltipPos.setX(qBound(0, tooltipPos.x(), depthPerceptionSlider->width()));
   tooltipPos = depthPerceptionSlider->mapToGlobal(tooltipPos);
-  QToolTip::showText(tooltipPos, tooltipText, depthPerceptionSlider);
+  if (ApplicationSettings::getInstance().isToolTipsEnabled()) {
+    QToolTip::showText(tooltipPos, tooltipText, depthPerceptionSlider);
+  }
 
   m_settings->setDepthPerception(m_pageId, m_depthPerception);
   // Propagate the signal.

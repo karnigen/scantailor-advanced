@@ -54,6 +54,10 @@ class ApplicationSettings {
 
   void setAutoSaveProjectEnabled(bool enabled);
 
+  bool isToolTipsEnabled() const;
+
+  void setToolTipsEnabled(bool enabled);
+
   int getTiffBwCompression() const;
 
   void setTiffBwCompression(int compression);
@@ -184,6 +188,7 @@ class ApplicationSettings {
   static const bool DEFAULT_OPENGL_STATE;
   static const QString DEFAULT_COLOR_SCHEME;
   static const bool DEFAULT_AUTO_SAVE_PROJECT;
+  static const bool DEFAULT_TOOL_TIPS_ENABLED;
   static const bool DEFAULT_BLACK_ON_WHITE_DETECTION;
   static const bool DEFAULT_BLACK_ON_WHITE_DETECTION_OUTPUT;
   static const bool DEFAULT_HIGHLIGHT_DEVIATION;
@@ -208,6 +213,7 @@ class ApplicationSettings {
   static const QString ROOT_KEY;
   static const QString OPENGL_STATE_KEY;
   static const QString AUTO_SAVE_PROJECT_KEY;
+  static const QString TOOL_TIPS_ENABLED_KEY;
   static const QString COLOR_SCHEME_KEY;
   static const QString TIFF_BW_COMPRESSION_KEY;
   static const QString TIFF_COLOR_COMPRESSION_KEY;

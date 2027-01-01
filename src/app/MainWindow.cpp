@@ -66,6 +66,7 @@
 #include <QTextBrowser>
 #include <QThread>
 #include <QTimer>
+#include <QToolTip>
 #include <QVBoxLayout>
 #include <QtWidgets/QInputDialog>
 #include <algorithm>
@@ -313,6 +314,19 @@ MainWindow::MainWindow(std::filesystem::path initialDirectory)
   setupUi(this);
   actionQuit->setToolTip(tr("Exit %1. Shortcut: Ctrl+Q.").arg(QString::fromUtf8(APPLICATION_DISPLAY_NAME)));
   setupIcons();
+  toolTipsBtn->setChecked(settings.isToolTipsEnabled());
+  const auto updateToolTipsButton = [this](bool enabled) {
+    toolTipsBtn->setToolTip(enabled ? tr("Disable tooltips throughout the application.")
+                                    : tr("Enable tooltips throughout the application."));
+    toolTipsBtn->setStatusTip(enabled ? tr("Tooltips are enabled globally.") : tr("Tooltips are disabled globally."));
+    toolTipsBtn->setAccessibleName(enabled ? tr("Disable tooltips") : tr("Enable tooltips"));
+  };
+  updateToolTipsButton(settings.isToolTipsEnabled());
+  connect(toolTipsBtn, &QToolButton::toggled, this, [this, updateToolTipsButton](bool enabled) {
+    ApplicationSettings::getInstance().setToolTipsEnabled(enabled);
+    QToolTip::hideText();
+    updateToolTipsButton(enabled);
+  });
   focusButton->setChecked(SettingsStore().boolValue("mainWindow/keepCurrentPageInView", true));
 
   m_viewMenu = new QMenu(tr("View"), this);
@@ -835,6 +849,10 @@ void MainWindow::setupThumbView() {
 }
 
 bool MainWindow::eventFilter(QObject* obj, QEvent* ev) {
+  if (ev->type() == QEvent::ToolTip && !ApplicationSettings::getInstance().isToolTipsEnabled()) {
+    return true;
+  }
+
   if ((obj == thumbView) && (ev->type() == QEvent::Resize)) {
     if (!m_sceneItemsPosUpdater.isActive()) {
       m_sceneItemsPosUpdater.start(150);
@@ -5733,6 +5751,7 @@ void MainWindow::setupIcons() {
   pauseSortingBtn->setIcon(iconProvider.getIcon("stop"));
   sortingOrderBtn->setIcon(iconProvider.getIcon("sorting-order"));
   deviationHighlightingBtn->setIcon(iconProvider.getIcon("warning-triangle"));
+  toolTipsBtn->setIcon(iconProvider.getIcon("tooltips"));
   diminishThumbnailsBtn->setIcon(iconProvider.getIcon("diminishing-glass"));
   magnifyThumbnailsBtn->setIcon(iconProvider.getIcon("magnifying-glass"));
 }

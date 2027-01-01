@@ -818,8 +818,10 @@ void OptionsWidget::recognizeCurrentPage() {
 
 void OptionsWidget::showRecognitionFeedback() {
   const QPoint position = m_recognizeButton->mapToGlobal(m_recognizeButton->rect().center());
-  QToolTip::showText(position, tr("Page number OCR queued. You can continue working while it runs."), this, QRect(),
-                     1500);
+  if (ApplicationSettings::getInstance().isToolTipsEnabled()) {
+    QToolTip::showText(position, tr("Page number OCR queued. You can continue working while it runs."), this, QRect(),
+                       1500);
+  }
 }
 
 void OptionsWidget::showRecognitionDialog() {

@@ -136,6 +136,10 @@
     <file state="off">:/icons/eye-disabled.svg</file>
     <file state="on">:/icons/eye.svg</file>
   </icon>
+  <icon name="tooltips" styled="on">
+    <file state="off">:/icons/tooltips-disabled.svg</file>
+    <file state="on">:/icons/tooltips.svg</file>
+  </icon>
   <icon name="triangle-down-arrow" styled="on">
     <file>:/icons/triangle-down-arrow.svg</file>
   </icon>

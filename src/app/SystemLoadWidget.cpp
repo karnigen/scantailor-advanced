@@ -4,6 +4,7 @@
 
 #include "SystemLoadWidget.h"
 
+#include <core/ApplicationSettings.h>
 #include <core/IconProvider.h>
 #include <core/SettingsStore.h>
 
@@ -73,7 +74,9 @@ void SystemLoadWidget::showHideToolTip(int threads) {
     tooltipPos.setY(center.y());
   }
   tooltipPos = ui.slider->mapToGlobal(tooltipPos);
-  QToolTip::showText(tooltipPos, QString("%1/%2").arg(threads).arg(m_maxThreads), ui.slider);
+  if (ApplicationSettings::getInstance().isToolTipsEnabled()) {
+    QToolTip::showText(tooltipPos, QString("%1/%2").arg(threads).arg(m_maxThreads), ui.slider);
+  }
 }
 
 void SystemLoadWidget::setupIcons() {

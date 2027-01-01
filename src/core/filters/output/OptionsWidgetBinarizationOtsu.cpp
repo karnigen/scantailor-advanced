@@ -4,6 +4,7 @@
 
 #include "OptionsWidgetBinarizationOtsu.h"
 
+#include <core/ApplicationSettings.h>
 #include <foundation/ScopedIncDec.h>
 
 #include <QtWidgets/QToolTip>
@@ -62,7 +63,9 @@ void OptionsWidgetBinarizationOtsu::thresholdSliderValueChanged(int value) {
   tooltipPos.setY(center.y());
   tooltipPos.setX(qBound(0, tooltipPos.x(), thresholdSlider->width()));
   tooltipPos = thresholdSlider->mapToGlobal(tooltipPos);
-  QToolTip::showText(tooltipPos, tooltipText, thresholdSlider);
+  if (ApplicationSettings::getInstance().isToolTipsEnabled()) {
+    QToolTip::showText(tooltipPos, tooltipText, thresholdSlider);
+  }
 
   if (thresholdSlider->isSliderDown()) {
     return;

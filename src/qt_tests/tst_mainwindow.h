@@ -15,6 +15,7 @@ class TestMainWindowAsync : public QObject {
   void deferredSavesPreserveOrder();
   void keyboardShortcutsShowConciseStageNames();
   void themeMenuSwitchesSchemesLive();
+  void toolTipsCanBeDisabledGlobally();
   void filterShortcutsUseCtrlNumberRow();
   void saveProjectPromptUsesActionButtons();
   void reloadProjectConfirmsDiscardWithoutOfferingSave();

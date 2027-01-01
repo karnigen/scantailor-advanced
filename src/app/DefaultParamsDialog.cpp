@@ -828,7 +828,9 @@ void DefaultParamsDialog::thresholdSliderValueChanged(int value) {
   tooltipPos.setY(center.y());
   tooltipPos.setX(qBound(0, tooltipPos.x(), thresholdSlider->width()));
   tooltipPos = thresholdSlider->mapToGlobal(tooltipPos);
-  QToolTip::showText(tooltipPos, tooltipText, thresholdSlider);
+  if (ApplicationSettings::getInstance().isToolTipsEnabled()) {
+    QToolTip::showText(tooltipPos, tooltipText, thresholdSlider);
+  }
 }
 
 void DefaultParamsDialog::setLighterThreshold() {
@@ -873,7 +875,9 @@ void DefaultParamsDialog::depthPerceptionChangedSlot(const int val) {
   tooltipPos.setY(center.y());
   tooltipPos.setX(qBound(0, tooltipPos.x(), depthPerceptionSlider->width()));
   tooltipPos = depthPerceptionSlider->mapToGlobal(tooltipPos);
-  QToolTip::showText(tooltipPos, tooltipText, depthPerceptionSlider);
+  if (ApplicationSettings::getInstance().isToolTipsEnabled()) {
+    QToolTip::showText(tooltipPos, tooltipText, depthPerceptionSlider);
+  }
 }
 
 void DefaultParamsDialog::profileChanged(const int index) {
@@ -1088,7 +1092,9 @@ void DefaultParamsDialog::despeckleSliderValueChanged(int value) {
   tooltipPos.setY(center.y());
   tooltipPos.setX(qBound(0, tooltipPos.x(), despeckleSlider->width()));
   tooltipPos = despeckleSlider->mapToGlobal(tooltipPos);
-  QToolTip::showText(tooltipPos, tooltipText, despeckleSlider);
+  if (ApplicationSettings::getInstance().isToolTipsEnabled()) {
+    QToolTip::showText(tooltipPos, tooltipText, despeckleSlider);
+  }
 }
 
 void DefaultParamsDialog::updateAlignmentModeEnabled() {

@@ -53,8 +53,8 @@
 #include <QCursor>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QDockWidget>
 #include <QDir>
+#include <QDockWidget>
 #include <QDomDocument>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
@@ -64,6 +64,7 @@
 #include <QFont>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QImage>
 #include <QImageWriter>
 #include <QItemSelectionModel>
@@ -1254,6 +1255,53 @@ void TestMainWindowAsync::themeMenuSwitchesSchemesLive() {
   QCOMPARE(settings.getColorScheme(), QStringLiteral("native"));
   QVERIFY(native->isChecked());
   QCOMPARE(QApplication::palette(), nativePalette);
+}
+
+void TestMainWindowAsync::toolTipsCanBeDisabledGlobally() {
+  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const bool originalSetting = settings.isToolTipsEnabled();
+  struct RestoreSetting {
+    ApplicationSettings& settings;
+    bool enabled;
+    ~RestoreSetting() { settings.setToolTipsEnabled(enabled); }
+  } restore{settings, originalSetting};
+  settings.setToolTipsEnabled(true);
+
+  MainWindow window;
+  auto* toolTipsButton = window.findChild<QToolButton*>(QStringLiteral("toolTipsBtn"));
+  QVERIFY(toolTipsButton && toolTipsButton->isCheckable() && toolTipsButton->isChecked());
+
+  class TooltipProbe final : public QWidget {
+   public:
+    int tooltipEventCount = 0;
+
+   protected:
+    bool event(QEvent* event) override {
+      if (event->type() == QEvent::ToolTip) {
+        ++tooltipEventCount;
+      }
+      return QWidget::event(event);
+    }
+  } probe;
+  probe.setToolTip(QStringLiteral("Probe tooltip"));
+  const auto sendTooltipEvent = [&probe] {
+    QHelpEvent event(QEvent::ToolTip, QPoint(1, 1), QPoint(1, 1));
+    QApplication::sendEvent(&probe, &event);
+  };
+
+  sendTooltipEvent();
+  QCOMPARE(probe.tooltipEventCount, 1);
+  toolTipsButton->click();
+  QVERIFY(!settings.isToolTipsEnabled());
+  QVERIFY(!toolTipsButton->isChecked());
+  sendTooltipEvent();
+  QCOMPARE(probe.tooltipEventCount, 1);
+
+  toolTipsButton->click();
+  QVERIFY(settings.isToolTipsEnabled());
+  QVERIFY(toolTipsButton->isChecked());
+  sendTooltipEvent();
+  QCOMPARE(probe.tooltipEventCount, 2);
 }
 
 void TestMainWindowAsync::filterShortcutsUseCtrlNumberRow() {
