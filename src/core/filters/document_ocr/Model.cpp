@@ -1444,7 +1444,8 @@ bool updateOutputGroup(Page& page,
                        const int count,
                        QString text,
                        const QByteArray& geometry,
-                       const bool omit) {
+                       const bool omit,
+                       const bool replaceContainedCorrection) {
   if (page.confirmed || page.stale || geometry.isEmpty() || outputGeometryKey(page) != geometry
       || (!omit && text.trimmed().isEmpty()) || text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'))) {
     return false;
@@ -1477,8 +1478,10 @@ bool updateOutputGroup(Page& page,
     const QRect overlap = correction.box.intersected(box);
     if (correction.geometryKey == geometry && !overlap.isEmpty()) {
       const double area = double(overlap.width()) * overlap.height();
-      if (area >= 0.8 * double(box.width()) * box.height()
-          && area >= 0.8 * double(correction.box.width()) * correction.box.height()) {
+      const bool coversCorrection = area >= 0.8 * double(correction.box.width()) * correction.box.height();
+      const bool exactMatch = area >= 0.8 * double(box.width()) * box.height() && coversCorrection;
+      const bool containedCorrection = replaceContainedCorrection && count > 1 && coversCorrection;
+      if (exactMatch || containedCorrection) {
         if (existing >= 0) {
           return false;
         }
@@ -1503,12 +1506,24 @@ bool updateOutputGroup(Page& page,
   }
   if (existing >= 0) {
     const QList<int> previousUnresolved = unresolvedOcrCorrectionIndexes(page);
-    if (count > 1 || page.corrections[existing].omitted || (!omit && page.corrections[existing].text == text)
+    const bool replacingGroup = replaceContainedCorrection && count > 1;
+    if ((count > 1 && !replacingGroup) || page.corrections[existing].omitted
+        || (!omit && !replacingGroup && page.corrections[existing].text == text)
         || previousUnresolved.contains(existing)) {
       return false;
     }
     const OcrCorrection previous = page.corrections[existing];
-    if (omit) {
+    if (replacingGroup) {
+      const auto originalText = sourceTextAtBox(uncorrectedOutputParagraphs(page), box, true, std::nullopt);
+      if (!originalText) {
+        return false;
+      }
+      OcrCorrection replacement{geometry, box, text, true, false, false};
+      replacement.anchorModel = model;
+      replacement.anchorSource = *originalText;
+      replacement.anchorCount = count;
+      page.corrections[existing] = std::move(replacement);
+    } else if (omit) {
       page.corrections[existing].omitted = true;
       page.corrections[existing].restoreCorrection = true;
       page.corrections[existing].omissionModel = outputModelId(outputModelForPage(page));
@@ -1524,6 +1539,9 @@ bool updateOutputGroup(Page& page,
       }
     }
     return true;
+  }
+  if (replaceContainedCorrection) {
+    return false;
   }
   const QList<int> previousUnresolved = unresolvedOcrCorrectionIndexes(page);
   OcrCorrection correction{geometry, box, text, group, omit, false};
@@ -1554,7 +1572,17 @@ bool correctOutputGroup(Page& page,
                         const int count,
                         const QString& text,
                         const QByteArray& geometry) {
-  return updateOutputGroup(page, paragraph, line, word, count, text, geometry, false);
+  return updateOutputGroup(page, paragraph, line, word, count, text, geometry, false, false);
+}
+
+bool replaceOutputGroup(Page& page,
+                        const int paragraph,
+                        const int line,
+                        const int word,
+                        const int count,
+                        const QString& text,
+                        const QByteArray& geometry) {
+  return count > 1 && updateOutputGroup(page, paragraph, line, word, count, text, geometry, false, true);
 }
 
 bool addOutputText(Page& page,
@@ -1591,7 +1619,7 @@ bool addOutputText(Page& page,
 }
 
 bool omitOutputGroup(Page& page, int paragraph, int line, int word, int count, const QByteArray& geometry) {
-  return updateOutputGroup(page, paragraph, line, word, count, {}, geometry, true);
+  return updateOutputGroup(page, paragraph, line, word, count, {}, geometry, true, false);
 }
 
 namespace {

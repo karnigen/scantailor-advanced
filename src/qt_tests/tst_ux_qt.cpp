@@ -1606,6 +1606,85 @@ void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
   QCOMPARE(original[2].text, QStringLiteral("tu"));
 }
 
+void TestUxQt::testDocumentOcrConfirmsReplacingContainedCorrection() {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  const QRect numberBox(10, 10, 17, 20);
+  const QRect phaseBox(53, 10, 137, 20);
+  QImage image(240, 60, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  Paragraph paragraph;
+  paragraph.box = image.rect();
+  paragraph.lines = {{image.rect(), 0, 0, {{"2", numberBox}, {"-fáze.", phaseBox}}}};
+
+  Page page;
+  page.geometryKey = geometry;
+  page.rasterSize = image.size();
+  page.model = QStringLiteral("pero");
+  page.outputModel = OutputModel::Pero;
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  pero.geometryKey = geometry;
+  pero.paragraphs = {paragraph};
+  page.modelResults.emplace(pero.model, pero);
+  OcrModelResult doctr = pero;
+  doctr.model = QStringLiteral("doctr");
+  doctr.paragraphs[0].lines[0].words[1].text = QStringLiteral("beta-fáze.");
+  page.modelResults.emplace(doctr.model, doctr);
+  OcrCorrection existing{geometry, phaseBox, QStringLiteral("β-fáze.")};
+  existing.anchorModel = QStringLiteral("pero");
+  existing.anchorSource = QStringLiteral("-fáze.");
+  existing.anchorCount = 1;
+  page.corrections.append(existing);
+
+  Editor editor;
+  Page changed;
+  connect(&editor, &Editor::edited, &editor, [&](const Page& result) { changed = result; });
+  editor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  editor.show();
+  editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* view = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
+  auto* correction = dialog->findChild<QLineEdit*>(QStringLiteral("documentOcrReviewCorrection"));
+  auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(view && correction && apply);
+  QCOMPARE(view->toPlainText(), QStringLiteral("2 β-fáze."));
+
+  auto cursor = view->textCursor();
+  cursor.setPosition(0);
+  cursor.setPosition(view->toPlainText().size(), QTextCursor::KeepAnchor);
+  view->setTextCursor(cursor);
+  QCOMPARE(correction->text(), QStringLiteral("2 β-fáze."));
+  correction->setText(QStringLiteral("β-fáze."));
+  QVERIFY(apply->isEnabled());
+  QVERIFY(apply->text().contains(QStringLiteral("Apply correction to PDF")));
+
+  bool confirmedReplacement = false;
+  QTimer::singleShot(0, &editor, [&confirmedReplacement] {
+    auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    if (!message) {
+      return;
+    }
+    if (auto* yes = message->button(QMessageBox::Yes)) {
+      confirmedReplacement = true;
+      yes->click();
+    } else {
+      message->accept();
+    }
+  });
+  apply->click();
+  QVERIFY(confirmedReplacement);
+  QCOMPARE(changed.corrections.size(), 1);
+  QCOMPARE(changed.corrections[0].box, numberBox.united(phaseBox));
+  QCOMPARE(changed.corrections[0].anchorSource, QStringLiteral("2 -fáze."));
+  QCOMPARE(changed.corrections[0].anchorCount, 2);
+  QCOMPARE(unresolvedOcrCorrections(changed), 0);
+  const auto output = outputParagraphs(changed);
+  QCOMPARE(output[0].lines[0].words.size(), 1);
+  QCOMPARE(output[0].lines[0].words[0].text, QStringLiteral("β-fáze."));
+}
+
 void TestUxQt::testDocumentOcrMergesWordsAcrossSpuriousLineBreak() {
   using namespace document_ocr;
   const QByteArray geometry = QByteArrayLiteral("current");

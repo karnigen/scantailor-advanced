@@ -430,6 +430,49 @@ TEST_CASE("Grouped OCR corrections prefer a unique exact box over partial matche
   }
 }
 
+TEST_CASE("A selected OCR group can explicitly replace its contained correction", "[document-ocr]") {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  const QRect numberBox(10, 5, 17, 20);
+  const QRect phaseBox(53, 5, 137, 20);
+  const QRect groupBox = numberBox.united(phaseBox);
+  Paragraph paragraph;
+  paragraph.box = QRect(0, 0, 220, 40);
+  paragraph.lines = {{paragraph.box, 0, 0, {{"2", numberBox}, {"-fáze.", phaseBox}}}};
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  pero.geometryKey = geometry;
+  pero.paragraphs = {paragraph};
+  Page page;
+  page.geometryKey = geometry;
+  page.rasterSize = QSize(220, 40);
+  page.outputModel = OutputModel::Pero;
+  page.modelResults.emplace(pero.model, pero);
+  OcrCorrection existing{geometry, phaseBox, QStringLiteral("β-fáze.")};
+  existing.anchorModel = QStringLiteral("pero");
+  existing.anchorSource = QStringLiteral("-fáze.");
+  existing.anchorCount = 1;
+  page.corrections.append(existing);
+
+  REQUIRE(unresolvedOcrCorrections(page) == 0);
+  CHECK_FALSE(correctOutputGroup(page, 0, 0, 0, 2, QStringLiteral("β-fáze."), geometry));
+  REQUIRE(page.corrections.size() == 1);
+  CHECK(page.corrections[0].box == phaseBox);
+  CHECK(outputParagraphs(page)[0].lines[0].words.size() == 2);
+
+  REQUIRE(replaceOutputGroup(page, 0, 0, 0, 2, QStringLiteral("β-fáze."), geometry));
+  REQUIRE(page.corrections.size() == 1);
+  CHECK(page.corrections[0].box == groupBox);
+  CHECK(page.corrections[0].group);
+  CHECK(page.corrections[0].anchorSource == QStringLiteral("2 -fáze."));
+  CHECK(page.corrections[0].anchorCount == 2);
+  CHECK(unresolvedOcrCorrections(page) == 0);
+  const auto corrected = outputParagraphs(page);
+  REQUIRE(corrected[0].lines[0].words.size() == 1);
+  CHECK(corrected[0].lines[0].words[0].text == QStringLiteral("β-fáze."));
+  CHECK(corrected[0].lines[0].words[0].box == groupBox);
+}
+
 TEST_CASE("Grouped OCR corrections can cross a spurious line break", "[document-ocr]") {
   using namespace document_ocr;
   const QByteArray geometry = QByteArrayLiteral("current");

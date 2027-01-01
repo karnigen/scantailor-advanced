@@ -213,6 +213,13 @@ bool correctOutputGroup(Page& page,
                         int count,
                         const QString& text,
                         const QByteArray& geometry);
+bool replaceOutputGroup(Page& page,
+                        int paragraph,
+                        int line,
+                        int word,
+                        int count,
+                        const QString& text,
+                        const QByteArray& geometry);
 bool addOutputText(Page& page,
                    const QRect& box,
                    const QSize& rasterSize,

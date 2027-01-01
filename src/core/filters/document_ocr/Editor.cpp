@@ -2654,11 +2654,37 @@ class Editor::Impl {
         const auto& issue = *target;
         const auto& pos = issue.position;
         const QString current = editedText.words.mid(issue.outputIndex, issue.outputCount).join(QLatin1Char(' '));
-        const bool succeeded
+        bool succeeded
             = omitWord ? omitOutputGroup(page, pos.paragraph, pos.line, pos.word, issue.outputCount, geometryKey)
               : value.isEmpty() || value == current
                   ? approveOutputGroup(page, pos.paragraph, pos.line, pos.word, issue.outputCount, geometryKey)
                   : correctOutputGroup(page, pos.paragraph, pos.line, pos.word, issue.outputCount, value, geometryKey);
+        if (!succeeded && !omitWord && value != current && issue.outputCount > 1) {
+          int containedCorrections = 0;
+          for (const auto& correction : page.corrections) {
+            if (correction.geometryKey != geometryKey || correction.omitted) {
+              continue;
+            }
+            const QRect overlap = correction.box.intersected(issue.box);
+            const double area = double(overlap.width()) * overlap.height();
+            if (!overlap.isEmpty() && area >= 0.8 * correction.box.width() * correction.box.height()) {
+              ++containedCorrections;
+            }
+          }
+          if (containedCorrections == 1) {
+            const auto replace = QMessageBox::question(
+                dialog, tr("Replace existing OCR correction?"),
+                tr("The selected word group contains an existing OCR correction. Replace it with the new grouped "
+                   "reading \"%1\"?")
+                    .arg(value),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (replace != QMessageBox::Yes) {
+              return;
+            }
+            succeeded
+                = replaceOutputGroup(page, pos.paragraph, pos.line, pos.word, issue.outputCount, value, geometryKey);
+          }
+        }
         if (succeeded) {
           const QByteArray geometry = dialog->saveGeometry();
           const QByteArray columnState = columns->saveState();
