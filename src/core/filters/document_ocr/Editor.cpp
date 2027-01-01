@@ -1243,13 +1243,21 @@ class Editor::Impl {
     auto* editedView
         = addColumn(tr("Selected output (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
     editedView->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    QPalette outputPalette = editedView->palette();
-    const QColor activeWordColor(QStringLiteral("#a8dda8"));
-    for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {
-      outputPalette.setColor(group, QPalette::Highlight, activeWordColor);
-      outputPalette.setColor(group, QPalette::HighlightedText, Qt::black);
+    const QColor activeWordColor(QStringLiteral("#267a35"));
+    const auto setSelectionPalette = [activeWordColor](QPlainTextEdit* view) {
+      if (!view) {
+        return;
+      }
+      QPalette palette = view->palette();
+      for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {
+        palette.setColor(group, QPalette::Highlight, activeWordColor);
+        palette.setColor(group, QPalette::HighlightedText, Qt::white);
+      }
+      view->setPalette(palette);
+    };
+    for (QPlainTextEdit* view : {originalView, alternativeView, extraView, chandraView, editedView}) {
+      setSelectionPalette(view);
     }
-    editedView->setPalette(outputPalette);
     editedView->setToolTip(
         tr("To correct split text, select neighboring words on the same visual line, then enter a "
            "replacement."));
@@ -1301,12 +1309,23 @@ class Editor::Impl {
       QPlainTextEdit* view;
       bool current;
       QPushButton* button;
+      QList<QTextEdit::ExtraSelection> highlights;
     };
-    const std::vector<ModelColumn> models{{QStringLiteral("tesseract"), QStringLiteral("Tesseract"), originalText,
-                                           originalView, originalCurrent, tesseractButton},
-                                          {alternativeModelId, alternativeModelName, alternativeText, alternativeView,
-                                           alternativeCurrent, alternativeButton},
-                                          {extraModelId, extraName, extraText, extraView, extraCurrent, extraButton}};
+    std::vector<ModelColumn> models{{QStringLiteral("tesseract"),
+                                     QStringLiteral("Tesseract"),
+                                     originalText,
+                                     originalView,
+                                     originalCurrent,
+                                     tesseractButton,
+                                     {}},
+                                    {alternativeModelId,
+                                     alternativeModelName,
+                                     alternativeText,
+                                     alternativeView,
+                                     alternativeCurrent,
+                                     alternativeButton,
+                                     {}},
+                                    {extraModelId, extraName, extraText, extraView, extraCurrent, extraButton, {}}};
     enum class IssueReview { Informational, Pending, Approved };
     struct Issue {
       WordPosition position;
@@ -1383,7 +1402,7 @@ class Editor::Impl {
     }
     bool comparedAlternative = chandraCurrent;
     if (outputCurrent) {
-      for (const auto& model : models) {
+      for (auto& model : models) {
         if (!model.current) {
           continue;
         }
@@ -1397,6 +1416,7 @@ class Editor::Impl {
         comparedAlternative = comparedAlternative || model.id != outputModel;
         QList<QTextEdit::ExtraSelection> highlights;
         addHighlights(model.view, model.text, modelDifferent, QColor(QStringLiteral("#fff0a8")), highlights);
+        model.highlights = highlights;
         model.view->setExtraSelections(highlights);
         for (std::size_t i = 0; i < differences.size(); ++i) {
           differences[i] = differences[i] || outputDifferent[i];
@@ -1450,6 +1470,24 @@ class Editor::Impl {
       addHighlights(editedView, editedText, differences, QColor(QStringLiteral("#fff0a8")), editedHighlights);
       editedView->setExtraSelections(editedHighlights);
     }
+    const auto setActiveHighlight
+        = [activeWordColor](QPlainTextEdit* view, const QList<QTextEdit::ExtraSelection>& baseHighlights, int start,
+                            int end) {
+            if (!view) {
+              return;
+            }
+            auto highlights = baseHighlights;
+            if (start >= 0 && end > start) {
+              QTextEdit::ExtraSelection selection;
+              selection.cursor = view->textCursor();
+              selection.cursor.setPosition(start);
+              selection.cursor.setPosition(end, QTextCursor::KeepAnchor);
+              selection.format.setBackground(activeWordColor);
+              selection.format.setForeground(Qt::white);
+              highlights.append(selection);
+            }
+            view->setExtraSelections(highlights);
+          };
     for (const int index : unresolved) {
       const auto& correction = page.corrections[index];
       issues.push_back({{},
@@ -1748,21 +1786,27 @@ class Editor::Impl {
         view->setTextCursor(cursor);
       }
     };
-    const auto resetReview = [sourceButtons, setSourceReading, readings, text, chandraStatusLabel, chandraStatus,
-                              chandraView, models, clearTextSelection](bool manual) {
-      for (auto* button : sourceButtons) {
-        setSourceReading(button, QString());
-      }
-      readings->clear();
-      readings->addItem(tr("Choose an OCR reading"), QString());
-      readings->setEnabled(!manual);
-      text->clear();
-      chandraStatusLabel->setText(chandraStatus);
-      clearTextSelection(chandraView);
-      for (const auto& model : models) {
-        clearTextSelection(model.view);
-      }
-    };
+    const auto resetReview
+        = [sourceButtons, setSourceReading, readings, text, chandraStatusLabel, chandraStatus, chandraView, models,
+           editedView, editedHighlights, setActiveHighlight, clearTextSelection](bool manual) {
+            for (auto* button : sourceButtons) {
+              setSourceReading(button, QString());
+            }
+            readings->clear();
+            readings->addItem(tr("Choose an OCR reading"), QString());
+            readings->setEnabled(!manual);
+            text->clear();
+            chandraStatusLabel->setText(chandraStatus);
+            clearTextSelection(chandraView);
+            for (const auto& model : models) {
+              clearTextSelection(model.view);
+            }
+            setActiveHighlight(editedView, editedHighlights, -1, -1);
+            for (const auto& model : models) {
+              setActiveHighlight(model.view, model.highlights, -1, -1);
+            }
+            setActiveHighlight(chandraView, {}, -1, -1);
+          };
     const auto showCrop = [this, crop](const QRect& box) {
       const QRect region = box.adjusted(-30, -20, 30, 20).intersected(pageImage.rect());
       if (region.isEmpty()) {
@@ -1802,10 +1846,10 @@ class Editor::Impl {
             });
     connect(
         list, &QListWidget::currentRowChanged, dialog,
-        [this, issues, models, editedText, chandraReadings, chandraRanges, chandraLineEndWords, chandraView, editedView,
-         chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, crop, currentOutput, suggestion, readings,
-         readingsModel, text, chandraButton, unresolved, resetReview, clearTextSelection, setSourceReading, showCrop,
-         updateApply](int row) {
+        [this, issues, models, editedText, editedHighlights, chandraReadings, chandraRanges, chandraLineEndWords,
+         chandraView, editedView, chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, crop, currentOutput,
+         suggestion, readings, readingsModel, text, chandraButton, unresolved, resetReview, clearTextSelection,
+         setActiveHighlight, setSourceReading, showCrop, updateApply](int row) {
           const QSignalBlocker guard(editedView);
           resetReview(false);
           text->setEnabled(true);
@@ -1840,6 +1884,7 @@ class Editor::Impl {
           outputCursor.setPosition(editedText.ranges[issue.outputIndex + issue.outputCount - 1].second,
                                    QTextCursor::KeepAnchor);
           editedView->setTextCursor(outputCursor);
+          setActiveHighlight(editedView, editedHighlights, outputCursor.selectionStart(), outputCursor.selectionEnd());
           int chandraStart = issue.chandraStart;
           int chandraEnd = issue.chandraEnd;
           if (chandraStart < 0 && issue.outputIndex < chandraRanges.size()) {
@@ -1851,6 +1896,7 @@ class Editor::Impl {
             cursor.setPosition(chandraStart);
             cursor.setPosition(chandraEnd, QTextCursor::KeepAnchor);
             chandraView->setTextCursor(cursor);
+            setActiveHighlight(chandraView, {}, chandraStart, chandraEnd);
           } else if (chandraView && chandraCurrent && outputCurrent) {
             chandraStatusLabel->setText(chandraStatus + QLatin1Char(' ')
                                         + tr("Could not locate this selection unambiguously in Chandra."));
@@ -1873,6 +1919,8 @@ class Editor::Impl {
               cursor.setPosition(model.text.ranges[lineEnd->first].first);
               cursor.setPosition(model.text.ranges[lineEnd->last].second, QTextCursor::KeepAnchor);
               model.view->setTextCursor(cursor);
+              setActiveHighlight(model.view, model.highlights, model.text.ranges[lineEnd->first].first,
+                                 model.text.ranges[lineEnd->last].second);
               continue;
             }
             const auto match = comparisonMatch(editedText, model.text, issue.outputIndex, issue.outputCount);
@@ -1903,6 +1951,7 @@ class Editor::Impl {
               cursor.setPosition(start);
               cursor.setPosition(end, QTextCursor::KeepAnchor);
               model.view->setTextCursor(cursor);
+              setActiveHighlight(model.view, model.highlights, start, end);
               if (!unambiguous && !joinedPart) {
                 unmatchedSources.append(model.name);
               }

@@ -1043,13 +1043,19 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   auto* suggestion = dialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
   auto* correction = dialog->findChild<QLineEdit*>(QStringLiteral("documentOcrReviewCorrection"));
   auto* selectedOutput = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
+  auto* tesseractView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareTesseract"));
   auto* tesseractButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseTesseract"));
-  QVERIFY(issues && readings && suggestion && correction && selectedOutput && tesseractButton && issues->currentItem());
+  QVERIFY(issues && readings && suggestion && correction && selectedOutput && tesseractView && tesseractButton
+          && issues->currentItem());
   QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
   QCOMPARE(correction->text(), QStringLiteral("500 C."));
   QCOMPARE(tesseractButton->text(), QStringLiteral("500 C. (Ctrl+1)"));
   QVERIFY(selectedOutput->textCursor().hasSelection());
-  QCOMPARE(selectedOutput->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#a8dda8"));
+  QVERIFY(tesseractView->textCursor().hasSelection());
+  QCOMPARE(selectedOutput->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
+  QCOMPARE(tesseractView->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
+  QVERIFY(!tesseractView->extraSelections().isEmpty());
+  QCOMPARE(tesseractView->extraSelections().last().format.background().color().name(), QStringLiteral("#267a35"));
   auto* greekButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrGreekSymbols"));
   auto* mathButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrMathSymbols"));
   auto* unitsButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrUnitSymbols"));
@@ -2430,11 +2436,14 @@ void TestUxQt::testDocumentOcrComparisonUsesGeometry() {
   const auto highlighted = [](const QPlainTextEdit* view) {
     QStringList result;
     for (const auto& selection : view->extraSelections()) {
-      result.append(selection.cursor.selectedText());
+      if (selection.format.background().color().name() == QStringLiteral("#fff0a8")) {
+        result.append(selection.cursor.selectedText());
+      }
     }
     return result;
   };
   QVERIFY(highlighted(originalView).isEmpty());
+  QCOMPARE(originalView->extraSelections().last().format.background().color().name(), QStringLiteral("#267a35"));
   QCOMPARE(highlighted(alternativeView), (QStringList{QStringLiteral("spell1ng"), QStringLiteral("join"),
                                                       QStringLiteral("ed"), QStringLiteral("moved")}));
   QCOMPARE(highlighted(editedView),
@@ -2478,9 +2487,19 @@ void TestUxQt::testDocumentOcrComparisonLargePage() {
   auto* alternativeView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
   QVERIFY(originalView && alternativeView);
   QVERIFY(!dialog->findChild<QLabel*>(QStringLiteral("documentOcrComparisonWarning")));
-  QCOMPARE(originalView->extraSelections().size(), 0);
-  QCOMPARE(alternativeView->extraSelections().size(), 1);
-  QCOMPARE(alternativeView->extraSelections().first().cursor.selectedText(), QStringLiteral("different"));
+  const auto highlightedYellow = [](const QPlainTextEdit* view) {
+    QStringList result;
+    for (const auto& selection : view->extraSelections()) {
+      if (selection.format.background().color().name() == QStringLiteral("#fff0a8")) {
+        result.append(selection.cursor.selectedText());
+      }
+    }
+    return result;
+  };
+  QVERIFY(highlightedYellow(originalView).isEmpty());
+  QCOMPARE(originalView->extraSelections().last().format.background().color().name(), QStringLiteral("#267a35"));
+  QCOMPARE(highlightedYellow(alternativeView), QStringList{QStringLiteral("different")});
+  QCOMPARE(alternativeView->extraSelections().last().format.background().color().name(), QStringLiteral("#267a35"));
 }
 
 void TestUxQt::testDocumentOcrConfirmationAndBatchActions() {
