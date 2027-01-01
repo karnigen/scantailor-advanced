@@ -2365,7 +2365,7 @@ void TestUxQt::testDocumentOcrAddsAlternativeTextToOutput() {
   page.modelResults.emplace(QStringLiteral("pero"), pero);
   OcrModelResult tesseract = pero;
   tesseract.model = QStringLiteral("tesseract");
-  tesseract.paragraphs[0].lines[0].words.append({QStringLiteral("->α"), QRect(90, 10, 40, 20)});
+  tesseract.paragraphs[0].lines[0].words.append({QStringLiteral("->α"), QRect(90, 24, 40, 8)});
   page.paragraphs = tesseract.paragraphs;
   page.modelResults.emplace(QStringLiteral("tesseract"), tesseract);
 
@@ -2400,6 +2400,7 @@ void TestUxQt::testDocumentOcrAddsAlternativeTextToOutput() {
   QCOMPARE(page.textAdditions.first().sourceModel, QStringLiteral("tesseract"));
   QCOMPARE(page.textAdditions.first().outputModel, QStringLiteral("pero"));
   QCOMPARE(page.textAdditions.first().text, QStringLiteral("alpha"));
+  QCOMPARE(page.textAdditions.first().box.height(), 8);
   const OcrModelResult& unchangedTesseract = page.modelResults.at(QStringLiteral("tesseract"));
   QCOMPARE(unchangedTesseract.paragraphs[0].lines[0].words[1].text, QStringLiteral("->α"));
   const OcrModelResult& unchangedPero = page.modelResults.at(QStringLiteral("pero"));
@@ -2410,12 +2411,14 @@ void TestUxQt::testDocumentOcrAddsAlternativeTextToOutput() {
   QVERIFY(!addedOutput[0].lines.isEmpty());
   QCOMPARE(addedOutput[0].lines[0].words.size(), 2);
   QCOMPARE(addedOutput[0].lines[0].words[1].text, QStringLiteral("alpha"));
+  QCOMPARE(addedOutput[0].lines[0].words[1].box.height(), 20);
 
   QDomDocument document;
   document.appendChild(toXml(page, document));
   auto restored = fromXml(document.documentElement());
   QVERIFY(restored);
   QCOMPARE(restored->textAdditions.size(), 1);
+  QCOMPARE(restored->textAdditions.first().box.height(), 8);
   QVERIFY(restored->outputModel && *restored->outputModel == OutputModel::Pero);
   QVERIFY(restored->modelResults.find(QStringLiteral("pero")) != restored->modelResults.end());
   const OcrModelResult& restoredPero = restored->modelResults.at(QStringLiteral("pero"));

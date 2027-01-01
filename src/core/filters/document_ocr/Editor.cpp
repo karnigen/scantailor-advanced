@@ -1581,9 +1581,9 @@ class Editor::Impl {
       int chandraStart = -1;
       int chandraEnd = -1;
       IssueReview review = IssueReview::Informational;
-      QString sourceModel;
-      QString sourceText;
-      QSize sourceRasterSize;
+      QString sourceModel{};
+      QString sourceText{};
+      QSize sourceRasterSize{};
     };
     QList<WordPosition> positions;
     const auto& output = outputParagraphs(page);
@@ -1983,13 +1983,12 @@ class Editor::Impl {
     auto* apply = new QPushButton(tr("Approve current output text (Ctrl+Enter)"), dialog);
     apply->setObjectName(QStringLiteral("documentOcrApplyConsensus"));
     actions->addWidget(apply);
-    auto* additionActions = new QHBoxLayout;
-    layout->addLayout(additionActions);
     auto* addOutput = new QPushButton(tr("Add to selected output"), dialog);
     addOutput->setObjectName(QStringLiteral("documentOcrAddOutputText"));
     addOutput->setToolTip(tr("Add this OCR-only text and its detected box to the selected PDF output."));
-    additionActions->addWidget(addOutput);
-    additionActions->addStretch();
+    addOutput->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    addOutput->setMaximumWidth(220);
+    actions->addWidget(addOutput);
     auto* omit = new QPushButton(tr("Exclude from PDF"), dialog);
     omit->setObjectName(QStringLiteral("documentOcrOmit"));
     omit->setToolTip(tr("Exclude this text from the PDF; it remains marked in the review list so you can restore it."));
@@ -2044,7 +2043,7 @@ class Editor::Impl {
           = editable ? editedText.words.mid(issues[std::size_t(row)].outputIndex, issues[std::size_t(row)].outputCount)
                            .join(QLatin1Char(' '))
                      : QString();
-      apply->setText(editable && !value.isEmpty() && value != current || replaceGroup
+      apply->setText((editable && !value.isEmpty() && value != current) || replaceGroup
                          ? tr("Apply correction to PDF (Ctrl+Enter)")
                          : tr("Approve current output text (Ctrl+Enter)"));
       omit->setEnabled(editable);

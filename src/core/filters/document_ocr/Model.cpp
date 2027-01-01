@@ -985,6 +985,25 @@ OutputModel outputModelForPage(const Page& page) {
 namespace {
 QByteArray outputGeometryKey(const Page& page);
 
+int typicalWordHeight(const Line& line) {
+  std::vector<int> heights;
+  for (const Word& word : line.words) {
+    if (!word.text.isEmpty() && !word.box.isEmpty()) {
+      heights.push_back(word.box.height());
+    }
+  }
+  if (heights.empty()) {
+    return 0;
+  }
+  const auto middle = heights.begin() + heights.size() / 2;
+  std::nth_element(heights.begin(), middle, heights.end());
+  int height = *middle;
+  if (heights.size() % 2 == 0) {
+    height = (*std::max_element(heights.begin(), middle) + height + 1) / 2;
+  }
+  return height;
+}
+
 void appendOutputAddition(QList<Paragraph>& paragraphs, const QString& text, const QRect& box) {
   int bestParagraph = -1;
   int bestLine = -1;
@@ -1006,15 +1025,21 @@ void appendOutputAddition(QList<Paragraph>& paragraphs, const QString& text, con
   }
   if (bestParagraph >= 0) {
     Line& line = paragraphs[bestParagraph].lines[bestLine];
+    QRect outputBox = box;
+    const int height = std::max(outputBox.height(), typicalWordHeight(line));
+    if (height > outputBox.height()) {
+      outputBox.setY(outputBox.bottom() - height + 1);
+      outputBox.setHeight(height);
+    }
     const QRect previousBox = line.box;
     const auto position = std::upper_bound(line.words.begin(), line.words.end(), box.left(),
                                            [](const int left, const Word& word) { return left < word.box.left(); });
-    line.words.insert(int(position - line.words.begin()), Word{text, box});
-    const QRect expandedBox = previousBox.united(box);
+    line.words.insert(int(position - line.words.begin()), Word{text, outputBox});
+    const QRect expandedBox = previousBox.united(outputBox);
     line.intercept
         += previousBox.bottom() - expandedBox.bottom() + line.slope * (expandedBox.left() - previousBox.left());
     line.box = expandedBox;
-    paragraphs[bestParagraph].box |= box;
+    paragraphs[bestParagraph].box |= outputBox;
     return;
   }
 
