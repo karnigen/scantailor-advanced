@@ -17,6 +17,7 @@
 #include <QHBoxLayout>
 #include <QImage>
 #include <QInputDialog>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -52,6 +53,26 @@
 
 namespace document_ocr {
 namespace {
+class ClickableLabel : public QLabel {
+ public:
+  using QLabel::QLabel;
+
+  void setClickHandler(std::function<void()> handler) { m_clickHandler = std::move(handler); }
+
+ protected:
+  void mousePressEvent(QMouseEvent* event) override {
+    if (event->button() == Qt::LeftButton && m_clickHandler) {
+      m_clickHandler();
+      event->accept();
+      return;
+    }
+    QLabel::mousePressEvent(event);
+  }
+
+ private:
+  std::function<void()> m_clickHandler;
+};
+
 class PageView : public QGraphicsView {
  public:
   PageView() {
@@ -679,6 +700,13 @@ class Editor::Impl {
                      tr("Compare available OCR results with the selected output and review differences."),
                      [this] { compareResults(); });
     compare->setObjectName(QStringLiteral("documentOcrCompareResults"));
+    compare->setToolTip(
+        tr("Compare available OCR results with the selected output and review differences "
+           "(Ctrl+Shift+C)."));
+    auto* compareShortcut = new QShortcut(QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_C), &owner);
+    compareShortcut->setObjectName(QStringLiteral("documentOcrCompareShortcut"));
+    compareShortcut->setContext(Qt::WindowShortcut);
+    connect(compareShortcut, &QShortcut::activated, compare, &QPushButton::click);
     controls->addStretch();
     connect(modelSelector, &QComboBox::currentIndexChanged, &owner, [this](const int index) {
       if (index < 0) {
@@ -1572,9 +1600,10 @@ class Editor::Impl {
         }
       });
     }
-    auto* crop = new QLabel(dialog);
+    auto* crop = new ClickableLabel(dialog);
     crop->setObjectName(QStringLiteral("documentOcrReviewCrop"));
     crop->setAlignment(Qt::AlignCenter);
+    crop->setAccessibleName(tr("Selected scan crop"));
     layout->addWidget(crop);
     auto* currentOutput = new QLabel(dialog);
     currentOutput->setObjectName(QStringLiteral("documentOcrReviewCurrentOutput"));
@@ -1810,12 +1839,60 @@ class Editor::Impl {
     const auto showCrop = [this, crop](const QRect& box) {
       const QRect region = box.adjusted(-30, -20, 30, 20).intersected(pageImage.rect());
       if (region.isEmpty()) {
+        crop->setProperty("cropBox", QRect());
+        crop->setCursor(Qt::ArrowCursor);
         crop->setText(tr("The scan crop is unavailable."));
       } else {
+        crop->setProperty("cropBox", box);
+        crop->setCursor(Qt::PointingHandCursor);
+        crop->setToolTip(tr("Click to view a larger scan context."));
         crop->setPixmap(
             QPixmap::fromImage(pageImage.copy(region)).scaled(500, 100, Qt::KeepAspectRatio, Qt::SmoothTransformation));
       }
     };
+    crop->setClickHandler([this, dialog, crop, currentOutput] {
+      const QRect box = crop->property("cropBox").toRect();
+      if (box.isEmpty() || crop->pixmap(Qt::ReturnByValue).isNull()) {
+        return;
+      }
+      const int marginX = std::max(80, box.width() * 2);
+      const int marginY = std::max(50, box.height() * 2);
+      const QRect region = box.adjusted(-marginX, -marginY, marginX, marginY).intersected(pageImage.rect());
+      if (region.isEmpty()) {
+        return;
+      }
+
+      auto* contextDialog = new QDialog(dialog, Qt::Popup);
+      contextDialog->setObjectName(QStringLiteral("documentOcrReviewContextPopup"));
+      contextDialog->setWindowTitle(tr("Larger scan context"));
+      contextDialog->setAttribute(Qt::WA_DeleteOnClose);
+      auto* contextLayout = new QVBoxLayout(contextDialog);
+      auto* contextImage = new QLabel(contextDialog);
+      contextImage->setObjectName(QStringLiteral("documentOcrReviewContextImage"));
+      contextImage->setAlignment(Qt::AlignCenter);
+      QSize maximumSize(1200, 700);
+      if (const QScreen* screen = contextDialog->screen()) {
+        const QSize available = screen->availableGeometry().size();
+        maximumSize = QSize(std::min(maximumSize.width(), available.width() * 4 / 5),
+                            std::min(maximumSize.height(), available.height() * 4 / 5));
+      }
+      contextImage->setPixmap(QPixmap::fromImage(pageImage.copy(region))
+                                  .scaled(maximumSize, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+      contextLayout->addWidget(contextImage);
+      auto* caption
+          = new QLabel(tr("%1 — click outside or press Esc to close.").arg(currentOutput->text()), contextDialog);
+      caption->setAlignment(Qt::AlignCenter);
+      contextLayout->addWidget(caption);
+      contextDialog->adjustSize();
+      QPoint position = dialog->mapToGlobal(dialog->rect().center()) - contextDialog->rect().center();
+      if (const QScreen* screen = contextDialog->screen()) {
+        const QRect available = screen->availableGeometry();
+        position.setX(std::clamp(position.x(), available.left(), available.right() - contextDialog->width() + 1));
+        position.setY(std::clamp(position.y(), available.top(), available.bottom() - contextDialog->height() + 1));
+      }
+      contextDialog->move(position);
+      contextDialog->show();
+    });
     connect(editedView, &QPlainTextEdit::selectionChanged, dialog,
             [this, editedView, list, outputCurrent, text, crop, currentOutput, suggestion, selectedGroup, resetReview,
              showCrop, updateApply] {

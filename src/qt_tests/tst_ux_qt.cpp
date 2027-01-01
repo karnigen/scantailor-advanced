@@ -69,6 +69,7 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QSplitter>
@@ -1033,9 +1034,25 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QCOMPARE(file.write(markdown.toUtf8()), qint64(markdown.toUtf8().size()));
   file.close();
 
-  document_ocr::Editor editor;
+  QWidget host;
+  auto* hostLayout = new QHBoxLayout(&host);
+  auto* leftPanel = new QWidget;
+  leftPanel->setFocusPolicy(Qt::StrongFocus);
+  hostLayout->addWidget(leftPanel);
+  document_ocr::Editor editor(&host);
+  hostLayout->addWidget(&editor);
   editor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
-  editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* compare = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
+  auto* compareShortcut = editor.findChild<QShortcut*>(QStringLiteral("documentOcrCompareShortcut"));
+  QVERIFY(compare && compareShortcut);
+  QCOMPARE(compareShortcut->key(), QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_C));
+  QCOMPARE(compareShortcut->context(), Qt::WindowShortcut);
+  host.show();
+  host.activateWindow();
+  QTRY_VERIFY(host.isActiveWindow());
+  leftPanel->setFocus();
+  QTRY_VERIFY(leftPanel->hasFocus());
+  QTest::keyClick(leftPanel, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
   auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
   QVERIFY(dialog);
   auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
@@ -1056,6 +1073,15 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QCOMPARE(tesseractView->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
   QVERIFY(!tesseractView->extraSelections().isEmpty());
   QCOMPARE(tesseractView->extraSelections().last().format.background().color().name(), QStringLiteral("#267a35"));
+  auto* crop = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCrop"));
+  QVERIFY(crop && !crop->pixmap(Qt::ReturnByValue).isNull());
+  QTest::mouseClick(crop, Qt::LeftButton);
+  auto* contextPopup = dialog->findChild<QDialog*>(QStringLiteral("documentOcrReviewContextPopup"));
+  auto* contextImage
+      = contextPopup ? contextPopup->findChild<QLabel*>(QStringLiteral("documentOcrReviewContextImage")) : nullptr;
+  QVERIFY(contextPopup && contextPopup->isVisible() && contextImage);
+  QVERIFY(contextImage->pixmap(Qt::ReturnByValue).width() > crop->pixmap(Qt::ReturnByValue).width());
+  contextPopup->close();
   auto* greekButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrGreekSymbols"));
   auto* mathButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrMathSymbols"));
   auto* unitsButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrUnitSymbols"));
