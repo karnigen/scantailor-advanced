@@ -1011,7 +1011,7 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
                                              {"teplot", QRect(65, 5, 40, 20)},
                                              {"500", QRect(110, 5, 30, 20)},
                                              {"C.", QRect(142, 5, 10, 20)},
-                                             {"Výhodou", QRect(160, 5, 50, 20)}}});
+                                             {"Preměna", QRect(160, 5, 50, 20)}}});
   document_ocr::Page page;
   page.geometryKey = geometry;
   page.paragraphs = {paragraph};
@@ -1025,7 +1025,7 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   joinedWords[3] = {QStringLiteral("500°C."), QRect(110, 5, 42, 20)};
   joinedWords.removeAt(4);
   page.modelResults.emplace(QStringLiteral("doctr"), joined);
-  const QString markdown = QStringLiteral("páru do teplot 500°C. Výhodou");
+  const QString markdown = QStringLiteral("páru do teplot 500°C. Preměna");
   document_ocr::OcrModelResult chandra;
   chandra.geometryKey = geometry;
   chandra.markdown = markdown;

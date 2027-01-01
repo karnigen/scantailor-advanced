@@ -200,12 +200,20 @@ class PageView : public QGraphicsView {
             }
             QFont font = painter->font();
             font.setPixelSize(std::max(1, qRound(box.height() * 0.8)));
-            const qreal naturalWidth = QFontMetricsF(font).horizontalAdvance(word.text);
-            if (naturalWidth > box.width() && naturalWidth > 0) {
-              font.setStretch(std::clamp(qRound(100 * box.width() / naturalWidth), 25, 100));
+            const QFontMetricsF metrics(font);
+            const qreal naturalWidth = metrics.horizontalAdvance(word.text);
+            if (naturalWidth <= 0) {
+              continue;
             }
             painter->setFont(font);
-            painter->drawText(box, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, word.text);
+            const qreal availableWidth = std::max(1.0, box.width() - 1.0);
+            const qreal horizontalScale = naturalWidth > availableWidth ? availableWidth / naturalWidth : 1.0;
+            const qreal baseline = box.top() + (box.height() - metrics.height()) / 2 + metrics.ascent();
+            painter->save();
+            painter->translate(box.left(), baseline);
+            painter->scale(horizontalScale, 1.0);
+            painter->drawText(QPointF(), word.text);
+            painter->restore();
           }
         }
       }
