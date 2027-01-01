@@ -9,6 +9,7 @@
 #include <QColor>
 #include <QColorDialog>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -82,6 +83,13 @@ class ClickableLabel : public QLabel {
   std::function<void()> m_clickHandler;
 };
 
+struct CompareTarget {
+  QString model;
+  QString text;
+  QRect box;
+  QSize rasterSize;
+};
+
 class PageView : public QGraphicsView {
  public:
   PageView() {
@@ -115,15 +123,20 @@ class PageView : public QGraphicsView {
     return true;
   }
 
-  void setParagraphs(const QList<Paragraph>* paragraphs, const QSize& rasterSize, const bool stale) {
+  void setParagraphs(const QList<Paragraph>* paragraphs,
+                     const QString& model,
+                     const QSize& rasterSize,
+                     const bool stale) {
     m_paragraphs = paragraphs;
+    m_ocrModel = model;
     m_ocrRasterSize = rasterSize;
     m_stale = stale;
     viewport()->update();
   }
 
-  void setOutputText(QList<Paragraph> paragraphs, const QSize& rasterSize) {
+  void setOutputText(QList<Paragraph> paragraphs, const QString& model, const QSize& rasterSize) {
     m_outputText = std::move(paragraphs);
+    m_outputModel = model;
     m_outputRasterSize = rasterSize;
     viewport()->update();
   }
@@ -163,6 +176,7 @@ class PageView : public QGraphicsView {
   int line = -1;
   int word = -1;
   std::function<void(int, int, int)> selected;
+  std::function<void(const CompareTarget&)> compareWord;
 
  protected:
   void drawForeground(QPainter* painter, const QRectF& exposed) override {
@@ -292,6 +306,50 @@ class PageView : public QGraphicsView {
     }
   }
 
+  void contextMenuEvent(QContextMenuEvent* event) override {
+    const QPointF point = mapToScene(event->pos());
+    std::optional<CompareTarget> target = outputTextWordAt(point);
+    int selectedParagraph = -1;
+    int selectedLine = -1;
+    int selectedWord = -1;
+    if (!target && m_paragraphs && !m_stale) {
+      for (int p = 0; p < m_paragraphs->size() && !target; ++p) {
+        const Paragraph& paragraph = m_paragraphs->at(p);
+        for (int l = 0; l < paragraph.lines.size() && !target; ++l) {
+          const Line& line = paragraph.lines[l];
+          for (int w = 0; w < line.words.size(); ++w) {
+            const Word& word = line.words[w];
+            if (scaledBox(word.box).contains(point.toPoint())) {
+              target = CompareTarget{m_ocrModel, word.text, word.box, m_ocrRasterSize};
+              selectedParagraph = p;
+              selectedLine = l;
+              selectedWord = w;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (!target) {
+      QGraphicsView::contextMenuEvent(event);
+      return;
+    }
+    if (selectedParagraph >= 0 && selected) {
+      selected(selectedParagraph, selectedLine, selectedWord);
+    }
+    QMenu menu(this);
+    menu.setObjectName(QStringLiteral("documentOcrWordContextMenu"));
+    auto* inspect = menu.addAction(Editor::tr("Compare this word across OCR…"));
+    inspect->setObjectName(QStringLiteral("documentOcrCompareSelectedWord"));
+    connect(inspect, &QAction::triggered, &menu, [this, target] {
+      if (compareWord) {
+        compareWord(*target);
+      }
+    });
+    menu.exec(event->globalPos());
+    event->accept();
+  }
+
   void resizeEvent(QResizeEvent* event) override {
     QGraphicsView::resizeEvent(event);
     if (m_fit) {
@@ -329,9 +387,29 @@ class PageView : public QGraphicsView {
     return false;
   }
 
+  std::optional<CompareTarget> outputTextWordAt(const QPointF& point) const {
+    if (!m_outputTextVisible) {
+      return std::nullopt;
+    }
+    for (const Paragraph& paragraph : m_outputText) {
+      for (const Line& line : paragraph.lines) {
+        for (const Word& word : line.words) {
+          QRect box(scaleRectForRaster(word.box, m_outputRasterSize, m_currentRasterSize));
+          box.translate(outputTextOffsetInScene().toPoint());
+          if (box.contains(point.toPoint())) {
+            return CompareTarget{m_outputModel, word.text, word.box, m_outputRasterSize};
+          }
+        }
+      }
+    }
+    return std::nullopt;
+  }
+
   QGraphicsPixmapItem* m_imageItem = nullptr;
   const QList<Paragraph>* m_paragraphs = nullptr;
   QList<Paragraph> m_outputText;
+  QString m_ocrModel;
+  QString m_outputModel;
   QSize m_outputRasterSize;
   QColor m_outputTextColor{Qt::blue};
   qreal m_outputTextOpacity = 0.65;
@@ -812,6 +890,7 @@ class Editor::Impl {
     words->setHeaderLabel(tr("Lines and words"));
     words->setAccessibleName(tr("Recognized text"));
     words->setToolTip(tr("Select a line or word to inspect its location."));
+    words->setContextMenuPolicy(Qt::CustomContextMenu);
     words->setMinimumHeight(120);
     editWord = button(section, tr("Correct word…"), tr("Edit the selected OCR word."), [this] { correctWord(); });
     editWord->setObjectName(QStringLiteral("documentOcrCorrectWord"));
@@ -905,6 +984,34 @@ class Editor::Impl {
       view->word = item && item->parent() ? item->parent()->indexOfChild(item) : -1;
       refresh();
     });
+    connect(words, &QTreeWidget::customContextMenuRequested, &owner, [this](const QPoint& point) {
+      QTreeWidgetItem* item = words->itemAt(point);
+      if (!item || !item->parent()) {
+        return;
+      }
+      words->setCurrentItem(item);
+      const int paragraph = paragraphs->currentIndex();
+      const int line = words->indexOfTopLevelItem(item->parent());
+      const int word = item->parent()->indexOfChild(item);
+      const QList<Paragraph>& visible = activeParagraphs();
+      if (paragraph < 0 || paragraph >= visible.size() || line < 0 || line >= visible[paragraph].lines.size()
+          || word < 0 || word >= visible[paragraph].lines[line].words.size()) {
+        return;
+      }
+      const Word& targetWord = visible[paragraph].lines[line].words[word];
+      const auto result = page.modelResults.find(activeModel);
+      const QSize rasterSize = result != page.modelResults.end() && !result->second.rasterSize.isEmpty()
+                                   ? result->second.rasterSize
+                               : !page.rasterSize.isEmpty() ? page.rasterSize
+                                                            : pageImage.size();
+      const CompareTarget target{activeModel, targetWord.text, targetWord.box, rasterSize};
+      QMenu menu(&owner);
+      menu.setObjectName(QStringLiteral("documentOcrWordContextMenu"));
+      auto* inspect = menu.addAction(tr("Compare this word across OCR…"));
+      inspect->setObjectName(QStringLiteral("documentOcrCompareSelectedWord"));
+      connect(inspect, &QAction::triggered, &menu, [this, target] { inspectWord(target); });
+      menu.exec(words->viewport()->mapToGlobal(point));
+    });
     connect(words, &QTreeWidget::itemActivated, &owner, [this](QTreeWidgetItem* item) {
       if (item->parent()) {
         correctWord();
@@ -918,6 +1025,7 @@ class Editor::Impl {
         words->scrollToItem(words->currentItem());
       }
     };
+    view->compareWord = [this](const CompareTarget& target) { inspectWord(target); };
     updateOutputOverlayColorButton();
     refreshOutputTextOverlay();
     refresh();
@@ -1136,7 +1244,7 @@ class Editor::Impl {
     } else if (activeModel == QStringLiteral("tesseract") && !page.paragraphs.isEmpty()) {
       stale = page.geometryKey != geometryKey;
     }
-    view->setParagraphs(&visible, rasterSize, stale);
+    view->setParagraphs(&visible, activeModel, rasterSize, stale);
     refreshOutputTextOverlay();
     const QSignalBlocker guard(paragraphs);
     paragraphs->clear();
@@ -1211,7 +1319,7 @@ class Editor::Impl {
     outputOverlayColorButton->setEnabled(available);
     outputOverlayResetButton->setEnabled(available);
     outputOverlayOpacitySlider->setEnabled(available);
-    view->setOutputText(std::move(outputText), rasterSize);
+    view->setOutputText(std::move(outputText), outputModel, rasterSize);
     view->setOutputTextStyle(outputOverlayColor, outputOverlayOpacitySlider->value() / 100.0);
     view->setOutputTextVisible(available && outputOverlayToggle->isChecked());
   }
@@ -1352,11 +1460,18 @@ class Editor::Impl {
     return ambiguous ? std::nullopt : best;
   }
 
+  void inspectWord(const CompareTarget& target) {
+    if (!target.model.isEmpty() && !target.box.isEmpty() && !target.text.isEmpty()) {
+      compareResults(-2, {}, {}, false, -1, target);
+    }
+  }
+
   void compareResults(int reviewAfter = -2,
                       const QByteArray& previousGeometry = {},
                       const QByteArray& previousColumns = {},
                       bool edited = false,
-                      int focusCorrection = -1) {
+                      int focusCorrection = -1,
+                      const std::optional<CompareTarget>& target = std::nullopt) {
     auto* dialog = new QDialog(&owner);
     dialog->setObjectName(QStringLiteral("documentOcrComparisonDialog"));
     dialog->setWindowTitle(tr("Compare OCR results"));
@@ -1584,6 +1699,7 @@ class Editor::Impl {
       QString sourceModel{};
       QString sourceText{};
       QSize sourceRasterSize{};
+      bool manualInspection = false;
     };
     QList<WordPosition> positions;
     const auto& output = outputParagraphs(page);
@@ -1604,6 +1720,11 @@ class Editor::Impl {
     const auto outputOriginal = page.modelResults.find(outputModel);
     const QByteArray outputGeometry
         = outputOriginal != page.modelResults.end() ? outputOriginal->second.geometryKey : page.geometryKey;
+    const QSize outputRasterSize
+        = outputOriginal != page.modelResults.end() && !outputOriginal->second.rasterSize.isEmpty()
+              ? outputOriginal->second.rasterSize
+          : !page.rasterSize.isEmpty() ? page.rasterSize
+                                       : pageImage.size();
     const bool outputCurrent = !page.stale && !geometryKey.isEmpty() && outputGeometry == geometryKey;
     const QString displayedChandra = chandraView ? chandraView->toPlainText() : QString();
     QList<QPair<int, int>> chandraRanges;
@@ -1761,6 +1882,77 @@ class Editor::Impl {
         issues.push_back({{}, -1, correction.box, tr("Omitted from output: %1").arg(correction.text), index});
       }
     }
+    int targetRow = -1;
+    if (target) {
+      const QSize sourceSize = target->rasterSize.isEmpty() ? pageImage.size() : target->rasterSize;
+      const QRect targetOutputBox = scaleRectForRaster(target->box, sourceSize, outputRasterSize);
+      int outputIndex = -1;
+      double bestOutputOverlap = 0.35;
+      bool ambiguousOutput = false;
+      for (int i = 0; i < editedText.boxes.size(); ++i) {
+        const double overlap = overlapRatio(targetOutputBox, editedText.boxes[i]);
+        if (overlap > bestOutputOverlap + 1e-6) {
+          bestOutputOverlap = overlap;
+          outputIndex = i;
+          ambiguousOutput = false;
+        } else if (outputIndex >= 0 && std::abs(overlap - bestOutputOverlap) < 1e-6) {
+          ambiguousOutput = true;
+        }
+      }
+      if (ambiguousOutput) {
+        outputIndex = -1;
+      }
+      if (outputIndex >= 0) {
+        for (int i = 0; i < int(issues.size()); ++i) {
+          const Issue& issue = issues[std::size_t(i)];
+          if (issue.outputIndex >= 0 && outputIndex >= issue.outputIndex
+              && outputIndex < issue.outputIndex + issue.outputCount) {
+            targetRow = i;
+            break;
+          }
+        }
+        if (targetRow < 0 && outputIndex < positions.size()) {
+          Issue inspection{positions[outputIndex], outputIndex, editedText.boxes[outputIndex],
+                           tr("Manual inspection: %1").arg(editedText.words[outputIndex])};
+          inspection.manualInspection = true;
+          issues.push_back(std::move(inspection));
+          targetRow = int(issues.size()) - 1;
+        }
+      }
+      if (targetRow < 0) {
+        const QRect targetImageBox = scaleRectForRaster(target->box, sourceSize, pageImage.size());
+        double bestSourceOverlap = 0.35;
+        bool ambiguousSource = false;
+        for (int i = 0; i < int(issues.size()); ++i) {
+          const Issue& issue = issues[std::size_t(i)];
+          if (issue.sourceModel != target->model || issue.sourceText != target->text) {
+            continue;
+          }
+          const QSize issueSize = issue.sourceRasterSize.isEmpty() ? sourceSize : issue.sourceRasterSize;
+          const QRect issueImageBox = scaleRectForRaster(issue.box, issueSize, pageImage.size());
+          const double overlap = overlapRatio(targetImageBox, issueImageBox);
+          if (overlap > bestSourceOverlap + 1e-6) {
+            bestSourceOverlap = overlap;
+            targetRow = i;
+            ambiguousSource = false;
+          } else if (targetRow >= 0 && std::abs(overlap - bestSourceOverlap) < 1e-6) {
+            ambiguousSource = true;
+          }
+        }
+        if (ambiguousSource) {
+          targetRow = -1;
+        }
+        if (targetRow < 0) {
+          Issue inspection{{}, -1, target->box, tr("Manual inspection (%1): %2").arg(target->model, target->text)};
+          inspection.sourceModel = target->model;
+          inspection.sourceText = target->text;
+          inspection.sourceRasterSize = sourceSize;
+          inspection.manualInspection = true;
+          issues.push_back(std::move(inspection));
+          targetRow = int(issues.size()) - 1;
+        }
+      }
+    }
     std::optional<ComparisonReview> review;
     const auto savedChandra = page.modelResults.find(QStringLiteral("chandra"));
     const bool chandraUnverified = !chandraCurrent && savedChandra != page.modelResults.end()
@@ -1770,6 +1962,8 @@ class Editor::Impl {
                                        [](const Issue& issue) { return issue.review == IssueReview::Pending; });
     const auto approved = std::count_if(issues.cbegin(), issues.cend(),
                                         [](const Issue& issue) { return issue.review == IssueReview::Approved; });
+    const auto potentialDifferences
+        = std::count_if(issues.cbegin(), issues.cend(), [](const Issue& issue) { return !issue.manualInspection; });
     if (outputCurrent && comparedAlternative && !tooLarge && !chandraUnverified
         && comparisonReviewStatus(page) != ComparisonReviewStatus::Unavailable) {
       review = ComparisonReview{geometryKey, outputModel, int(pending)};
@@ -1809,7 +2003,7 @@ class Editor::Impl {
                                : !comparedAlternative && issues.empty()
                                    ? tr("Fewer than two current OCR results are available for comparison.")
                                    : tr("Potential differences on this page: %1  |  Approved: %2  |  To review: %3")
-                                         .arg(issues.size())
+                                         .arg(potentialDifferences)
                                          .arg(approved)
                                          .arg(pending),
                                dialog);
@@ -2185,9 +2379,9 @@ class Editor::Impl {
     connect(
         list, &QListWidget::currentRowChanged, dialog,
         [this, issues, models, editedText, editedHighlights, chandraReadings, chandraRanges, chandraLineEndWords,
-         chandraView, editedView, chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, crop, currentOutput,
-         suggestion, readings, readingsModel, text, chandraButton, unresolved, resetReview, clearTextSelection,
-         setActiveHighlight, setSourceReading, showCrop, updateApply](int row) {
+         chandraView, editedView, chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, outputRasterSize,
+         crop, currentOutput, suggestion, readings, readingsModel, text, chandraButton, unresolved, resetReview,
+         clearTextSelection, setActiveHighlight, setSourceReading, showCrop, updateApply](int row) {
           const QSignalBlocker guard(editedView);
           resetReview(false);
           QFont currentOutputFont = currentOutput->font();
@@ -2203,7 +2397,11 @@ class Editor::Impl {
             return;
           }
           const Issue& issue = issues[std::size_t(row)];
-          showCrop(issue.box);
+          const QSize issueRasterSize = issue.outputIndex >= 0              ? outputRasterSize
+                                        : !issue.sourceRasterSize.isEmpty() ? issue.sourceRasterSize
+                                        : !page.rasterSize.isEmpty()        ? page.rasterSize
+                                                                            : pageImage.size();
+          showCrop(scaleRectForRaster(issue.box, issueRasterSize, pageImage.size()));
           if (issue.outputIndex < 0) {
             const bool omitted = issue.correctionIndex >= 0 && issue.correctionIndex < page.corrections.size()
                                  && page.corrections[issue.correctionIndex].omitted;
@@ -2221,8 +2419,12 @@ class Editor::Impl {
               currentOutput->setText(tr("No matching output word"));
               if (!issue.sourceModel.isEmpty()) {
                 text->setText(issue.sourceText);
-                suggestion->setText(tr(
-                    "Check or edit this OCR reading, then add it to the selected PDF output if the scan confirms it."));
+                suggestion->setText(
+                    issue.manualInspection
+                        ? tr("Opened directly for inspection, not because an automatic difference was found. Check or "
+                             "edit the OCR reading, then add it to the selected PDF output if the scan confirms it.")
+                        : tr("Check or edit this OCR reading, then add it to the selected PDF output if the scan "
+                             "confirms it."));
               } else {
                 suggestion->setText(
                     issue.correctionIndex >= 0
@@ -2346,6 +2548,10 @@ class Editor::Impl {
                              .arg(unmatchedSources.size())
                              .arg(availableSources)
                              .arg(unmatchedSources.join(QStringLiteral(", ")));
+          }
+          if (issue.manualInspection) {
+            message += QLatin1Char(' ')
+                       + tr("Opened directly for inspection; it is not counted as an automatic difference.");
           }
           suggestion->setText(message);
           updateApply();
@@ -2474,6 +2680,9 @@ class Editor::Impl {
           break;
         }
       }
+    }
+    if (initialRow < 0 && targetRow >= 0) {
+      initialRow = targetRow;
     }
     if (initialRow < 0 && reviewAfter >= -1) {
       for (int i = 0; i < int(issues.size()); ++i) {

@@ -849,6 +849,82 @@ void TestUxQt::testDocumentOcrComparisonIsReadOnly() {
   QVERIFY(apply->text().contains(QStringLiteral("Approve current output text")));
 }
 
+void TestUxQt::testDocumentOcrComparisonCanInspectUnflaggedWord() {
+  document_ocr::Editor editor;
+  QImage image(100, 100, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QRect box(10, 10, 50, 25);
+  document_ocr::Paragraph paragraph;
+  paragraph.box = box;
+  paragraph.lines.append(document_ocr::Line{box, 0, 0, {{QStringLiteral("same"), box}}});
+  document_ocr::Page page;
+  page.geometryKey = QByteArrayLiteral("current");
+  page.rasterSize = image.size();
+  page.paragraphs.append(paragraph);
+  document_ocr::OcrModelResult tesseract;
+  tesseract.geometryKey = page.geometryKey;
+  tesseract.rasterSize = image.size();
+  tesseract.paragraphs = page.paragraphs;
+  page.modelResults.emplace(QStringLiteral("tesseract"), tesseract);
+  page.modelResults.emplace(QStringLiteral("doctr"), tesseract);
+
+  editor.display(image, page, page.geometryKey, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  editor.show();
+  QCoreApplication::processEvents();
+  auto* words = editor.findChild<QTreeWidget*>(QStringLiteral("documentOcrWords"));
+  QVERIFY(words && words->topLevelItem(0) && words->topLevelItem(0)->child(0));
+  words->topLevelItem(0)->setExpanded(true);
+  QCoreApplication::processEvents();
+  QCOMPARE(words->contextMenuPolicy(), Qt::CustomContextMenu);
+  auto* item = words->topLevelItem(0)->child(0);
+  const QPoint point = words->visualItemRect(item).center();
+  QVERIFY(words->itemAt(point));
+  QVERIFY(words->itemAt(point)->parent());
+  bool openedAction = false;
+  QTimer::singleShot(0, &editor, [&editor, &openedAction] {
+    auto* menu = editor.findChild<QMenu*>(QStringLiteral("documentOcrWordContextMenu"));
+    if (menu) {
+      if (auto* action = menu->findChild<QAction*>(QStringLiteral("documentOcrCompareSelectedWord"))) {
+        openedAction = true;
+        action->trigger();
+      }
+    }
+  });
+  QVERIFY(QMetaObject::invokeMethod(words, "customContextMenuRequested", Qt::DirectConnection, Q_ARG(QPoint, point)));
+  QVERIFY(openedAction);
+
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* summary = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewSummary"));
+  QVERIFY(issues && summary);
+  QCOMPARE(issues->count(), 1);
+  QVERIFY(issues->item(0)->text().contains(QStringLiteral("Manual inspection")));
+  QVERIFY(summary->text().contains(QStringLiteral("Potential differences on this page: 0")));
+  QVERIFY(summary->text().contains(QStringLiteral("To review: 0")));
+
+  dialog->accept();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  QCoreApplication::processEvents();
+  auto* pageView = editor.findChild<QGraphicsView*>(QStringLiteral("documentOcrPageView"));
+  QVERIFY(pageView);
+  const QPoint pagePoint = pageView->mapFromScene(QPointF(box.center()));
+  openedAction = false;
+  QTimer::singleShot(0, &editor, [&editor, &openedAction] {
+    auto* menu = editor.findChild<QMenu*>(QStringLiteral("documentOcrWordContextMenu"));
+    if (menu) {
+      if (auto* action = menu->findChild<QAction*>(QStringLiteral("documentOcrCompareSelectedWord"))) {
+        openedAction = true;
+        action->trigger();
+      }
+    }
+  });
+  QContextMenuEvent contextEvent(QContextMenuEvent::Mouse, pagePoint, pageView->viewport()->mapToGlobal(pagePoint));
+  QCoreApplication::sendEvent(pageView->viewport(), &contextEvent);
+  QVERIFY(openedAction);
+  QVERIFY(editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog")));
+}
+
 void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   document_ocr::Editor editor;
   QImage image(100, 1000, QImage::Format_RGB32);
