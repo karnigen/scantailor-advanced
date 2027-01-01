@@ -1188,9 +1188,35 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
           && issues->currentItem());
   QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
   QCOMPARE(correction->text(), QStringLiteral("500 C."));
-  QCOMPARE(tesseractButton->text(), QStringLiteral("500 C. (Ctrl+1)"));
+  QCOMPARE(tesseractButton->text(), QStringLiteral("1. 500 C. (Ctrl+1)"));
+  auto* peroButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUsePero"));
+  auto* doctrButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseDoctr"));
+  auto* chandraButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseChandra"));
+  QVERIFY(peroButton && doctrButton && chandraButton);
+  QVERIFY(peroButton->text().startsWith(QStringLiteral("2. ")));
+  QVERIFY(peroButton->text().endsWith(QStringLiteral("(Ctrl+2)")));
+  QVERIFY(doctrButton->text().startsWith(QStringLiteral("3. ")));
+  QVERIFY(doctrButton->text().endsWith(QStringLiteral("(Ctrl+3)")));
+  QVERIFY(chandraButton->text().startsWith(QStringLiteral("4. ")));
+  QVERIFY(chandraButton->text().endsWith(QStringLiteral("(Ctrl+4)")));
   QVERIFY(selectedOutput->textCursor().hasSelection());
   QVERIFY(tesseractView->textCursor().hasSelection());
+  const QList<QPushButton*> sourceButtons{tesseractButton, peroButton, doctrButton, chandraButton};
+  for (int i = 0; i < sourceButtons.size(); ++i) {
+    const QString reading = sourceButtons[i]->property("reading").toString();
+    const QString style = sourceButtons[i]->styleSheet();
+    QCOMPARE(style.isEmpty(), reading.isEmpty());
+    if (!reading.isEmpty()) {
+      QVERIFY(style.contains(QStringLiteral("color: #202020;")));
+      QVERIFY(style.contains(QStringLiteral("QPushButton:disabled { color: #202020; }")));
+    }
+    for (int j = i + 1; j < sourceButtons.size(); ++j) {
+      const QString otherReading = sourceButtons[j]->property("reading").toString();
+      if (!reading.isEmpty() && !otherReading.isEmpty()) {
+        QCOMPARE(sourceButtons[i]->styleSheet() == sourceButtons[j]->styleSheet(), reading == otherReading);
+      }
+    }
+  }
   QCOMPARE(selectedOutput->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
   QCOMPARE(tesseractView->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
   QVERIFY(!tesseractView->extraSelections().isEmpty());

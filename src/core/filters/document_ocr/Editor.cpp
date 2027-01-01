@@ -1624,7 +1624,7 @@ class Editor::Impl {
         return static_cast<QPushButton*>(nullptr);
       }
       const QString shortcut = QString::number(key - int(Qt::Key_0));
-      auto* button = new QPushButton(Editor::tr("No reading (Ctrl+%1)").arg(shortcut), view->parentWidget());
+      auto* button = new QPushButton(Editor::tr("%1. No reading (Ctrl+%1)").arg(shortcut), view->parentWidget());
       button->setObjectName(name);
       button->setProperty("shortcut", shortcut);
       button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -1641,8 +1641,8 @@ class Editor::Impl {
       }
       button->setProperty("reading", reading);
       const QString shortcut = button->property("shortcut").toString();
-      button->setText(reading.isEmpty() ? Editor::tr("No reading (Ctrl+%1)").arg(shortcut)
-                                        : Editor::tr("%1 (Ctrl+%2)").arg(reading, shortcut));
+      button->setText(reading.isEmpty() ? Editor::tr("%1. No reading (Ctrl+%1)").arg(shortcut)
+                                        : Editor::tr("%1. %2 (Ctrl+%1)").arg(shortcut, reading));
       button->setToolTip(reading);
     };
     auto* tesseractButton = sourceButton(originalView, QStringLiteral("documentOcrUseTesseract"), Qt::Key_1);
@@ -1657,7 +1657,29 @@ class Editor::Impl {
                                      extraModelId == QStringLiteral("pero") ? Qt::Key_2 : Qt::Key_3);
     auto* chandraButton = sourceButton(chandraView, QStringLiteral("documentOcrUseChandra"), Qt::Key_4);
     const std::vector<QPushButton*> sourceButtons{tesseractButton, alternativeButton, extraButton, chandraButton};
-
+    const auto updateSourceButtonColors = [sourceButtons] {
+      const QList<QColor> readingColors{QColor(QStringLiteral("#d9ead3")), QColor(QStringLiteral("#cfe2f3")),
+                                        QColor(QStringLiteral("#fce5cd")), QColor(QStringLiteral("#eadcf8"))};
+      QStringList readings;
+      for (QPushButton* button : sourceButtons) {
+        if (!button) {
+          continue;
+        }
+        const QString reading = button->property("reading").toString();
+        if (reading.isEmpty()) {
+          button->setStyleSheet(QString());
+          continue;
+        }
+        int colorIndex = readings.indexOf(reading);
+        if (colorIndex < 0) {
+          colorIndex = readings.size();
+          readings.append(reading);
+        }
+        button->setStyleSheet(QStringLiteral("QPushButton { background-color: %1; color: #202020; } "
+                                             "QPushButton:disabled { color: #202020; }")
+                                  .arg(readingColors[colorIndex].name()));
+      }
+    };
     QList<QTextEdit::ExtraSelection> editedHighlights;
     bool tooLarge = false;
     struct ModelColumn {
@@ -2351,11 +2373,12 @@ class Editor::Impl {
       }
     };
     const auto resetReview
-        = [sourceButtons, setSourceReading, readings, text, chandraStatusLabel, chandraStatus, chandraView, models,
-           editedView, editedHighlights, setActiveHighlight, clearTextSelection](bool manual) {
+        = [sourceButtons, setSourceReading, updateSourceButtonColors, readings, text, chandraStatusLabel, chandraStatus,
+           chandraView, models, editedView, editedHighlights, setActiveHighlight, clearTextSelection](bool manual) {
             for (auto* button : sourceButtons) {
               setSourceReading(button, QString());
             }
+            updateSourceButtonColors();
             readings->clear();
             readings->addItem(tr("Choose an OCR reading"), QString());
             readings->setEnabled(!manual);
@@ -2468,7 +2491,8 @@ class Editor::Impl {
         [this, issues, models, editedText, editedHighlights, chandraReadings, chandraRanges, chandraLineEndWords,
          chandraView, editedView, chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, outputRasterSize,
          crop, currentOutput, suggestion, readings, readingsModel, text, chandraButton, unresolved, resetReview,
-         clearTextSelection, setActiveHighlight, setSourceReading, showCrop, updateApply](int row) {
+         clearTextSelection, setActiveHighlight, setSourceReading, updateSourceButtonColors, showCrop,
+         updateApply](int row) {
           const QSignalBlocker guard(editedView);
           resetReview(false);
           QFont currentOutputFont = currentOutput->font();
@@ -2622,6 +2646,7 @@ class Editor::Impl {
           } else if (chandraCurrent && outputCurrent) {
             unmatchedSources.append(QStringLiteral("Chandra"));
           }
+          updateSourceButtonColors();
           const auto consensus = resolveConsensusReading(votes, {}, {}, {});
           QString message = consensus && consensus->votes * 2 > availableSources
                                 ? tr("Suggestion: %1 (%2 of %3 available sources agree). Verify against the scan.")
