@@ -20,6 +20,7 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QImage>
 #include <QInputDialog>
 #include <QKeySequence>
@@ -29,6 +30,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPalette>
 #include <QPen>
 #include <QPlainTextEdit>
@@ -821,6 +823,7 @@ class Editor::Impl {
     auto* overlayButtons = new QHBoxLayout;
     outputOverlayColorButton = new QPushButton(tr("Text color…"), group);
     outputOverlayColorButton->setObjectName(QStringLiteral("documentOcrOutputTextOverlayColor"));
+    outputOverlayColorButton->setToolTip(tr("Choose the overlay color; the bordered square shows the current color."));
     overlayButtons->addWidget(outputOverlayColorButton);
     outputOverlayResetButton = new QPushButton(tr("Reset position"), group);
     outputOverlayResetButton->setObjectName(QStringLiteral("documentOcrOutputTextOverlayReset"));
@@ -848,7 +851,7 @@ class Editor::Impl {
       }
       const QColor color = colorDialog.currentColor();
       outputOverlayColor = color;
-      outputOverlayColorButton->setStyleSheet(QStringLiteral("QPushButton { color: %1; }").arg(color.name()));
+      updateOutputOverlayColorButton();
       view->setOutputTextStyle(outputOverlayColor, outputOverlayOpacitySlider->value() / 100.0);
     });
     connect(outputOverlayResetButton, &QPushButton::clicked, &owner, [this] { view->resetOutputTextOffset(); });
@@ -897,8 +900,7 @@ class Editor::Impl {
         words->scrollToItem(words->currentItem());
       }
     };
-    outputOverlayColorButton->setStyleSheet(
-        QStringLiteral("QPushButton { color: %1; }").arg(outputOverlayColor.name()));
+    updateOutputOverlayColorButton();
     refreshOutputTextOverlay();
     refresh();
   }
@@ -1194,6 +1196,20 @@ class Editor::Impl {
     view->setOutputText(std::move(outputText), rasterSize);
     view->setOutputTextStyle(outputOverlayColor, outputOverlayOpacitySlider->value() / 100.0);
     view->setOutputTextVisible(available && outputOverlayToggle->isChecked());
+  }
+
+  void updateOutputOverlayColorButton() {
+    QPixmap swatch(18, 18);
+    swatch.fill(Qt::transparent);
+    QPainter painter(&swatch);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(Qt::white);
+    painter.drawRect(swatch.rect().adjusted(0, 0, -1, -1));
+    painter.setPen(Qt::black);
+    painter.drawRect(swatch.rect().adjusted(2, 2, -3, -3));
+    painter.fillRect(swatch.rect().adjusted(4, 4, -4, -4), outputOverlayColor);
+    outputOverlayColorButton->setIcon(QIcon(swatch));
+    outputOverlayColorButton->setIconSize(swatch.size());
   }
 
   void publishPageContext() {

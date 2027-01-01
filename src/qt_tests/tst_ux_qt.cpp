@@ -55,6 +55,7 @@
 #include <QFile>
 #include <QGraphicsView>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QImage>
 #include <QKeySequence>
 #include <QLabel>
@@ -1085,7 +1086,8 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
     }
   });
   overlayColor->click();
-  QCOMPARE(overlayColor->styleSheet(), QStringLiteral("QPushButton { color: #ff00ff; }"));
+  QVERIFY(overlayColor->styleSheet().isEmpty());
+  QCOMPARE(overlayColor->icon().pixmap(QSize(18, 18)).toImage().pixelColor(8, 8), QColor(Qt::magenta));
   QTRY_VERIFY(pageView->viewport()->grab().toImage() != beforeColorChange);
   const QImage beforeReset = pageView->viewport()->grab().toImage();
   overlayReset->click();
