@@ -3,6 +3,7 @@
 
 #include "Editor.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -11,6 +12,7 @@
 #include <QFile>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsView>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QImage>
@@ -18,6 +20,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
@@ -31,9 +34,11 @@
 #include <QSplitter>
 #include <QStandardItemModel>
 #include <QTextEdit>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QWheelEvent>
+#include <QWidgetAction>
 
 #include <algorithm>
 #include <cmath>
@@ -1543,11 +1548,106 @@ class Editor::Impl {
     readings->setObjectName(QStringLiteral("documentOcrReviewReadings"));
     auto* readingsModel = new QStandardItemModel(readings);
     readings->setModel(readingsModel);
-    layout->addWidget(readings);
     auto* text = new QLineEdit(dialog);
     text->setObjectName(QStringLiteral("documentOcrReviewCorrection"));
     text->setPlaceholderText(tr("Choose a reading or enter a correction"));
-    layout->addWidget(text);
+    auto* correctionInput = new QHBoxLayout;
+    layout->addLayout(correctionInput);
+    correctionInput->addWidget(readings, 1);
+    correctionInput->addWidget(text, 2);
+    auto* symbolControls = new QHBoxLayout;
+    layout->addLayout(symbolControls);
+    struct SymbolPicker {
+      QMenu* menu;
+      QGridLayout* grid;
+    };
+    const auto makeSymbolPicker
+        = [dialog, symbolControls](const QString& label, const QString& objectName, const QString& toolTip) {
+            auto* button = new QToolButton(dialog);
+            button->setObjectName(objectName);
+            button->setText(label);
+            button->setToolTip(toolTip);
+            button->setPopupMode(QToolButton::InstantPopup);
+            auto* menu = new QMenu(button);
+            menu->setObjectName(objectName + QStringLiteral("Popup"));
+            auto* gridWidget = new QWidget(menu);
+            gridWidget->setObjectName(objectName + QStringLiteral("Grid"));
+            auto* grid = new QGridLayout(gridWidget);
+            grid->setContentsMargins(6, 6, 6, 6);
+            grid->setSpacing(2);
+            auto* gridAction = new QWidgetAction(menu);
+            gridAction->setDefaultWidget(gridWidget);
+            menu->addAction(gridAction);
+            button->setMenu(menu);
+            symbolControls->addWidget(button);
+            return SymbolPicker{menu, grid};
+          };
+    const auto addSymbols = [text](const SymbolPicker& picker, const QStringList& symbols) {
+      const int columns = std::max(1, int(std::ceil(std::sqrt(double(symbols.size())))));
+      for (int i = 0; i < symbols.size(); ++i) {
+        const QString& symbol = symbols[i];
+        auto* button = new QToolButton(picker.grid->parentWidget());
+        button->setObjectName(picker.grid->objectName() + QStringLiteral("Button%1").arg(i));
+        button->setText(symbol);
+        button->setAccessibleName(tr("Insert %1").arg(symbol));
+        button->setToolTip(tr("Insert %1").arg(symbol));
+        button->setFixedSize(36, 36);
+        picker.grid->addWidget(button, i / columns, i % columns);
+        connect(button, &QToolButton::clicked, picker.menu, [text, menu = picker.menu, symbol] {
+          text->insert(symbol);
+          menu->close();
+          text->setFocus(Qt::OtherFocusReason);
+        });
+      }
+    };
+    const auto greek = makeSymbolPicker(tr("Greek letters"), QStringLiteral("documentOcrGreekSymbols"),
+                                        tr("Insert a Greek letter at the correction field's cursor."));
+    addSymbols(greek,
+               {QStringLiteral("α"), QStringLiteral("Α"), QStringLiteral("β"), QStringLiteral("Β"), QStringLiteral("γ"),
+                QStringLiteral("Γ"), QStringLiteral("δ"), QStringLiteral("Δ"), QStringLiteral("ε"), QStringLiteral("Ε"),
+                QStringLiteral("ζ"), QStringLiteral("Ζ"), QStringLiteral("η"), QStringLiteral("Η"), QStringLiteral("θ"),
+                QStringLiteral("Θ"), QStringLiteral("ι"), QStringLiteral("Ι"), QStringLiteral("κ"), QStringLiteral("Κ"),
+                QStringLiteral("λ"), QStringLiteral("Λ"), QStringLiteral("μ"), QStringLiteral("Μ"), QStringLiteral("ν"),
+                QStringLiteral("Ν"), QStringLiteral("ξ"), QStringLiteral("Ξ"), QStringLiteral("ο"), QStringLiteral("Ο"),
+                QStringLiteral("π"), QStringLiteral("Π"), QStringLiteral("ρ"), QStringLiteral("Ρ"), QStringLiteral("σ"),
+                QStringLiteral("Σ"), QStringLiteral("τ"), QStringLiteral("Τ"), QStringLiteral("υ"), QStringLiteral("Υ"),
+                QStringLiteral("φ"), QStringLiteral("Φ"), QStringLiteral("χ"), QStringLiteral("Χ"), QStringLiteral("ψ"),
+                QStringLiteral("Ψ"), QStringLiteral("ω"), QStringLiteral("Ω")});
+    const auto math = makeSymbolPicker(tr("Math symbols"), QStringLiteral("documentOcrMathSymbols"),
+                                       tr("Insert a mathematical symbol at the correction field's cursor."));
+    addSymbols(
+        math,
+        {QStringLiteral("+"), QStringLiteral("−"), QStringLiteral("±"), QStringLiteral("∓"), QStringLiteral("×"),
+         QStringLiteral("÷"), QStringLiteral("·"), QStringLiteral("⋅"), QStringLiteral("="), QStringLiteral("≠"),
+         QStringLiteral("<"), QStringLiteral(">"), QStringLiteral("≤"), QStringLiteral("≥"), QStringLiteral("≈"),
+         QStringLiteral("≡"), QStringLiteral("∝"), QStringLiteral("∞"), QStringLiteral("√"), QStringLiteral("∛"),
+         QStringLiteral("∑"), QStringLiteral("∏"), QStringLiteral("∫"), QStringLiteral("∮"), QStringLiteral("∂"),
+         QStringLiteral("∇"), QStringLiteral("∈"), QStringLiteral("∉"), QStringLiteral("⊂"), QStringLiteral("⊆"),
+         QStringLiteral("⊃"), QStringLiteral("⊇"), QStringLiteral("∪"), QStringLiteral("∩"), QStringLiteral("∀"),
+         QStringLiteral("∃"), QStringLiteral("⇒"), QStringLiteral("⇔"), QStringLiteral("₀"), QStringLiteral("₁"),
+         QStringLiteral("₂"), QStringLiteral("₃"), QStringLiteral("ₙ"), QStringLiteral("⁰"), QStringLiteral("¹"),
+         QStringLiteral("²"), QStringLiteral("³"), QStringLiteral("ⁿ"), QStringLiteral("⁺"), QStringLiteral("⁻")});
+    const auto units = makeSymbolPicker(tr("Units / constants"), QStringLiteral("documentOcrUnitSymbols"),
+                                        tr("Insert a unit or physical constant at the correction field's cursor."));
+    addSymbols(units, {QStringLiteral("Å"),  QStringLiteral("°C"), QStringLiteral("°F"), QStringLiteral("°"),
+                       QStringLiteral("′"),  QStringLiteral("″"),  QStringLiteral("µ"),  QStringLiteral("Ω"),
+                       QStringLiteral("kΩ"), QStringLiteral("MΩ"), QStringLiteral("ℓ"),  QStringLiteral("‰"),
+                       QStringLiteral("‱"),  QStringLiteral("h"),  QStringLiteral("ħ"),  QStringLiteral("µm"),
+                       QStringLiteral("µs"), QStringLiteral("Å²"), QStringLiteral("Å³"), QStringLiteral("cm⁻¹")});
+    const auto currencies = makeSymbolPicker(tr("Currencies"), QStringLiteral("documentOcrCurrencySymbols"),
+                                             tr("Insert a currency symbol at the correction field's cursor."));
+    addSymbols(currencies, {QStringLiteral("€"), QStringLiteral("$"), QStringLiteral("£"), QStringLiteral("¥"),
+                            QStringLiteral("₹"), QStringLiteral("₽"), QStringLiteral("₩"), QStringLiteral("₺"),
+                            QStringLiteral("₫"), QStringLiteral("₪"), QStringLiteral("₴"), QStringLiteral("₦"),
+                            QStringLiteral("₱"), QStringLiteral("₡"), QStringLiteral("Kč")});
+    const auto fractions = makeSymbolPicker(tr("Fractions"), QStringLiteral("documentOcrFractionSymbols"),
+                                            tr("Insert a common fraction at the correction field's cursor."));
+    addSymbols(fractions, {QStringLiteral("½"), QStringLiteral("⅓"), QStringLiteral("⅔"), QStringLiteral("¼"),
+                           QStringLiteral("¾"), QStringLiteral("⅕"), QStringLiteral("⅖"), QStringLiteral("⅗"),
+                           QStringLiteral("⅘"), QStringLiteral("⅙"), QStringLiteral("⅚"), QStringLiteral("⅛"),
+                           QStringLiteral("⅜"), QStringLiteral("⅝"), QStringLiteral("⅞"), QStringLiteral("⅐"),
+                           QStringLiteral("⅑"), QStringLiteral("⅒"), QStringLiteral("↉"), QStringLiteral("⁄")});
+    symbolControls->addStretch();
     auto* actions = new QHBoxLayout;
     layout->addLayout(actions);
     auto* apply = new QPushButton(tr("Approve current output text (Ctrl+Enter)"), dialog);

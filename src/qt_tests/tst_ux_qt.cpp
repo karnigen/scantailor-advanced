@@ -1045,6 +1045,69 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(issues && readings && suggestion && correction && issues->currentItem());
   QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
   QCOMPARE(correction->text(), QStringLiteral("500 C."));
+  auto* greekButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrGreekSymbols"));
+  auto* mathButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrMathSymbols"));
+  auto* unitsButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrUnitSymbols"));
+  auto* currencyButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrCurrencySymbols"));
+  auto* fractionsButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrFractionSymbols"));
+  QVERIFY(greekButton && greekButton->menu() && mathButton && mathButton->menu() && unitsButton && unitsButton->menu()
+          && currencyButton && currencyButton->menu() && fractionsButton && fractionsButton->menu());
+  auto* greekGrid = greekButton->menu()->findChild<QWidget*>(QStringLiteral("documentOcrGreekSymbolsGrid"));
+  auto* mathGrid = mathButton->menu()->findChild<QWidget*>(QStringLiteral("documentOcrMathSymbolsGrid"));
+  auto* unitsGrid = unitsButton->menu()->findChild<QWidget*>(QStringLiteral("documentOcrUnitSymbolsGrid"));
+  auto* currencyGrid = currencyButton->menu()->findChild<QWidget*>(QStringLiteral("documentOcrCurrencySymbolsGrid"));
+  auto* fractionsGrid = fractionsButton->menu()->findChild<QWidget*>(QStringLiteral("documentOcrFractionSymbolsGrid"));
+  QVERIFY(greekGrid && mathGrid && unitsGrid && currencyGrid && fractionsGrid);
+  const auto findSymbol = [](QWidget* grid, const QString& symbol) -> QToolButton* {
+    for (QToolButton* button : grid->findChildren<QToolButton*>()) {
+      if (button->text() == symbol) {
+        return button;
+      }
+    }
+    return nullptr;
+  };
+  QCOMPARE(greekGrid->findChildren<QToolButton*>().size(), 48);
+  QToolButton* alpha = findSymbol(greekGrid, QStringLiteral("α"));
+  QToolButton* capitalAlpha = findSymbol(greekGrid, QStringLiteral("Α"));
+  QToolButton* plus = findSymbol(mathGrid, QStringLiteral("+"));
+  QToolButton* angstrom = findSymbol(unitsGrid, QStringLiteral("Å"));
+  QToolButton* celsius = findSymbol(unitsGrid, QStringLiteral("°C"));
+  QToolButton* fahrenheit = findSymbol(unitsGrid, QStringLiteral("°F"));
+  QToolButton* planck = findSymbol(unitsGrid, QStringLiteral("h"));
+  QToolButton* reducedPlanck = findSymbol(unitsGrid, QStringLiteral("ħ"));
+  QToolButton* euro = findSymbol(currencyGrid, QStringLiteral("€"));
+  QToolButton* koruna = findSymbol(currencyGrid, QStringLiteral("Kč"));
+  QToolButton* half = findSymbol(fractionsGrid, QStringLiteral("½"));
+  QVERIFY(plus && angstrom && celsius && fahrenheit && planck && reducedPlanck && euro && koruna && half);
+  QVERIFY(alpha && capitalAlpha);
+  QCOMPARE(alpha->parentWidget(), greekGrid);
+  QCOMPARE(capitalAlpha->parentWidget(), greekGrid);
+  correction->setCursorPosition(3);
+  plus->click();
+  QCOMPARE(correction->text(), QStringLiteral("500+ C."));
+  correction->setText(QStringLiteral("0.25 "));
+  correction->setCursorPosition(correction->text().size());
+  angstrom->click();
+  QCOMPARE(correction->text(), QStringLiteral("0.25 Å"));
+  correction->setText(QStringLiteral("100 "));
+  correction->setCursorPosition(correction->text().size());
+  celsius->click();
+  QCOMPARE(correction->text(), QStringLiteral("100 °C"));
+  correction->setText(QStringLiteral("32 "));
+  correction->setCursorPosition(correction->text().size());
+  fahrenheit->click();
+  QCOMPARE(correction->text(), QStringLiteral("32 °F"));
+  correction->setText(QStringLiteral("100"));
+  correction->setCursorPosition(0);
+  euro->click();
+  QCOMPARE(correction->text(), QStringLiteral("€100"));
+  correction->setText(QString());
+  half->click();
+  QCOMPARE(correction->text(), QStringLiteral("½"));
+  correction->setText(QStringLiteral("500 C."));
+  correction->setCursorPosition(0);
+  alpha->click();
+  QCOMPARE(correction->text(), QStringLiteral("α500 C."));
   QVERIFY(readings->findText(QStringLiteral("Tesseract: 500 C.")) > 0);
   QVERIFY(readings->findText(QStringLiteral("PERO: 500 C.")) > 0);
   QVERIFY(readings->findText(QStringLiteral("docTR: 500°C.")) > 0);
