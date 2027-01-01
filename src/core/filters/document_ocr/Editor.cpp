@@ -105,7 +105,6 @@ class PageView : public QGraphicsView {
     if (image.cacheKey() == m_imageKey) {
       return false;
     }
-    resetOutputTextOffset();
     m_imageKey = image.cacheKey();
     QPixmap pixmap = QPixmap::fromImage(image);
     pixmap.setDevicePixelRatio(1);
@@ -141,7 +140,7 @@ class PageView : public QGraphicsView {
   }
 
   void resetOutputTextOffset() {
-    m_outputTextOffset = {};
+    m_outputTextOffsetRatio = {};
     viewport()->update();
   }
 
@@ -196,7 +195,7 @@ class PageView : public QGraphicsView {
         for (const Line& line : para.lines) {
           for (const Word& word : line.words) {
             QRectF box(scaleRectForRaster(word.box, m_outputRasterSize, m_currentRasterSize));
-            box.translate(m_outputTextOffset);
+            box.translate(outputTextOffsetInScene());
             if (box.isEmpty() || !exposed.intersects(box)) {
               continue;
             }
@@ -231,7 +230,7 @@ class PageView : public QGraphicsView {
           && outputTextAt(mapToScene(m_press))) {
         m_movingOutputText = true;
         m_outputTextDragStart = mapToScene(m_press);
-        m_outputTextOffsetAtDrag = m_outputTextOffset;
+        m_outputTextOffsetRatioAtDrag = m_outputTextOffsetRatio;
         event->accept();
         return;
       }
@@ -243,9 +242,13 @@ class PageView : public QGraphicsView {
   void mouseMoveEvent(QMouseEvent* event) override {
     if (m_movingOutputText) {
       const QPoint position = event->position().toPoint();
-      if ((position - m_press).manhattanLength() >= QApplication::startDragDistance()) {
+      if ((position - m_press).manhattanLength() >= QApplication::startDragDistance()
+          && !m_currentRasterSize.isEmpty()) {
         m_dragged = true;
-        m_outputTextOffset = m_outputTextOffsetAtDrag + mapToScene(position) - m_outputTextDragStart;
+        const QPointF sceneDelta = mapToScene(position) - m_outputTextDragStart;
+        m_outputTextOffsetRatio
+            = m_outputTextOffsetRatioAtDrag
+              + QPointF(sceneDelta.x() / m_currentRasterSize.width(), sceneDelta.y() / m_currentRasterSize.height());
         viewport()->update();
       }
       event->accept();
@@ -306,12 +309,17 @@ class PageView : public QGraphicsView {
   }
 
  private:
+  QPointF outputTextOffsetInScene() const {
+    return QPointF(m_outputTextOffsetRatio.x() * m_currentRasterSize.width(),
+                   m_outputTextOffsetRatio.y() * m_currentRasterSize.height());
+  }
+
   bool outputTextAt(const QPointF& point) const {
     for (const Paragraph& para : m_outputText) {
       for (const Line& line : para.lines) {
         for (const Word& word : line.words) {
           QRectF box(scaleRectForRaster(word.box, m_outputRasterSize, m_currentRasterSize));
-          box.translate(m_outputTextOffset);
+          box.translate(outputTextOffsetInScene());
           if (box.contains(point)) {
             return true;
           }
@@ -327,9 +335,9 @@ class PageView : public QGraphicsView {
   QSize m_outputRasterSize;
   QColor m_outputTextColor{Qt::blue};
   qreal m_outputTextOpacity = 0.65;
-  QPointF m_outputTextOffset;
+  QPointF m_outputTextOffsetRatio;
   QPointF m_outputTextDragStart;
-  QPointF m_outputTextOffsetAtDrag;
+  QPointF m_outputTextOffsetRatioAtDrag;
   qint64 m_imageKey = 0;
   QSize m_ocrRasterSize;
   QSize m_currentRasterSize;

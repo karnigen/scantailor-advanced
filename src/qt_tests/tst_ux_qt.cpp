@@ -1089,9 +1089,13 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(overlayColor->styleSheet().isEmpty());
   QCOMPARE(overlayColor->icon().pixmap(QSize(18, 18)).toImage().pixelColor(8, 8), QColor(Qt::magenta));
   QTRY_VERIFY(pageView->viewport()->grab().toImage() != beforeColorChange);
-  const QImage beforeReset = pageView->viewport()->grab().toImage();
+  const QImage nextPageImage = image.copy();
+  QVERIFY(nextPageImage.cacheKey() != image.cacheKey());
+  editor.display(nextPageImage, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+  QTRY_VERIFY(overlayToggle->isChecked());
+  const QImage afterPageSwitch = pageView->viewport()->grab().toImage();
   overlayReset->click();
-  QTRY_VERIFY(pageView->viewport()->grab().toImage() != beforeReset);
+  QTRY_VERIFY(pageView->viewport()->grab().toImage() != afterPageSwitch);
   host.activateWindow();
   QTRY_VERIFY(host.isActiveWindow());
   QTest::keyClick(leftPanel, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
