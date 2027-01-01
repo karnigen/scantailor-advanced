@@ -23,6 +23,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPalette>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -31,6 +32,7 @@
 #include <QScrollArea>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QSizePolicy>
 #include <QSplitter>
 #include <QStandardItemModel>
 #include <QTextEdit>
@@ -1241,36 +1243,53 @@ class Editor::Impl {
     auto* editedView
         = addColumn(tr("Selected output (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
     editedView->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    QPalette outputPalette = editedView->palette();
+    const QColor activeWordColor(QStringLiteral("#a8dda8"));
+    for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {
+      outputPalette.setColor(group, QPalette::Highlight, activeWordColor);
+      outputPalette.setColor(group, QPalette::HighlightedText, Qt::black);
+    }
+    editedView->setPalette(outputPalette);
     editedView->setToolTip(
         tr("To correct split text, select neighboring words on the same visual line, then enter a "
            "replacement."));
-    const auto sourceButton = [](QPlainTextEdit* view, const QString& name, const QString& label, int key) {
+    const auto sourceButton = [dialog](QPlainTextEdit* view, const QString& name, int key) {
       if (!view) {
         return static_cast<QPushButton*>(nullptr);
       }
-      auto* button = new QPushButton(label, view->parentWidget());
+      const QString shortcut = QString::number(key - int(Qt::Key_0));
+      auto* button = new QPushButton(Editor::tr("No reading (Ctrl+%1)").arg(shortcut), view->parentWidget());
       button->setObjectName(name);
-      button->setShortcut(QKeySequence(Qt::ControlModifier | key));
+      button->setProperty("shortcut", shortcut);
+      button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+      button->setToolTip(Editor::tr("Select a word to enable this shortcut."));
       button->setEnabled(false);
       view->parentWidget()->layout()->addWidget(button);
+      auto* keyShortcut = new QShortcut(QKeySequence(Qt::ControlModifier | key), dialog);
+      connect(keyShortcut, &QShortcut::activated, button, &QPushButton::click);
       return button;
     };
-    auto* tesseractButton = sourceButton(originalView, QStringLiteral("documentOcrUseTesseract"),
-                                         tr("Use Tesseract (Ctrl+1)"), Qt::Key_1);
-    auto* alternativeButton = sourceButton(
-        alternativeView,
-        alternativeModelId == QStringLiteral("pero") ? QStringLiteral("documentOcrUsePero")
-                                                     : QStringLiteral("documentOcrUseDoctr"),
-        tr("Use %1 (Ctrl+%2)").arg(alternativeModelName).arg(alternativeModelId == QStringLiteral("pero") ? 2 : 3),
-        alternativeModelId == QStringLiteral("pero") ? Qt::Key_2 : Qt::Key_3);
-    auto* extraButton
-        = sourceButton(extraView,
-                       extraModelId == QStringLiteral("pero") ? QStringLiteral("documentOcrUsePero")
-                                                              : QStringLiteral("documentOcrUseDoctr"),
-                       tr("Use %1 (Ctrl+%2)").arg(extraName).arg(extraModelId == QStringLiteral("pero") ? 2 : 3),
-                       extraModelId == QStringLiteral("pero") ? Qt::Key_2 : Qt::Key_3);
-    auto* chandraButton
-        = sourceButton(chandraView, QStringLiteral("documentOcrUseChandra"), tr("Use Chandra (Ctrl+4)"), Qt::Key_4);
+    const auto setSourceReading = [](QPushButton* button, const QString& reading) {
+      if (!button) {
+        return;
+      }
+      button->setProperty("reading", reading);
+      const QString shortcut = button->property("shortcut").toString();
+      button->setText(reading.isEmpty() ? Editor::tr("No reading (Ctrl+%1)").arg(shortcut)
+                                        : Editor::tr("%1 (Ctrl+%2)").arg(reading, shortcut));
+      button->setToolTip(reading);
+    };
+    auto* tesseractButton = sourceButton(originalView, QStringLiteral("documentOcrUseTesseract"), Qt::Key_1);
+    auto* alternativeButton
+        = sourceButton(alternativeView,
+                       alternativeModelId == QStringLiteral("pero") ? QStringLiteral("documentOcrUsePero")
+                                                                    : QStringLiteral("documentOcrUseDoctr"),
+                       alternativeModelId == QStringLiteral("pero") ? Qt::Key_2 : Qt::Key_3);
+    auto* extraButton = sourceButton(extraView,
+                                     extraModelId == QStringLiteral("pero") ? QStringLiteral("documentOcrUsePero")
+                                                                            : QStringLiteral("documentOcrUseDoctr"),
+                                     extraModelId == QStringLiteral("pero") ? Qt::Key_2 : Qt::Key_3);
+    auto* chandraButton = sourceButton(chandraView, QStringLiteral("documentOcrUseChandra"), Qt::Key_4);
     const std::vector<QPushButton*> sourceButtons{tesseractButton, alternativeButton, extraButton, chandraButton};
 
     QList<QTextEdit::ExtraSelection> editedHighlights;
@@ -1729,12 +1748,10 @@ class Editor::Impl {
         view->setTextCursor(cursor);
       }
     };
-    const auto resetReview = [sourceButtons, readings, text, chandraStatusLabel, chandraStatus, chandraView, models,
-                              clearTextSelection](bool manual) {
+    const auto resetReview = [sourceButtons, setSourceReading, readings, text, chandraStatusLabel, chandraStatus,
+                              chandraView, models, clearTextSelection](bool manual) {
       for (auto* button : sourceButtons) {
-        if (button) {
-          button->setProperty("reading", QString());
-        }
+        setSourceReading(button, QString());
       }
       readings->clear();
       readings->addItem(tr("Choose an OCR reading"), QString());
@@ -1787,7 +1804,7 @@ class Editor::Impl {
         list, &QListWidget::currentRowChanged, dialog,
         [this, issues, models, editedText, chandraReadings, chandraRanges, chandraLineEndWords, chandraView, editedView,
          chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, crop, currentOutput, suggestion, readings,
-         readingsModel, text, chandraButton, unresolved, resetReview, clearTextSelection, showCrop,
+         readingsModel, text, chandraButton, unresolved, resetReview, clearTextSelection, setSourceReading, showCrop,
          updateApply](int row) {
           const QSignalBlocker guard(editedView);
           resetReview(false);
@@ -1851,7 +1868,7 @@ class Editor::Impl {
             if (lineEnd) {
               votes.append(lineEnd->text);
               readings->addItem(QStringLiteral("%1: %2").arg(model.name, lineEnd->text), lineEnd->text);
-              model.button->setProperty("reading", lineEnd->text);
+              setSourceReading(model.button, lineEnd->text);
               QTextCursor cursor = model.view->textCursor();
               cursor.setPosition(model.text.ranges[lineEnd->first].first);
               cursor.setPosition(model.text.ranges[lineEnd->last].second, QTextCursor::KeepAnchor);
@@ -1877,7 +1894,7 @@ class Editor::Impl {
               if (unambiguous || joinedPart) {
                 votes.append(reading);
                 readings->addItem(QStringLiteral("%1: %2").arg(model.name, reading), reading);
-                model.button->setProperty("reading", reading);
+                setSourceReading(model.button, reading);
               } else {
                 readings->addItem(tr("%1 (different segmentation; not counted): %2").arg(model.name, reading));
                 readingsModel->item(readings->count() - 1)->setEnabled(false);
@@ -1905,7 +1922,7 @@ class Editor::Impl {
                                                     : tr("Chandra (line break): %1 → %2").arg(lineEndWord, chandra),
                               chandra);
             votes.append(chandra);
-            chandraButton->setProperty("reading", chandra);
+            setSourceReading(chandraButton, chandra);
           } else if (chandraCurrent && outputCurrent) {
             unmatchedSources.append(QStringLiteral("Chandra"));
           }

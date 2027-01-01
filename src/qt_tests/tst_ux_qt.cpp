@@ -1042,9 +1042,14 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   auto* readings = dialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
   auto* suggestion = dialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
   auto* correction = dialog->findChild<QLineEdit*>(QStringLiteral("documentOcrReviewCorrection"));
-  QVERIFY(issues && readings && suggestion && correction && issues->currentItem());
+  auto* selectedOutput = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
+  auto* tesseractButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseTesseract"));
+  QVERIFY(issues && readings && suggestion && correction && selectedOutput && tesseractButton && issues->currentItem());
   QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
   QCOMPARE(correction->text(), QStringLiteral("500 C."));
+  QCOMPARE(tesseractButton->text(), QStringLiteral("500 C. (Ctrl+1)"));
+  QVERIFY(selectedOutput->textCursor().hasSelection());
+  QCOMPARE(selectedOutput->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#a8dda8"));
   auto* greekButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrGreekSymbols"));
   auto* mathButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrMathSymbols"));
   auto* unitsButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrUnitSymbols"));
