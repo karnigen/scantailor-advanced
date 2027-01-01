@@ -1054,6 +1054,41 @@ std::vector<OutputWordPosition> outputWordPositions(const QList<Paragraph>& para
   return words;
 }
 
+bool sameVisualLine(const QRect& first, const QRect& next) {
+  if (first.isEmpty() || next.isEmpty()) {
+    return false;
+  }
+  const double maxCenterDistance = double(std::min(first.height(), next.height())) * 0.5;
+  return std::abs(double(first.center().y() - next.center().y())) <= maxCenterDistance;
+}
+
+bool validOutputWordGroup(const std::vector<OutputWordPosition>& words, const int start, const int count) {
+  if (start < 0 || start > int(words.size()) || count < 1 || count > int(words.size()) - start) {
+    return false;
+  }
+  const auto& first = words[std::size_t(start)];
+  if (first.box.isEmpty() || first.text.isEmpty()) {
+    return false;
+  }
+  for (int i = 1; i < count; ++i) {
+    const auto& previous = words[std::size_t(start + i - 1)];
+    const auto& current = words[std::size_t(start + i)];
+    if (current.box.isEmpty() || current.text.isEmpty()) {
+      return false;
+    }
+    if (current.paragraph == previous.paragraph && current.line == previous.line) {
+      if (current.word != previous.word + 1) {
+        return false;
+      }
+      continue;
+    }
+    if (current.box.left() < previous.box.left() || !sameVisualLine(first.box, current.box)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 std::pair<double, double> coverage(const QRect& a, const QRect& b) {
   const QRect overlap = a.intersected(b);
   if (a.isEmpty() || b.isEmpty() || overlap.isEmpty()) {
@@ -1082,8 +1117,7 @@ std::optional<OutputGroupMatch> matchOutputGroup(const std::vector<OutputWordPos
     QStringList source;
     for (int count = 1; count <= maxCount && w + count <= int(words.size()); ++count) {
       const auto& position = words[std::size_t(w + count - 1)];
-      if (position.paragraph != words[std::size_t(w)].paragraph || position.line != words[std::size_t(w)].line
-          || position.word != words[std::size_t(w)].word + count - 1) {
+      if (!validOutputWordGroup(words, w, count)) {
         break;
       }
       groupBox = groupBox.united(position.box);
@@ -1205,19 +1239,21 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
   for (const int c : resolved) {
     const OutputGroupMatch& match = matches[std::size_t(c)];
     const auto& position = words[std::size_t(match.start)];
-    auto& lineWords = paragraphs[position.paragraph].lines[position.line].words;
     if (page.corrections[c].omitted) {
       for (int w = match.count - 1; w >= 0; --w) {
-        lineWords.removeAt(position.word + w);
+        const auto& remove = words[std::size_t(match.start + w)];
+        paragraphs[remove.paragraph].lines[remove.line].words.removeAt(remove.word);
       }
       continue;
     }
+    auto& lineWords = paragraphs[position.paragraph].lines[position.line].words;
     lineWords[position.word].text = page.corrections[c].text;
     if (match.count > 1) {
       lineWords[position.word].box = match.box;
       lineWords[position.word].confidence.reset();
       for (int w = match.count - 1; w > 0; --w) {
-        lineWords.removeAt(position.word + w);
+        const auto& remove = words[std::size_t(match.start + w)];
+        paragraphs[remove.paragraph].lines[remove.line].words.removeAt(remove.word);
       }
     }
   }
@@ -1237,6 +1273,24 @@ QList<int> unresolvedOcrCorrectionIndexes(const Page& page) {
   QList<int> indexes;
   correctedOutput(page, &indexes);
   return indexes;
+}
+
+bool isOutputWordGroupValid(const QList<Paragraph>& paragraphs,
+                            const int paragraph,
+                            const int line,
+                            const int word,
+                            const int count) {
+  if (count < 1 || count > maxOutputGroupWords) {
+    return false;
+  }
+  const auto words = outputWordPositions(paragraphs);
+  const auto start = std::find_if(words.cbegin(), words.cend(), [paragraph, line, word](const OutputWordPosition& pos) {
+    return pos.paragraph == paragraph && pos.line == line && pos.word == word;
+  });
+  if (start == words.cend()) {
+    return false;
+  }
+  return validOutputWordGroup(words, int(start - words.cbegin()), count);
 }
 
 bool correctOutputWord(Page& page,
@@ -1279,20 +1333,23 @@ bool updateOutputGroup(Page& page,
     return false;
   }
   const auto paragraphs = outputParagraphs(page);
-  if (paragraph < 0 || paragraph >= paragraphs.size() || line < 0 || line >= paragraphs[paragraph].lines.size()
-      || word < 0 || count < 1 || count > maxOutputGroupWords
-      || word > paragraphs[paragraph].lines[line].words.size() - count) {
+  if (count < 1 || count > maxOutputGroupWords || !isOutputWordGroupValid(paragraphs, paragraph, line, word, count)) {
     return false;
   }
+  const auto words = outputWordPositions(paragraphs);
+  const auto start = std::find_if(words.cbegin(), words.cend(), [paragraph, line, word](const OutputWordPosition& pos) {
+    return pos.paragraph == paragraph && pos.line == line && pos.word == word;
+  });
+  if (start == words.cend()) {
+    return false;
+  }
+  const int startIndex = int(start - words.cbegin());
   QRect box;
   QStringList currentWords;
   for (int i = 0; i < count; ++i) {
-    const Word& part = paragraphs[paragraph].lines[line].words[word + i];
-    if (part.box.isEmpty() || (omit && part.text.isEmpty())) {
-      return false;
-    }
-    box = box.united(part.box);
-    currentWords.append(part.text);
+    const auto& position = words[std::size_t(startIndex + i)];
+    box = box.united(position.box);
+    currentWords.append(position.text);
   }
   if (omit) {
     text = currentWords.join(QLatin1Char(' '));

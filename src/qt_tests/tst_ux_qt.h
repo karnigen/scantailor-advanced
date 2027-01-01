@@ -31,6 +31,7 @@ class TestUxQt : public QObject {
   void testDocumentOcrComparisonRepeatedContext();
   void testDocumentOcrComparisonSegmentedReadings();
   void testDocumentOcrMergesSelectedOutputWords();
+  void testDocumentOcrMergesWordsAcrossSpuriousLineBreak();
   void testDocumentOcrComparisonLineEndReadings();
   void testDocumentOcrAppliesChandraContextSuggestion();
   void testDocumentOcrReviewShortcutsAndOmission();

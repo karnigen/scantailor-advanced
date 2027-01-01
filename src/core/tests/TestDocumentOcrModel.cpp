@@ -430,6 +430,50 @@ TEST_CASE("Grouped OCR corrections prefer a unique exact box over partial matche
   }
 }
 
+TEST_CASE("Grouped OCR corrections can cross a spurious line break", "[document-ocr]") {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  const QRect firstBox(265, 114, 108, 105);
+  const QRect secondBox(449, 114, 244, 105);
+  Paragraph paragraph;
+  paragraph.box = QRect(265, 114, 726, 105);
+  paragraph.lines = {{QRect(firstBox), 0, 0, {{QStringLiteral("VY"), firstBox}}},
+                     {QRect(449, 114, 542, 105),
+                      0,
+                      0,
+                      {{QStringLiteral("OJOVY"), secondBox}, {QStringLiteral("ZAVOD"), QRect(740, 114, 251, 105)}}}};
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  pero.geometryKey = geometry;
+  pero.paragraphs = {paragraph};
+  Page page;
+  page.geometryKey = geometry;
+  page.model = QStringLiteral("pero");
+  page.paragraphs = {paragraph};
+  page.outputModel = OutputModel::Pero;
+  page.modelResults.emplace(pero.model, pero);
+
+  Page differentLines = page;
+  differentLines.modelResults.at(QStringLiteral("pero")).paragraphs[0].lines[1].words[0].box.translate(0, 180);
+  CHECK_FALSE(correctOutputGroup(differentLines, 0, 0, 0, 2, QStringLiteral("VYVOJOVY"), geometry));
+  CHECK(isOutputWordGroupValid(pero.paragraphs, 0, 0, 0, 2));
+  REQUIRE(correctOutputGroup(page, 0, 0, 0, 2, QStringLiteral("VYVOJOVY"), geometry));
+  CHECK(unresolvedOcrCorrections(page) == 0);
+
+  const auto corrected = outputParagraphs(page);
+  REQUIRE(corrected[0].lines[0].words.size() == 1);
+  CHECK(corrected[0].lines[0].words[0].text == QStringLiteral("VYVOJOVY"));
+  CHECK(corrected[0].lines[0].words[0].box == firstBox.united(secondBox));
+  REQUIRE(corrected[0].lines[1].words.size() == 1);
+  CHECK(corrected[0].lines[1].words[0].text == QStringLiteral("ZAVOD"));
+
+  QDomDocument document;
+  const auto restored = fromXml(toXml(page, document));
+  REQUIRE(restored);
+  CHECK(unresolvedOcrCorrections(*restored) == 0);
+  CHECK(outputParagraphs(*restored)[0].lines[0].words[0].text == QStringLiteral("VYVOJOVY"));
+}
+
 TEST_CASE("Document OCR applies only unambiguous majority readings without overwriting edits", "[document-ocr]") {
   using namespace document_ocr;
   const QByteArray geometry = QByteArrayLiteral("current");

@@ -1257,6 +1257,73 @@ void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
   QCOMPARE(original[2].text, QStringLiteral("tu"));
 }
 
+void TestUxQt::testDocumentOcrMergesWordsAcrossSpuriousLineBreak() {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  QImage image(240, 60, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QRect firstBox(10, 10, 25, 20);
+  const QRect secondBox(45, 10, 50, 20);
+  Paragraph paragraph;
+  paragraph.box = image.rect();
+  paragraph.lines = {{QRect(10, 10, 25, 20), 0, 0, {{QStringLiteral("VY"), firstBox}}},
+                     {QRect(45, 10, 100, 20),
+                      0,
+                      0,
+                      {{QStringLiteral("OJOVY"), secondBox}, {QStringLiteral("ZAVOD"), QRect(100, 10, 45, 20)}}}};
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  pero.geometryKey = geometry;
+  pero.paragraphs = {paragraph};
+  Page page;
+  page.geometryKey = geometry;
+  page.outputModel = OutputModel::Pero;
+  page.modelResults.emplace(pero.model, pero);
+
+  Editor editor;
+  Page changed;
+  connect(&editor, &Editor::edited, &editor, [&](const Page& result) { changed = result; });
+  editor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  editor.show();
+  editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* view = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
+  auto* preview = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
+  auto* correction = dialog->findChild<QLineEdit*>(QStringLiteral("documentOcrReviewCorrection"));
+  auto* apply = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrApplyConsensus"));
+  QVERIFY(view && preview && correction && apply);
+
+  const QString output = view->toPlainText();
+  QCOMPARE(output, QStringLiteral("VY\nOJOVY ZAVOD"));
+  auto cursor = view->textCursor();
+  cursor.setPosition(output.indexOf(QStringLiteral("VY")));
+  cursor.setPosition(output.indexOf(QStringLiteral("OJOVY")) + QStringLiteral("OJOVY").size(), QTextCursor::KeepAnchor);
+  view->setTextCursor(cursor);
+  QVERIFY(correction->isEnabled());
+  QCOMPARE(preview->text(), QStringLiteral("VY OJOVY"));
+  correction->setText(QStringLiteral("VYVOJOVY"));
+  QVERIFY(apply->isEnabled());
+
+  QPointer<QDialog> guardedDialog = dialog;
+  QTimer::singleShot(0, &editor, [guardedDialog] {
+    if (guardedDialog) {
+      if (auto* warning = guardedDialog->findChild<QMessageBox*>()) {
+        warning->reject();
+      }
+    }
+  });
+  QTest::keyClick(correction, Qt::Key_Return, Qt::ControlModifier);
+  QCOMPARE(changed.corrections.size(), 1);
+  QCOMPARE(unresolvedOcrCorrections(changed), 0);
+  const auto corrected = outputParagraphs(changed);
+  QCOMPARE(corrected[0].lines[0].words.size(), 1);
+  QCOMPARE(corrected[0].lines[0].words[0].text, QStringLiteral("VYVOJOVY"));
+  QCOMPARE(corrected[0].lines[0].words[0].box, firstBox.united(secondBox));
+  QCOMPARE(corrected[0].lines[1].words.size(), 1);
+  QCOMPARE(corrected[0].lines[1].words[0].text, QStringLiteral("ZAVOD"));
+}
+
 void TestUxQt::testDocumentOcrComparisonLineEndReadings() {
   using namespace document_ocr;
   const QByteArray geometry = QByteArrayLiteral("current");

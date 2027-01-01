@@ -1239,7 +1239,8 @@ class Editor::Impl {
         = addColumn(tr("Selected output (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
     editedView->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     editedView->setToolTip(
-        tr("To correct split text, select neighboring words on one line, then enter a replacement."));
+        tr("To correct split text, select neighboring words on the same visual line, then enter a "
+           "replacement."));
     const auto sourceButton = [](QPlainTextEdit* view, const QString& name, const QString& label, int key) {
       if (!view) {
         return static_cast<QPushButton*>(nullptr);
@@ -1562,7 +1563,7 @@ class Editor::Impl {
     actions->addWidget(remove);
     auto* close = new QPushButton(tr("Close"), dialog);
     actions->addWidget(close);
-    const auto selectedGroup = [editedView, editedText, positions]() -> std::optional<Issue> {
+    const auto selectedGroup = [editedView, editedText, positions, output]() -> std::optional<Issue> {
       const QTextCursor cursor = editedView->textCursor();
       if (!cursor.hasSelection()) {
         return std::nullopt;
@@ -1579,8 +1580,7 @@ class Editor::Impl {
       }
       const int index = int(first - begin);
       const auto& start = positions[index];
-      const auto& finish = positions[index + count - 1];
-      if (start.paragraph != finish.paragraph || start.line != finish.line || finish.word != start.word + count - 1) {
+      if (!isOutputWordGroupValid(output, start.paragraph, start.line, start.word, count)) {
         return std::nullopt;
       }
       QRect box;
@@ -1673,9 +1673,9 @@ class Editor::Impl {
               } else {
                 crop->clear();
                 currentOutput->clear();
-                suggestion->setText(
-                    tr("Select 2 to %1 neighboring words on one OCR line, or choose a difference in the list.")
-                        .arg(maxOutputGroupWords));
+                suggestion->setText(tr("Select 2 to %1 neighboring words on the same visual line, or choose a "
+                                       "difference in the list.")
+                                        .arg(maxOutputGroupWords));
               }
               text->setEnabled(editable);
               updateApply();
