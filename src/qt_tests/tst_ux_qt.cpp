@@ -42,6 +42,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
@@ -72,6 +73,7 @@
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSignalSpy>
+#include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStandardPaths>
@@ -1038,21 +1040,58 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QWidget host;
   auto* hostLayout = new QHBoxLayout(&host);
   auto* leftPanel = new QWidget;
+  leftPanel->setMinimumSize(80, 80);
   leftPanel->setFocusPolicy(Qt::StrongFocus);
   hostLayout->addWidget(leftPanel);
   document_ocr::Editor editor(&host);
   hostLayout->addWidget(&editor);
   editor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+  auto* pageView = editor.findChild<QGraphicsView*>(QStringLiteral("documentOcrPageView"));
+  auto* overlayToggle = editor.findChild<QCheckBox*>(QStringLiteral("documentOcrOutputTextOverlay"));
+  auto* overlayColor = editor.findChild<QPushButton*>(QStringLiteral("documentOcrOutputTextOverlayColor"));
+  auto* overlayOpacity = editor.findChild<QSlider*>(QStringLiteral("documentOcrOutputTextOverlayOpacity"));
+  auto* overlayReset = editor.findChild<QPushButton*>(QStringLiteral("documentOcrOutputTextOverlayReset"));
   auto* compare = editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"));
   auto* compareShortcut = editor.findChild<QShortcut*>(QStringLiteral("documentOcrCompareShortcut"));
-  QVERIFY(compare && compareShortcut);
+  QVERIFY(pageView && overlayToggle && overlayColor && overlayOpacity && overlayReset && compare && compareShortcut);
+  QVERIFY(!overlayToggle->isChecked());
   QCOMPARE(compareShortcut->key(), QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_C));
   QCOMPARE(compareShortcut->context(), Qt::WindowShortcut);
   host.show();
   host.activateWindow();
   QTRY_VERIFY(host.isActiveWindow());
-  leftPanel->setFocus();
-  QTRY_VERIFY(leftPanel->hasFocus());
+  const QImage withoutOverlay = pageView->viewport()->grab().toImage();
+  overlayToggle->click();
+  QVERIFY(overlayToggle->isChecked() && overlayColor->isEnabled() && overlayOpacity->isEnabled());
+  QTRY_VERIFY(pageView->viewport()->grab().toImage() != withoutOverlay);
+  const QImage beforeMove = pageView->viewport()->grab().toImage();
+  const QPoint dragStart = pageView->mapFromScene(QPointF(20, 15));
+  QVERIFY(pageView->viewport()->rect().contains(dragStart));
+  QTest::mousePress(pageView->viewport(), Qt::LeftButton, Qt::ControlModifier, dragStart);
+  const QPoint dragEnd = dragStart + QPoint(24, 12);
+  QTest::mouseMove(pageView->viewport(), dragEnd);
+  QTest::mouseRelease(pageView->viewport(), Qt::LeftButton, Qt::ControlModifier, dragEnd);
+  QTRY_VERIFY(pageView->viewport()->grab().toImage() != beforeMove);
+  const QImage beforeOpacityChange = pageView->viewport()->grab().toImage();
+  overlayOpacity->setValue(35);
+  QCOMPARE(overlayOpacity->value(), 35);
+  QTRY_VERIFY(pageView->viewport()->grab().toImage() != beforeOpacityChange);
+  const QImage beforeColorChange = pageView->viewport()->grab().toImage();
+  QTimer::singleShot(0, &editor, [&editor] {
+    auto* colorDialog = editor.findChild<QColorDialog*>(QStringLiteral("documentOcrOutputTextOverlayColorDialog"));
+    if (colorDialog) {
+      colorDialog->setCurrentColor(Qt::magenta);
+      colorDialog->accept();
+    }
+  });
+  overlayColor->click();
+  QCOMPARE(overlayColor->styleSheet(), QStringLiteral("QPushButton { color: #ff00ff; }"));
+  QTRY_VERIFY(pageView->viewport()->grab().toImage() != beforeColorChange);
+  const QImage beforeReset = pageView->viewport()->grab().toImage();
+  overlayReset->click();
+  QTRY_VERIFY(pageView->viewport()->grab().toImage() != beforeReset);
+  host.activateWindow();
+  QTRY_VERIFY(host.isActiveWindow());
   QTest::keyClick(leftPanel, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
   auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
   QVERIFY(dialog);
@@ -1085,12 +1124,12 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QCOMPARE(contextView->dragMode(), QGraphicsView::ScrollHandDrag);
   QVERIFY(contextView->horizontalScrollBar()->maximum() > contextView->horizontalScrollBar()->minimum());
   const int initialScroll = contextView->horizontalScrollBar()->value();
-  const QPoint dragStart = contextView->mapFromScene(QPointF(130, 15));
-  QVERIFY(contextView->viewport()->rect().contains(dragStart));
-  QTest::mousePress(contextView->viewport(), Qt::LeftButton, Qt::NoModifier, dragStart);
-  const QPoint dragEnd = dragStart - QPoint(60, 0);
-  QTest::mouseMove(contextView->viewport(), dragEnd);
-  QTest::mouseRelease(contextView->viewport(), Qt::LeftButton, Qt::NoModifier, dragEnd);
+  const QPoint contextDragStart = contextView->mapFromScene(QPointF(130, 15));
+  QVERIFY(contextView->viewport()->rect().contains(contextDragStart));
+  QTest::mousePress(contextView->viewport(), Qt::LeftButton, Qt::NoModifier, contextDragStart);
+  const QPoint contextDragEnd = contextDragStart - QPoint(60, 0);
+  QTest::mouseMove(contextView->viewport(), contextDragEnd);
+  QTest::mouseRelease(contextView->viewport(), Qt::LeftButton, Qt::NoModifier, contextDragEnd);
   QVERIFY(contextView->horizontalScrollBar()->value() != initialScroll);
   contextPopup->close();
   auto* greekButton = dialog->findChild<QToolButton*>(QStringLiteral("documentOcrGreekSymbols"));

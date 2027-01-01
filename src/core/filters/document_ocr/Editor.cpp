@@ -6,11 +6,14 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QColor>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QFont>
+#include <QFontMetricsF>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QGraphicsView>
@@ -37,6 +40,7 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSizePolicy>
+#include <QSlider>
 #include <QSplitter>
 #include <QStandardItemModel>
 #include <QTextEdit>
@@ -81,11 +85,14 @@ class PageView : public QGraphicsView {
   PageView() {
     setScene(new QGraphicsScene(this));
     m_imageItem = scene()->addPixmap(QPixmap());
+    setObjectName(QStringLiteral("documentOcrPageView"));
     setDragMode(ScrollHandDrag);
     setTransformationAnchor(AnchorUnderMouse);
     setRenderHint(QPainter::SmoothPixmapTransform);
     setAccessibleName(Editor::tr("Corrected source page"));
-    setToolTip(Editor::tr("Click an OCR paragraph or word to select it. Drag to pan; use the wheel to zoom."));
+    setToolTip(
+        Editor::tr("Click an OCR paragraph or word to select it. Drag to pan the page and overlay; hold Ctrl "
+                   "and drag an overlaid word to move only the text overlay. Use the wheel to zoom."));
     viewport()->setToolTip(toolTip());
   }
 
@@ -94,6 +101,7 @@ class PageView : public QGraphicsView {
     if (image.cacheKey() == m_imageKey) {
       return false;
     }
+    resetOutputTextOffset();
     m_imageKey = image.cacheKey();
     QPixmap pixmap = QPixmap::fromImage(image);
     pixmap.setDevicePixelRatio(1);
@@ -108,6 +116,28 @@ class PageView : public QGraphicsView {
     m_paragraphs = paragraphs;
     m_ocrRasterSize = rasterSize;
     m_stale = stale;
+    viewport()->update();
+  }
+
+  void setOutputText(QList<Paragraph> paragraphs, const QSize& rasterSize) {
+    m_outputText = std::move(paragraphs);
+    m_outputRasterSize = rasterSize;
+    viewport()->update();
+  }
+
+  void setOutputTextVisible(const bool visible) {
+    m_outputTextVisible = visible && !m_outputText.isEmpty();
+    viewport()->update();
+  }
+
+  void setOutputTextStyle(const QColor& color, const qreal opacity) {
+    m_outputTextColor = color;
+    m_outputTextOpacity = std::clamp(opacity, 0.0, 1.0);
+    viewport()->update();
+  }
+
+  void resetOutputTextOffset() {
+    m_outputTextOffset = {};
     viewport()->update();
   }
 
@@ -133,27 +163,51 @@ class PageView : public QGraphicsView {
 
  protected:
   void drawForeground(QPainter* painter, const QRectF& exposed) override {
-    if (m_stale || !m_paragraphs) {
-      return;
+    if (!m_stale && m_paragraphs) {
+      painter->setBrush(Qt::NoBrush);
+      for (int p = 0; p < m_paragraphs->size(); ++p) {
+        const auto& para = m_paragraphs->at(p);
+        const QRect paragraphBox = scaledBox(para.box);
+        if (!exposed.intersects(paragraphBox)) {
+          continue;
+        }
+        QPen pen(p == paragraph ? QColor(20, 118, 210) : QColor(0, 130, 100));
+        pen.setCosmetic(true);
+        pen.setWidth(p == paragraph ? 2 : 1);
+        painter->setPen(pen);
+        painter->drawRect(QRectF(paragraphBox));
+        if (p == paragraph && line >= 0 && line < para.lines.size()) {
+          const auto& active = para.lines[line];
+          const QRect box = scaledBox(word >= 0 && word < active.words.size() ? active.words[word].box : active.box);
+          painter->fillRect(box, QColor(255, 162, 0, 65));
+          painter->drawRect(QRectF(box));
+        }
+      }
     }
-    painter->setBrush(Qt::NoBrush);
-    for (int p = 0; p < m_paragraphs->size(); ++p) {
-      const auto& para = m_paragraphs->at(p);
-      const QRect paragraphBox = scaledBox(para.box);
-      if (!exposed.intersects(paragraphBox)) {
-        continue;
+    if (m_outputTextVisible && !m_outputText.isEmpty()) {
+      painter->save();
+      painter->setOpacity(m_outputTextOpacity);
+      painter->setPen(m_outputTextColor);
+      for (const Paragraph& para : m_outputText) {
+        for (const Line& line : para.lines) {
+          for (const Word& word : line.words) {
+            QRectF box(scaleRectForRaster(word.box, m_outputRasterSize, m_currentRasterSize));
+            box.translate(m_outputTextOffset);
+            if (box.isEmpty() || !exposed.intersects(box)) {
+              continue;
+            }
+            QFont font = painter->font();
+            font.setPixelSize(std::max(1, qRound(box.height() * 0.8)));
+            const qreal naturalWidth = QFontMetricsF(font).horizontalAdvance(word.text);
+            if (naturalWidth > box.width() && naturalWidth > 0) {
+              font.setStretch(std::clamp(qRound(100 * box.width() / naturalWidth), 25, 100));
+            }
+            painter->setFont(font);
+            painter->drawText(box, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, word.text);
+          }
+        }
       }
-      QPen pen(p == paragraph ? QColor(20, 118, 210) : QColor(0, 130, 100));
-      pen.setCosmetic(true);
-      pen.setWidth(p == paragraph ? 2 : 1);
-      painter->setPen(pen);
-      painter->drawRect(QRectF(paragraphBox));
-      if (p == paragraph && line >= 0 && line < para.lines.size()) {
-        const auto& active = para.lines[line];
-        const QRect box = scaledBox(word >= 0 && word < active.words.size() ? active.words[word].box : active.box);
-        painter->fillRect(box, QColor(255, 162, 0, 65));
-        painter->drawRect(QRectF(box));
-      }
+      painter->restore();
     }
   }
 
@@ -161,11 +215,30 @@ class PageView : public QGraphicsView {
     if (event->button() == Qt::LeftButton) {
       m_press = event->position().toPoint();
       m_dragged = false;
+      if (m_outputTextVisible && event->modifiers().testFlag(Qt::ControlModifier)
+          && outputTextAt(mapToScene(m_press))) {
+        m_movingOutputText = true;
+        m_outputTextDragStart = mapToScene(m_press);
+        m_outputTextOffsetAtDrag = m_outputTextOffset;
+        event->accept();
+        return;
+      }
     }
+    m_movingOutputText = false;
     QGraphicsView::mousePressEvent(event);
   }
 
   void mouseMoveEvent(QMouseEvent* event) override {
+    if (m_movingOutputText) {
+      const QPoint position = event->position().toPoint();
+      if ((position - m_press).manhattanLength() >= QApplication::startDragDistance()) {
+        m_dragged = true;
+        m_outputTextOffset = m_outputTextOffsetAtDrag + mapToScene(position) - m_outputTextDragStart;
+        viewport()->update();
+      }
+      event->accept();
+      return;
+    }
     if ((event->position().toPoint() - m_press).manhattanLength() >= QApplication::startDragDistance()) {
       m_dragged = true;
     }
@@ -173,6 +246,11 @@ class PageView : public QGraphicsView {
   }
 
   void mouseReleaseEvent(QMouseEvent* event) override {
+    if (event->button() == Qt::LeftButton && m_movingOutputText) {
+      m_movingOutputText = false;
+      event->accept();
+      return;
+    }
     const QPointF point = mapToScene(event->position().toPoint());
     QGraphicsView::mouseReleaseEvent(event);
     if (event->button() != Qt::LeftButton || m_dragged || m_stale || !m_paragraphs) {
@@ -216,14 +294,38 @@ class PageView : public QGraphicsView {
   }
 
  private:
+  bool outputTextAt(const QPointF& point) const {
+    for (const Paragraph& para : m_outputText) {
+      for (const Line& line : para.lines) {
+        for (const Word& word : line.words) {
+          QRectF box(scaleRectForRaster(word.box, m_outputRasterSize, m_currentRasterSize));
+          box.translate(m_outputTextOffset);
+          if (box.contains(point)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   QGraphicsPixmapItem* m_imageItem = nullptr;
   const QList<Paragraph>* m_paragraphs = nullptr;
+  QList<Paragraph> m_outputText;
+  QSize m_outputRasterSize;
+  QColor m_outputTextColor{Qt::blue};
+  qreal m_outputTextOpacity = 0.65;
+  QPointF m_outputTextOffset;
+  QPointF m_outputTextDragStart;
+  QPointF m_outputTextOffsetAtDrag;
   qint64 m_imageKey = 0;
   QSize m_ocrRasterSize;
   QSize m_currentRasterSize;
   QPoint m_press;
   bool m_fit = true;
   bool m_dragged = false;
+  bool m_outputTextVisible = false;
+  bool m_movingOutputText = false;
   bool m_stale = false;
 };
 
@@ -710,6 +812,50 @@ class Editor::Impl {
     compareShortcut->setObjectName(QStringLiteral("documentOcrCompareShortcut"));
     compareShortcut->setContext(Qt::WindowShortcut);
     connect(compareShortcut, &QShortcut::activated, compare, &QPushButton::click);
+    outputOverlayToggle = new QCheckBox(tr("Show selected output text"), group);
+    outputOverlayToggle->setObjectName(QStringLiteral("documentOcrOutputTextOverlay"));
+    outputOverlayToggle->setToolTip(
+        tr("Draw the selected PDF text over the scan at each word's OCR box. Drag the page normally; hold Ctrl and "
+           "drag an overlaid word to adjust the text layer."));
+    section->addWidget(outputOverlayToggle);
+    auto* overlayButtons = new QHBoxLayout;
+    outputOverlayColorButton = new QPushButton(tr("Text color…"), group);
+    outputOverlayColorButton->setObjectName(QStringLiteral("documentOcrOutputTextOverlayColor"));
+    overlayButtons->addWidget(outputOverlayColorButton);
+    outputOverlayResetButton = new QPushButton(tr("Reset position"), group);
+    outputOverlayResetButton->setObjectName(QStringLiteral("documentOcrOutputTextOverlayReset"));
+    overlayButtons->addWidget(outputOverlayResetButton);
+    section->addLayout(overlayButtons);
+    auto* overlayOpacityControls = new QHBoxLayout;
+    outputOverlayOpacityLabel = new QLabel(tr("Text opacity: 65%"), group);
+    outputOverlayOpacitySlider = new QSlider(Qt::Horizontal, group);
+    outputOverlayOpacitySlider->setObjectName(QStringLiteral("documentOcrOutputTextOverlayOpacity"));
+    outputOverlayOpacitySlider->setAccessibleName(tr("Text overlay opacity"));
+    outputOverlayOpacitySlider->setToolTip(tr("Adjust the transparency of the output text overlay."));
+    outputOverlayOpacitySlider->setRange(0, 100);
+    outputOverlayOpacitySlider->setValue(65);
+    overlayOpacityControls->addWidget(outputOverlayOpacityLabel);
+    overlayOpacityControls->addWidget(outputOverlayOpacitySlider, 1);
+    section->addLayout(overlayOpacityControls);
+    connect(outputOverlayToggle, &QCheckBox::toggled, &owner,
+            [this](const bool visible) { view->setOutputTextVisible(visible); });
+    connect(outputOverlayColorButton, &QPushButton::clicked, &owner, [this] {
+      QColorDialog colorDialog(outputOverlayColor, &owner);
+      colorDialog.setObjectName(QStringLiteral("documentOcrOutputTextOverlayColorDialog"));
+      colorDialog.setWindowTitle(tr("Choose overlay text color"));
+      if (colorDialog.exec() != QDialog::Accepted) {
+        return;
+      }
+      const QColor color = colorDialog.currentColor();
+      outputOverlayColor = color;
+      outputOverlayColorButton->setStyleSheet(QStringLiteral("QPushButton { color: %1; }").arg(color.name()));
+      view->setOutputTextStyle(outputOverlayColor, outputOverlayOpacitySlider->value() / 100.0);
+    });
+    connect(outputOverlayResetButton, &QPushButton::clicked, &owner, [this] { view->resetOutputTextOffset(); });
+    connect(outputOverlayOpacitySlider, &QSlider::valueChanged, &owner, [this](const int value) {
+      outputOverlayOpacityLabel->setText(tr("Text opacity: %1%").arg(value));
+      view->setOutputTextStyle(outputOverlayColor, value / 100.0);
+    });
     controls->addStretch();
     connect(modelSelector, &QComboBox::currentIndexChanged, &owner, [this](const int index) {
       if (index < 0) {
@@ -751,6 +897,9 @@ class Editor::Impl {
         words->scrollToItem(words->currentItem());
       }
     };
+    outputOverlayColorButton->setStyleSheet(
+        QStringLiteral("QPushButton { color: %1; }").arg(outputOverlayColor.name()));
+    refreshOutputTextOverlay();
     refresh();
   }
 
@@ -968,6 +1117,7 @@ class Editor::Impl {
       stale = page.geometryKey != geometryKey;
     }
     view->setParagraphs(&visible, rasterSize, stale);
+    refreshOutputTextOverlay();
     const QSignalBlocker guard(paragraphs);
     paragraphs->clear();
     for (int i = 0; i < visible.size(); ++i) {
@@ -1018,6 +1168,32 @@ class Editor::Impl {
     compare->setEnabled(!page.paragraphs.isEmpty() || !activeParagraphs().isEmpty());
     emit owner.selectionChanged(view->paragraph, activeModel);
     view->viewport()->update();
+  }
+
+  void refreshOutputTextOverlay() {
+    const QString outputModel = page.outputModel ? outputModelId(*page.outputModel) : QStringLiteral("tesseract");
+    const auto modelResult = page.modelResults.find(outputModel);
+    const QSize rasterSize = modelResult != page.modelResults.end() && !modelResult->second.rasterSize.isEmpty()
+                                 ? modelResult->second.rasterSize
+                                 : page.rasterSize;
+    bool stale = page.stale;
+    if (modelResult != page.modelResults.end()) {
+      stale = stale || modelResult->second.geometryKey != geometryKey;
+    } else if (outputModel == QStringLiteral("tesseract") && !page.paragraphs.isEmpty()) {
+      stale = stale || page.geometryKey != geometryKey;
+    }
+    QList<Paragraph> outputText = outputParagraphs(page);
+    const bool available = hasImage && !stale && !outputText.isEmpty();
+    if (!available && outputOverlayToggle->isChecked()) {
+      outputOverlayToggle->setChecked(false);
+    }
+    outputOverlayToggle->setEnabled(available);
+    outputOverlayColorButton->setEnabled(available);
+    outputOverlayResetButton->setEnabled(available);
+    outputOverlayOpacitySlider->setEnabled(available);
+    view->setOutputText(std::move(outputText), rasterSize);
+    view->setOutputTextStyle(outputOverlayColor, outputOverlayOpacitySlider->value() / 100.0);
+    view->setOutputTextVisible(available && outputOverlayToggle->isChecked());
   }
 
   void publishPageContext() {
@@ -2295,6 +2471,7 @@ class Editor::Impl {
     if (!preserveComparison) {
       page.comparisonReview.reset();
     }
+    refreshOutputTextOverlay();
     refresh();
     publishPageContext();
     emit owner.edited(page);
@@ -2319,6 +2496,12 @@ class Editor::Impl {
   QPushButton* editWord;
   QPushButton* splitParagraph;
   QPushButton* compare;
+  QCheckBox* outputOverlayToggle = nullptr;
+  QPushButton* outputOverlayColorButton = nullptr;
+  QPushButton* outputOverlayResetButton = nullptr;
+  QLabel* outputOverlayOpacityLabel = nullptr;
+  QSlider* outputOverlayOpacitySlider = nullptr;
+  QColor outputOverlayColor{Qt::blue};
   QString activeModel{QStringLiteral("tesseract")};
   static constexpr bool manualEditingEnabled = false;
 };
