@@ -1139,6 +1139,83 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(ambiguousSuggestion->text().contains(QStringLiteral("Could not match 2 of 4 sources: docTR, PERO")));
 }
 
+void TestUxQt::testDocumentOcrComparisonMatchesContainedBoxes() {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  const QString chandraMarkdown = QStringLiteral("VÝVOJOVÝ ZAVOD URANOVÉHO");
+  QImage image(1600, 300, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  const QRect selectedBox(740, 114, 251, 105);
+  Paragraph paragraph;
+  paragraph.box = image.rect();
+  Line line;
+  line.box = image.rect();
+  line.words = {{QStringLiteral("VÝVOJOVÝ"), QRect(265, 114, 450, 105)},
+                {QStringLiteral("ZAVOD"), selectedBox},
+                {QStringLiteral("URANOVÉHO"), QRect(1051, 114, 543, 105)}};
+  paragraph.lines = {line};
+
+  const auto makeResult = [&geometry, &paragraph](const QString& model, const QString& text, const QRect& box) {
+    OcrModelResult result;
+    result.model = model;
+    result.geometryKey = geometry;
+    Paragraph source = paragraph;
+    source.lines[0].words[1] = {text, box};
+    result.paragraphs = {source};
+    return result;
+  };
+  Page page;
+  page.geometryKey = geometry;
+  page.model = QStringLiteral("pero");
+  page.outputModel = OutputModel::Pero;
+  page.modelResults.emplace(QStringLiteral("tesseract"),
+                            makeResult(QStringLiteral("tesseract"), QStringLiteral("ZÁVOD"), QRect(750, 139, 275, 53)));
+  page.modelResults.emplace(QStringLiteral("pero"),
+                            makeResult(QStringLiteral("pero"), QStringLiteral("ZAVOD"), selectedBox));
+  page.modelResults.emplace(QStringLiteral("doctr"),
+                            makeResult(QStringLiteral("doctr"), QStringLiteral("ZÆVOD"), QRect(745, 136, 283, 64)));
+  OcrModelResult chandra;
+  chandra.model = QStringLiteral("chandra");
+  chandra.geometryKey = geometry;
+  chandra.markdown = chandraMarkdown;
+  page.modelResults.emplace(chandra.model, chandra);
+
+  QTemporaryDir directory;
+  QVERIFY(directory.isValid());
+  const QString path = directory.filePath(QStringLiteral("chandra.md"));
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  const QByteArray markdownBytes = chandraMarkdown.toUtf8();
+  QCOMPARE(file.write(markdownBytes), qint64(markdownBytes.size()));
+  file.close();
+
+  Editor editor;
+  editor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+  editor.show();
+  editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* readings = dialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
+  auto* suggestion = dialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
+  auto* tesseract = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseTesseract"));
+  auto* pero = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUsePero"));
+  auto* doctr = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseDoctr"));
+  auto* chandraButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseChandra"));
+  QVERIFY(issues && readings && suggestion && tesseract && pero && doctr && chandraButton);
+  const auto item = issues->findItems(QStringLiteral("ZAVOD"), Qt::MatchExactly);
+  QCOMPARE(item.size(), 1);
+  issues->setCurrentItem(item.first());
+
+  QVERIFY(tesseract->isEnabled());
+  QVERIFY(pero->isEnabled());
+  QVERIFY(doctr->isEnabled());
+  QVERIFY(chandraButton->isEnabled());
+  QVERIFY(readings->findText(QStringLiteral("Tesseract: ZÁVOD")) > 0);
+  QVERIFY(readings->findText(QStringLiteral("docTR: ZÆVOD")) > 0);
+  QVERIFY(!suggestion->text().contains(QStringLiteral("Could not match")));
+}
+
 void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
   using namespace document_ocr;
   Page page;

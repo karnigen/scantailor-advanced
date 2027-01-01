@@ -496,9 +496,7 @@ std::optional<ComparisonMatch> comparisonMatch(const ComparisonText& output,
     return std::nullopt;
   }
   const QRect overlap = target.intersected(matchedBox);
-  const double area = double(overlap.width()) * overlap.height();
-  bool unambiguous
-      = area >= 0.8 * target.width() * target.height() && area >= 0.8 * matchedBox.width() * matchedBox.height();
+  bool unambiguous = overlapRatio(target, matchedBox) >= 0.8;
   for (int i = 0; unambiguous && i < output.boxes.size(); ++i) {
     if (i >= outputIndex && i < outputIndex + outputCount) {
       continue;
@@ -1758,7 +1756,11 @@ class Editor::Impl {
             if (match) {
               int start = model.text.ranges[match->first].first;
               int end = model.text.ranges[match->last].second;
-              const auto joinedPart = !match->unambiguous && issue.outputCount == 1 && match->first == match->last
+              const bool mismatchedLineEnd = issue.outputCount == 1 && hasLineBreak(editedText, issue.outputIndex)
+                                             && hasLineBreak(model.text, match->last)
+                                             && isLineHyphen(model.text.words[match->last].back());
+              const bool unambiguous = match->unambiguous && !mismatchedLineEnd;
+              const auto joinedPart = !unambiguous && issue.outputCount == 1 && match->first == match->last
                                           ? joinedWordRange(editedText, model.text, issue.outputIndex, match->first)
                                           : std::nullopt;
               if (joinedPart) {
@@ -1766,7 +1768,7 @@ class Editor::Impl {
                 end = joinedPart->second;
               }
               const QString reading = model.text.text.mid(start, end - start);
-              if (match->unambiguous || joinedPart) {
+              if (unambiguous || joinedPart) {
                 votes.append(reading);
                 readings->addItem(QStringLiteral("%1: %2").arg(model.name, reading), reading);
                 model.button->setProperty("reading", reading);
@@ -1778,7 +1780,7 @@ class Editor::Impl {
               cursor.setPosition(start);
               cursor.setPosition(end, QTextCursor::KeepAnchor);
               model.view->setTextCursor(cursor);
-              if (!match->unambiguous && !joinedPart) {
+              if (!unambiguous && !joinedPart) {
                 unmatchedSources.append(model.name);
               }
             } else {
