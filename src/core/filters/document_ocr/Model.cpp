@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <set>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -14,6 +15,7 @@
 #include <QHash>
 #include <QRegularExpression>
 #include <QStringList>
+#include <QUuid>
 #include <QtGlobal>
 
 namespace document_ocr {
@@ -1004,7 +1006,10 @@ int typicalWordHeight(const Line& line) {
   return height;
 }
 
-void appendOutputAddition(QList<Paragraph>& paragraphs, const QString& text, const QRect& box) {
+void appendOutputAddition(QList<Paragraph>& paragraphs,
+                          const QString& text,
+                          const QRect& box,
+                          const QString& stableId) {
   int bestParagraph = -1;
   int bestLine = -1;
   int bestCenterDistance = std::numeric_limits<int>::max();
@@ -1034,7 +1039,9 @@ void appendOutputAddition(QList<Paragraph>& paragraphs, const QString& text, con
     const QRect previousBox = line.box;
     const auto position = std::upper_bound(line.words.begin(), line.words.end(), box.left(),
                                            [](const int left, const Word& word) { return left < word.box.left(); });
-    line.words.insert(int(position - line.words.begin()), Word{text, outputBox});
+    Word added{text, outputBox};
+    added.stableId = stableId;
+    line.words.insert(int(position - line.words.begin()), std::move(added));
     const QRect expandedBox = previousBox.united(outputBox);
     line.intercept
         += previousBox.bottom() - expandedBox.bottom() + line.slope * (expandedBox.left() - previousBox.left());
@@ -1043,7 +1050,9 @@ void appendOutputAddition(QList<Paragraph>& paragraphs, const QString& text, con
     return;
   }
 
-  Line newLine{box, 0, 0, {{text, box}}};
+  Word added{text, box};
+  added.stableId = stableId;
+  Line newLine{box, 0, 0, {std::move(added)}};
   int paragraphIndex = -1;
   int paragraphDistance = std::numeric_limits<int>::max();
   for (int p = 0; p < paragraphs.size(); ++p) {
@@ -1097,6 +1106,16 @@ QList<Paragraph> uncorrectedOutputParagraphs(const Page& page) {
   }
 
   const QByteArray geometry = outputGeometryKey(page);
+  int sourceWordIndex = 0;
+  for (Paragraph& paragraph : paragraphs) {
+    for (Line& line : paragraph.lines) {
+      for (Word& word : line.words) {
+        word.stableId = QStringLiteral("model:%1:%2:%3")
+                            .arg(modelId, QString::fromLatin1(geometry.toHex()))
+                            .arg(sourceWordIndex++);
+      }
+    }
+  }
   QSize targetSize = page.rasterSize;
   const auto result = page.modelResults.find(modelId);
   if (result != page.modelResults.end() && !result->second.rasterSize.isEmpty()) {
@@ -1112,13 +1131,16 @@ QList<Paragraph> uncorrectedOutputParagraphs(const Page& page) {
     }
   }
   if (!geometry.isEmpty() && !targetSize.isEmpty()) {
-    for (const OcrTextAddition& addition : page.textAdditions) {
+    for (int i = 0; i < page.textAdditions.size(); ++i) {
+      const OcrTextAddition& addition = page.textAdditions[i];
       if (addition.geometryKey != geometry || addition.outputModel != modelId || addition.box.isEmpty()
           || addition.text.trimmed().isEmpty()) {
         continue;
       }
       const QSize sourceSize = addition.rasterSize.isEmpty() ? targetSize : addition.rasterSize;
-      appendOutputAddition(paragraphs, addition.text, scaleRectForRaster(addition.box, sourceSize, targetSize));
+      const QString stableId = addition.id.isEmpty() ? QStringLiteral("legacy-addition:%1").arg(i) : addition.id;
+      appendOutputAddition(paragraphs, addition.text, scaleRectForRaster(addition.box, sourceSize, targetSize),
+                           stableId);
     }
   }
   return paragraphs;
@@ -1150,6 +1172,7 @@ struct OutputWordPosition {
   int word;
   QRect box;
   QString text;
+  QString stableId;
 };
 
 struct OutputGroupMatch {
@@ -1159,8 +1182,7 @@ struct OutputGroupMatch {
 };
 
 struct OutputWordAnchor {
-  int start = -1;
-  int count = 0;
+  QStringList tokenIds;
 };
 
 std::vector<OutputWordPosition> outputWordPositions(const QList<Paragraph>& paragraphs) {
@@ -1169,7 +1191,7 @@ std::vector<OutputWordPosition> outputWordPositions(const QList<Paragraph>& para
     for (int l = 0; l < paragraphs[p].lines.size(); ++l) {
       for (int w = 0; w < paragraphs[p].lines[l].words.size(); ++w) {
         const Word& word = paragraphs[p].lines[l].words[w];
-        words.push_back({p, l, w, word.box, word.text});
+        words.push_back({p, l, w, word.box, word.text, word.stableId});
       }
     }
   }
@@ -1301,6 +1323,145 @@ std::optional<OutputGroupMatch> matchOutputGroupAtIndex(const std::vector<Output
   return group;
 }
 
+QStringList outputTokenIds(const std::vector<OutputWordPosition>& words, const int start, const int count) {
+  QStringList ids;
+  if (start < 0 || count < 1 || start + count > int(words.size())) {
+    return ids;
+  }
+  ids.reserve(count);
+  for (int i = 0; i < count; ++i) {
+    const QString& id = words[std::size_t(start + i)].stableId;
+    if (id.isEmpty()) {
+      return {};
+    }
+    ids.append(id);
+  }
+  return ids;
+}
+
+std::optional<OutputGroupMatch> outputGroupAtTokenIds(const std::vector<OutputWordPosition>& words,
+                                                      const QStringList& tokenIds) {
+  if (tokenIds.isEmpty()) {
+    return std::nullopt;
+  }
+  int start = -1;
+  for (int i = 0; i < int(words.size()); ++i) {
+    if (words[std::size_t(i)].stableId == tokenIds.front()) {
+      if (start >= 0) {
+        return std::nullopt;
+      }
+      start = i;
+    }
+  }
+  if (start < 0 || start + tokenIds.size() > int(words.size())) {
+    return std::nullopt;
+  }
+  for (int i = 0; i < tokenIds.size(); ++i) {
+    if (words[std::size_t(start + i)].stableId != tokenIds[i]) {
+      return std::nullopt;
+    }
+  }
+  return outputGroupAtIndex(words, start, tokenIds.size());
+}
+
+std::optional<OutputGroupMatch> matchOutputGroupAtTokenIds(const std::vector<OutputWordPosition>& words,
+                                                           const QStringList& tokenIds,
+                                                           const QString& source,
+                                                           const QRect& anchor) {
+  if (tokenIds.isEmpty() || source.isEmpty()) {
+    return std::nullopt;
+  }
+  const auto group = outputGroupAtTokenIds(words, tokenIds);
+  if (!group) {
+    return std::nullopt;
+  }
+  QStringList parts;
+  for (int i = 0; i < group->count; ++i) {
+    parts.append(words[std::size_t(group->start + i)].text);
+  }
+  const auto [anchorCoverage, wordCoverage] = coverage(anchor, group->box);
+  if (parts.join(QLatin1Char(' ')) != source || anchorCoverage < 0.8 || wordCoverage < 0.8) {
+    return std::nullopt;
+  }
+  return group;
+}
+
+std::optional<OutputGroupMatch> matchUniqueOutputGroupBySource(const std::vector<OutputWordPosition>& words,
+                                                               const int count,
+                                                               const QString& source,
+                                                               const QRect& anchor) {
+  if (count < 1 || count > maxOutputGroupWords || source.isEmpty()) {
+    return std::nullopt;
+  }
+  std::optional<OutputGroupMatch> match;
+  for (int start = 0; start + count <= int(words.size()); ++start) {
+    const auto candidate = outputGroupAtIndex(words, start, count);
+    if (!candidate) {
+      continue;
+    }
+    QStringList parts;
+    for (int i = 0; i < count; ++i) {
+      parts.append(words[std::size_t(start + i)].text);
+    }
+    if (parts.join(QLatin1Char(' ')) != source) {
+      continue;
+    }
+    const auto [anchorCoverage, wordCoverage] = coverage(anchor, candidate->box);
+    if (anchorCoverage < 0.8 || wordCoverage < 0.8) {
+      continue;
+    }
+    if (match) {
+      return std::nullopt;
+    }
+    match = candidate;
+  }
+  return match;
+}
+
+struct CorrectionAnchorMatch {
+  std::optional<OutputGroupMatch> match;
+  bool stable = false;
+};
+
+CorrectionAnchorMatch matchCorrectionAnchor(const OcrCorrection& correction,
+                                            const std::vector<OutputWordPosition>& words,
+                                            const QString& outputModel,
+                                            const bool hasOutputAdditions) {
+  const bool sameModel = correction.anchorModel == outputModel;
+  if (sameModel && !correction.anchorTokenIds.isEmpty()) {
+    const auto match
+        = matchOutputGroupAtTokenIds(words, correction.anchorTokenIds, correction.anchorSource, correction.box);
+    if (!match || match->count == 1) {
+      return {match, bool(match)};
+    }
+    const OutputGroupHint hint{correction.anchorSource, correction.anchorCount};
+    const auto spatialMatch = matchOutputGroup(words, correction.box, correction.group ? maxOutputGroupWords : 1, hint);
+    if (!spatialMatch || spatialMatch->start != match->start || spatialMatch->count != match->count) {
+      return {};
+    }
+    return {match, true};
+  }
+  if (sameModel && !correction.anchorSource.isEmpty() && correction.anchorCount >= 1
+      && correction.anchorCount <= maxOutputGroupWords) {
+    if (!hasOutputAdditions && correction.anchorWordIndex >= 0) {
+      const auto match = matchOutputGroupAtIndex(words, correction.anchorWordIndex, correction.anchorCount,
+                                                 correction.anchorSource, correction.box);
+      if (match) {
+        return {match, true};
+      }
+    }
+    const auto match
+        = matchUniqueOutputGroupBySource(words, correction.anchorCount, correction.anchorSource, correction.box);
+    return {match, bool(match)};
+  }
+  std::optional<OutputGroupHint> hint;
+  if (sameModel && !correction.anchorSource.isEmpty() && correction.anchorCount >= 1
+      && correction.anchorCount <= maxOutputGroupWords) {
+    hint = OutputGroupHint{correction.anchorSource, correction.anchorCount};
+  }
+  return {matchOutputGroup(words, correction.box, correction.group ? maxOutputGroupWords : 1, hint), false};
+}
+
 std::pair<QList<Paragraph>, int> correctedOutput(const Page& page,
                                                  QList<int>* unresolvedIndexes = nullptr,
                                                  std::vector<OutputWordAnchor>* outputAnchors = nullptr) {
@@ -1309,17 +1470,22 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page,
   if (outputAnchors) {
     outputAnchors->clear();
     outputAnchors->reserve(words.size());
-    for (int i = 0; i < int(words.size()); ++i) {
-      outputAnchors->push_back({i, 1});
+    for (const OutputWordPosition& word : words) {
+      outputAnchors->push_back({QStringList{word.stableId}});
     }
   }
   if (page.corrections.isEmpty()) {
     return {paragraphs, 0};
   }
+  std::vector<CorrectionAnchorMatch> anchors(page.corrections.size());
   std::vector<OutputGroupMatch> matches(page.corrections.size());
   std::vector<int> claimed(words.size(), 0);
   const QByteArray geometry = outputGeometryKey(page);
   const QString outputModel = outputModelId(outputModelForPage(page));
+  const bool hasOutputAdditions
+      = std::any_of(page.textAdditions.cbegin(), page.textAdditions.cend(), [&](const OcrTextAddition& addition) {
+          return addition.geometryKey == geometry && addition.outputModel == outputModel;
+        });
   if (double(page.corrections.size()) * (double(words.size()) + page.corrections.size()) > 20000000) {
     if (unresolvedIndexes) {
       for (int c = 0; c < page.corrections.size(); ++c) {
@@ -1334,21 +1500,20 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page,
         || (correction.omitted && correction.omissionModel != outputModelId(outputModelForPage(page)))) {
       continue;
     }
-    std::optional<OutputGroupHint> hint;
-    if (correction.anchorModel == outputModelId(outputModelForPage(page)) && !correction.anchorSource.isEmpty()
-        && correction.anchorCount >= 1 && correction.anchorCount <= maxOutputGroupWords) {
-      hint = OutputGroupHint{correction.anchorSource, correction.anchorCount};
-    }
-    const bool anchored
-        = correction.anchorWordIndex >= 0 && correction.anchorModel == outputModel && correction.anchorCount == 1;
-    const auto candidate
-        = anchored ? matchOutputGroupAtIndex(words, correction.anchorWordIndex, correction.anchorCount,
-                                             correction.anchorSource, correction.box)
-                   : matchOutputGroup(words, correction.box, correction.group ? maxOutputGroupWords : 1, hint);
-    if (!candidate) {
+    anchors[std::size_t(c)] = matchCorrectionAnchor(correction, words, outputModel, hasOutputAdditions);
+  }
+  for (int c = 0; c < page.corrections.size(); ++c) {
+    const auto& correction = page.corrections[c];
+    if (geometry.isEmpty() || correction.geometryKey != geometry
+        || (correction.omitted && correction.omissionModel != outputModel)) {
       continue;
     }
-    const OutputGroupMatch& match = *candidate;
+    const auto& anchor = anchors[std::size_t(c)];
+    if (!anchor.match) {
+      continue;
+    }
+    const bool anchored = anchor.stable && anchor.match->count == 1;
+    const OutputGroupMatch& match = *anchor.match;
     bool ambiguous = false;
     if (!ambiguous && match.start >= 0 && correction.omitted) {
       QStringList source;
@@ -1378,11 +1543,11 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page,
           continue;
         }
         const auto& otherCorrection = page.corrections[other];
-        if (anchored && otherCorrection.anchorWordIndex >= 0 && otherCorrection.anchorModel == outputModel
-            && otherCorrection.anchorCount >= 1) {
+        const auto& otherAnchor = anchors[std::size_t(other)];
+        if (anchored && otherAnchor.stable && otherAnchor.match) {
           const int matchEnd = match.start + match.count;
-          const int otherEnd = otherCorrection.anchorWordIndex + otherCorrection.anchorCount;
-          if (matchEnd <= otherCorrection.anchorWordIndex || otherEnd <= match.start) {
+          const int otherEnd = otherAnchor.match->start + otherAnchor.match->count;
+          if (matchEnd <= otherAnchor.match->start || otherEnd <= match.start) {
             continue;
           }
         }
@@ -1438,7 +1603,7 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page,
       lineWords[position.word].box = match.box;
       lineWords[position.word].confidence.reset();
       if (outputAnchors) {
-        (*outputAnchors)[std::size_t(match.start)] = {match.start, match.count};
+        (*outputAnchors)[std::size_t(match.start)] = {outputTokenIds(words, match.start, match.count)};
       }
       for (int w = match.count - 1; w > 0; --w) {
         const auto& remove = words[std::size_t(match.start + w)];
@@ -1525,21 +1690,26 @@ bool updateOutputGroup(Page& page,
   if (startIndex + count > int(outputAnchors.size())) {
     return false;
   }
-  const int anchorWordIndex = outputAnchors[std::size_t(startIndex)].start;
-  int anchorEnd = anchorWordIndex;
+  QStringList anchorTokenIds;
   for (int i = 0; i < count; ++i) {
-    const auto& anchor = outputAnchors[std::size_t(startIndex + i)];
-    if (anchor.start != anchorEnd || anchor.count < 1) {
+    const QStringList& tokenIds = outputAnchors[std::size_t(startIndex + i)].tokenIds;
+    if (tokenIds.isEmpty()) {
       return false;
     }
-    anchorEnd += anchor.count;
+    for (const QString& tokenId : tokenIds) {
+      if (anchorTokenIds.contains(tokenId)) {
+        return false;
+      }
+      anchorTokenIds.append(tokenId);
+    }
   }
-  const int anchorCount = anchorEnd - anchorWordIndex;
   const auto sourceWords = outputWordPositions(uncorrectedOutputParagraphs(page));
-  const auto sourceGroup = outputGroupAtIndex(sourceWords, anchorWordIndex, anchorCount);
-  if (!sourceGroup) {
+  const auto sourceGroup = outputGroupAtTokenIds(sourceWords, anchorTokenIds);
+  if (!sourceGroup || sourceGroup->count != anchorTokenIds.size()) {
     return false;
   }
+  const int anchorWordIndex = sourceGroup->start;
+  const int anchorCount = sourceGroup->count;
   QRect box = sourceGroup->box;
   QStringList anchorParts;
   QStringList currentWords;
@@ -1558,23 +1728,34 @@ bool updateOutputGroup(Page& page,
     text = currentWords.join(QLatin1Char(' '));
   }
   const QString model = outputModelId(outputModelForPage(page));
+  const bool hasOutputAdditions
+      = std::any_of(page.textAdditions.cbegin(), page.textAdditions.cend(), [&](const OcrTextAddition& addition) {
+          return addition.geometryKey == geometry && addition.outputModel == model;
+        });
   int existing = -1;
   for (int i = 0; i < page.corrections.size(); ++i) {
     const auto& correction = page.corrections[i];
     if (correction.geometryKey != geometry) {
       continue;
     }
-    if (correction.anchorWordIndex >= 0 && correction.anchorModel == model && correction.anchorCount >= 1) {
-      const int correctionEnd = correction.anchorWordIndex + correction.anchorCount;
-      const bool exactMatch = correction.anchorWordIndex == anchorWordIndex && correction.anchorCount == anchorCount;
-      const bool containedCorrection = replaceContainedCorrection && count > 1
-                                       && anchorWordIndex <= correction.anchorWordIndex
-                                       && correctionEnd <= anchorWordIndex + anchorCount;
-      if (exactMatch || containedCorrection) {
-        if (existing >= 0) {
-          return false;
+    const bool hasAnchorIdentity = correction.anchorModel == model
+                                   && (!correction.anchorTokenIds.isEmpty() || correction.anchorWordIndex >= 0
+                                       || !correction.anchorSource.isEmpty());
+    if (hasAnchorIdentity) {
+      const auto resolved = matchCorrectionAnchor(correction, sourceWords, model, hasOutputAdditions);
+      if (resolved.match && resolved.stable) {
+        const QStringList existingTokenIds = outputTokenIds(sourceWords, resolved.match->start, resolved.match->count);
+        const bool exactMatch = existingTokenIds == anchorTokenIds;
+        const bool containedCorrection = replaceContainedCorrection && count > 1 && !existingTokenIds.isEmpty()
+                                         && std::search(anchorTokenIds.cbegin(), anchorTokenIds.cend(),
+                                                        existingTokenIds.cbegin(), existingTokenIds.cend())
+                                                != anchorTokenIds.cend();
+        if (exactMatch || containedCorrection) {
+          if (existing >= 0) {
+            return false;
+          }
+          existing = i;
         }
-        existing = i;
       }
       continue;
     }
@@ -1614,12 +1795,14 @@ bool updateOutputGroup(Page& page,
       replacement.anchorSource = anchorSource;
       replacement.anchorCount = anchorCount;
       replacement.anchorWordIndex = anchorWordIndex;
+      replacement.anchorTokenIds = anchorTokenIds;
       page.corrections[existing] = std::move(replacement);
     } else {
       page.corrections[existing].anchorModel = model;
       page.corrections[existing].anchorSource = anchorSource;
       page.corrections[existing].anchorCount = anchorCount;
       page.corrections[existing].anchorWordIndex = anchorWordIndex;
+      page.corrections[existing].anchorTokenIds = anchorTokenIds;
       if (omit) {
         page.corrections[existing].omitted = true;
         page.corrections[existing].restoreCorrection = true;
@@ -1647,6 +1830,7 @@ bool updateOutputGroup(Page& page,
   correction.anchorSource = anchorSource;
   correction.anchorCount = anchorCount;
   correction.anchorWordIndex = anchorWordIndex;
+  correction.anchorTokenIds = anchorTokenIds;
   if (omit) {
     correction.omissionModel = model;
     correction.omissionSource = *omissionSource;
@@ -1711,7 +1895,8 @@ bool addOutputText(Page& page,
       return false;
     }
   }
-  page.textAdditions.append({geometry, outputModel, sourceModel, rasterSize, box, value});
+  const QString id = QStringLiteral("addition:") + QUuid::createUuid().toString(QUuid::WithoutBraces);
+  page.textAdditions.append({geometry, outputModel, sourceModel, rasterSize, box, value, id});
   return true;
 }
 
@@ -2008,6 +2193,11 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
         if (entry.anchorWordIndex >= 0) {
           correction.setAttribute("anchor-word-index", entry.anchorWordIndex);
         }
+        for (const QString& tokenId : entry.anchorTokenIds) {
+          auto token = doc.createElement("anchor-token");
+          token.setAttribute("id", tokenId);
+          correction.appendChild(token);
+        }
       }
       if (entry.omitted) {
         correction.setAttribute("omitted", 1);
@@ -2026,6 +2216,7 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
     auto additions = doc.createElement("ocr-text-additions");
     for (const OcrTextAddition& entry : page.textAdditions) {
       auto addition = boxElement(doc, "addition", entry.box);
+      addition.setAttribute("id", entry.id);
       addition.setAttribute("geometry", QString::fromLatin1(entry.geometryKey));
       addition.setAttribute("output-model", entry.outputModel);
       addition.setAttribute("source-model", entry.sourceModel);
@@ -2190,9 +2381,24 @@ std::optional<Page> fromXml(const QDomElement& root) {
         return std::nullopt;
       }
     }
+    std::set<QString> correctionTokenIds;
+    for (auto token = element.firstChildElement("anchor-token"); !token.isNull();
+         token = token.nextSiblingElement("anchor-token")) {
+      const QString tokenId = token.attribute("id");
+      if (tokenId.isEmpty() || !correctionTokenIds.insert(tokenId).second) {
+        return std::nullopt;
+      }
+      correction.anchorTokenIds.append(tokenId);
+    }
+    if (!correction.anchorTokenIds.isEmpty()
+        && (correction.anchorModel.isEmpty() || correction.anchorCount != correction.anchorTokenIds.size())) {
+      return std::nullopt;
+    }
     page.corrections.append(std::move(correction));
   }
   const auto additions = root.firstChildElement("ocr-text-additions");
+  std::set<QString> textAdditionIds;
+  int additionIndex = 0;
   for (auto element = additions.firstChildElement("addition"); !element.isNull();
        element = element.nextSiblingElement("addition")) {
     bool widthOk = false;
@@ -2201,12 +2407,20 @@ std::optional<Page> fromXml(const QDomElement& root) {
     addition.geometryKey = element.attribute("geometry").toLatin1();
     addition.outputModel = element.attribute("output-model");
     addition.sourceModel = element.attribute("source-model");
+    addition.id = element.attribute("id");
+    if (addition.id.isEmpty() && !element.hasAttribute("id")) {
+      addition.id = QStringLiteral("legacy-addition:%1").arg(additionIndex);
+      while (textAdditionIds.find(addition.id) != textAdditionIds.end()) {
+        addition.id.append(QLatin1Char('_'));
+      }
+    }
     addition.rasterSize
         = QSize(element.attribute("raster-width").toInt(&widthOk), element.attribute("raster-height").toInt(&heightOk));
     addition.box = readBox(element);
     addition.text = element.text();
-    if (addition.geometryKey.isEmpty() || addition.box.isEmpty() || addition.text.trimmed().isEmpty() || !widthOk
-        || !heightOk || addition.rasterSize.isEmpty()
+    if (addition.id.isEmpty() || !textAdditionIds.insert(addition.id).second || addition.geometryKey.isEmpty()
+        || addition.box.isEmpty() || addition.text.trimmed().isEmpty() || !widthOk || !heightOk
+        || addition.rasterSize.isEmpty()
         || (addition.outputModel != QStringLiteral("tesseract") && addition.outputModel != QStringLiteral("doctr")
             && addition.outputModel != QStringLiteral("pero"))
         || (addition.sourceModel != QStringLiteral("tesseract") && addition.sourceModel != QStringLiteral("doctr")
@@ -2214,6 +2428,7 @@ std::optional<Page> fromXml(const QDomElement& root) {
       return std::nullopt;
     }
     page.textAdditions.append(std::move(addition));
+    ++additionIndex;
   }
   const auto approvals = root.firstChildElement("ocr-review-approvals");
   for (auto element = approvals.firstChildElement("approval"); !element.isNull();

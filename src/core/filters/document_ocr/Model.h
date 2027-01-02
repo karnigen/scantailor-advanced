@@ -19,6 +19,7 @@ struct Word {
   QString text;
   QRect box;
   std::optional<double> confidence = std::nullopt;
+  QString stableId{};
 };
 struct Line {
   QRect box;
@@ -142,6 +143,7 @@ struct OcrCorrection {
   QString anchorSource{};
   int anchorCount = 0;
   int anchorWordIndex = -1;
+  QStringList anchorTokenIds{};
 };
 
 struct OcrTextAddition {
@@ -151,6 +153,7 @@ struct OcrTextAddition {
   QSize rasterSize;
   QRect box;
   QString text;
+  QString id{};
 };
 
 struct OcrReviewApproval {

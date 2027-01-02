@@ -2884,6 +2884,84 @@ void TestUxQt::testDocumentOcrAddsAlternativeTextToOutput() {
   QCOMPARE(restoredPeroOutputAgain[0].lines[0].words[1].text, QStringLiteral("alpha"));
 }
 
+void TestUxQt::testDocumentOcrCorrectionAnchorsSurviveTextAddition() {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  const QSize rasterSize(200, 60);
+  const auto makePage = [&] {
+    Page page;
+    page.geometryKey = geometry;
+    page.rasterSize = rasterSize;
+    page.model = QStringLiteral("pero");
+    page.outputModel = OutputModel::Pero;
+    Paragraph paragraph;
+    paragraph.box = QRect(0, 0, rasterSize.width(), rasterSize.height());
+    paragraph.lines
+        = {{paragraph.box,
+            0,
+            0,
+            {{"before", QRect(10, 10, 40, 20)}, {"target", QRect(70, 10, 40, 20)}, {"after", QRect(130, 10, 40, 20)}}}};
+    OcrModelResult pero;
+    pero.model = QStringLiteral("pero");
+    pero.geometryKey = geometry;
+    pero.rasterSize = rasterSize;
+    pero.paragraphs = {paragraph};
+    page.modelResults.emplace(pero.model, pero);
+    return page;
+  };
+  const auto addTextBeforeTarget = [&](Page& page) {
+    return addOutputText(page, QRect(45, 10, 15, 20), rasterSize, QStringLiteral("inserted"),
+                         QStringLiteral("tesseract"), geometry);
+  };
+
+  Page page = makePage();
+  QVERIFY(correctOutputWord(page, 0, 0, 1, QStringLiteral("corrected"), geometry));
+  QCOMPARE(page.corrections.size(), 1);
+  QVERIFY(!page.corrections[0].anchorTokenIds.isEmpty());
+  const QStringList anchorTokenIds = page.corrections[0].anchorTokenIds;
+  QVERIFY(addTextBeforeTarget(page));
+  QCOMPARE(page.corrections[0].anchorTokenIds, anchorTokenIds);
+  QCOMPARE(unresolvedOcrCorrections(page), 0);
+  auto output = outputParagraphs(page);
+  QCOMPARE(output[0].lines[0].words.size(), 4);
+  QCOMPARE(output[0].lines[0].words[0].text, QStringLiteral("before"));
+  QCOMPARE(output[0].lines[0].words[1].text, QStringLiteral("inserted"));
+  QCOMPARE(output[0].lines[0].words[2].text, QStringLiteral("corrected"));
+  QCOMPARE(output[0].lines[0].words[3].text, QStringLiteral("after"));
+
+  QDomDocument document;
+  document.appendChild(toXml(page, document));
+  const auto restored = fromXml(document.documentElement());
+  QVERIFY(restored);
+  QCOMPARE(restored->corrections[0].anchorTokenIds, anchorTokenIds);
+  QCOMPARE(restored->textAdditions[0].id, page.textAdditions[0].id);
+  QCOMPARE(unresolvedOcrCorrections(*restored), 0);
+  QCOMPARE(outputParagraphs(*restored)[0].lines[0].words[2].text, QStringLiteral("corrected"));
+
+  Page legacy = makePage();
+  QVERIFY(correctOutputWord(legacy, 0, 0, 1, QStringLiteral("corrected"), geometry));
+  legacy.corrections[0].anchorTokenIds.clear();
+  QVERIFY(addTextBeforeTarget(legacy));
+  QCOMPARE(unresolvedOcrCorrections(legacy), 0);
+  QCOMPARE(outputParagraphs(legacy)[0].lines[0].words[2].text, QStringLiteral("corrected"));
+
+  Page ambiguous = makePage();
+  auto& duplicateWords = ambiguous.modelResults.at(QStringLiteral("pero")).paragraphs[0].lines[0].words;
+  duplicateWords[1].text = QStringLiteral("duplicate");
+  duplicateWords[2].text = QStringLiteral("duplicate");
+  duplicateWords[2].box = duplicateWords[1].box;
+  QVERIFY(correctOutputWord(ambiguous, 0, 0, 2, QStringLiteral("corrected"), geometry));
+  ambiguous.corrections[0].anchorTokenIds.clear();
+  QVERIFY(addOutputText(ambiguous, QRect(5, 10, 4, 20), rasterSize, QStringLiteral("prefix"),
+                        QStringLiteral("tesseract"), geometry));
+  QCOMPARE(unresolvedOcrCorrections(ambiguous), 1);
+  output = outputParagraphs(ambiguous);
+  QCOMPARE(output[0].lines[0].words[0].text, QStringLiteral("prefix"));
+  QCOMPARE(output[0].lines[0].words[1].text, QStringLiteral("before"));
+  QCOMPARE(output[0].lines[0].words[2].text, QStringLiteral("duplicate"));
+  QCOMPARE(output[0].lines[0].words[3].text, QStringLiteral("duplicate"));
+}
+
 void TestUxQt::testDocumentOcrAllowsDoctrWithoutTesseract() {
   document_ocr::Editor editor;
   document_ocr::OptionsWidget options;

@@ -41,6 +41,7 @@ class TestUxQt : public QObject {
   void testDocumentOcrExcludesSelectedDuplicateWordBox();
   void testDocumentOcrComparisonReviewProgress();
   void testDocumentOcrAddsAlternativeTextToOutput();
+  void testDocumentOcrCorrectionAnchorsSurviveTextAddition();
   void testDocumentOcrAllowsDoctrWithoutTesseract();
   void testDocumentOcrActiveModelSelection();
   void testDocumentOcrComparisonUsesGeometry();
