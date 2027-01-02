@@ -1815,6 +1815,7 @@ class Editor::Impl {
         }
         const QString reading = button->property("reading").toString();
         if (reading.isEmpty()) {
+          button->setProperty("ocrDisplayedReading", QString());
           button->setStyleSheet(QString());
           continue;
         }
@@ -1822,6 +1823,7 @@ class Editor::Impl {
         const QString shortcut = button->property("ocrSourceShortcut").toString();
         const QString displayedReading = underlineReadingCharacters(characterSequences[std::size_t(colorIndex)],
                                                                     underlined[std::size_t(colorIndex)]);
+        button->setProperty("ocrDisplayedReading", displayedReading);
         button->setText(Editor::tr("%1 (Ctrl+%2)").arg(displayedReading, shortcut));
         button->setStyleSheet(QStringLiteral("QPushButton { background-color: %1; color: #202020; } "
                                              "QPushButton:disabled { color: #202020; }")
@@ -2206,6 +2208,24 @@ class Editor::Impl {
     currentOutput->setObjectName(QStringLiteral("documentOcrReviewCurrentOutput"));
     currentOutput->setAccessibleName(tr("Current output"));
     currentOutput->setTextFormat(Qt::PlainText);
+    currentOutput->setProperty("ocrRawText", QString());
+    const auto setCurrentOutputText = [currentOutput](const QString& value) {
+      currentOutput->setProperty("ocrRawText", value);
+      currentOutput->setText(value);
+    };
+    const auto underlineCurrentOutput = [currentOutput, sourceButtons, setCurrentOutputText] {
+      const QString rawText = currentOutput->property("ocrRawText").toString();
+      setCurrentOutputText(rawText);
+      if (rawText.isEmpty()) {
+        return;
+      }
+      for (QPushButton* button : sourceButtons) {
+        if (button && button->property("reading").toString() == rawText) {
+          currentOutput->setText(button->property("ocrDisplayedReading").toString());
+          return;
+        }
+      }
+    };
     currentOutput->setAlignment(Qt::AlignCenter);
     currentOutput->setWordWrap(true);
     QFont currentOutputFont = currentOutput->font();
@@ -2590,8 +2610,9 @@ class Editor::Impl {
       }
       contextImage->setFixedSize(maximumSize);
       contextLayout->addWidget(contextImage);
-      auto* caption = new QLabel(
-          tr("%1 — drag to pan; click outside or press Esc to close.").arg(currentOutput->text()), contextDialog);
+      auto* caption = new QLabel(tr("%1 — drag to pan; click outside or press Esc to close.")
+                                     .arg(currentOutput->property("ocrRawText").toString()),
+                                 contextDialog);
       caption->setAlignment(Qt::AlignCenter);
       contextLayout->addWidget(caption);
       contextDialog->adjustSize();
@@ -2607,8 +2628,8 @@ class Editor::Impl {
       contextImage->centerOn(box.center());
     });
     connect(editedView, &QPlainTextEdit::selectionChanged, dialog,
-            [this, editedView, list, outputCurrent, text, crop, currentOutput, suggestion, selectedGroup, resetReview,
-             showCrop, updateApply] {
+            [this, editedView, list, outputCurrent, text, crop, currentOutput, setCurrentOutputText, suggestion,
+             selectedGroup, resetReview, showCrop, updateApply] {
               if (!editedView->textCursor().hasSelection() && list->currentRow() >= 0) {
                 return;
               }
@@ -2620,13 +2641,13 @@ class Editor::Impl {
               const bool editable = outputCurrent && !page.confirmed && group.has_value();
               if (group) {
                 showCrop(group->box);
-                currentOutput->setText(group->label);
+                setCurrentOutputText(group->label);
                 text->setText(group->label);
                 suggestion->setText(editable ? tr("Enter one word to merge the selected boxes, then press Ctrl+Enter.")
                                              : tr("The selected output cannot be edited."));
               } else {
                 crop->clear();
-                currentOutput->clear();
+                setCurrentOutputText(QString());
                 suggestion->setText(tr("Select 2 to %1 neighboring words on the same visual line, or choose a "
                                        "difference in the list.")
                                         .arg(maxOutputGroupWords));
@@ -2638,9 +2659,9 @@ class Editor::Impl {
         list, &QListWidget::currentRowChanged, dialog,
         [this, issues, models, editedText, editedHighlights, chandraReadings, chandraRanges, chandraLineEndWords,
          chandraView, editedView, chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, outputRasterSize,
-         crop, currentOutput, suggestion, readings, readingsModel, text, chandraButton, unresolved, resetReview,
-         clearTextSelection, setActiveHighlight, setSourceReading, updateSourceButtonColors, showCrop,
-         updateApply](int row) {
+         crop, currentOutput, setCurrentOutputText, underlineCurrentOutput, suggestion, readings, readingsModel, text,
+         chandraButton, unresolved, resetReview, clearTextSelection, setActiveHighlight, setSourceReading,
+         updateSourceButtonColors, showCrop, updateApply](int row) {
           const QSignalBlocker guard(editedView);
           resetReview(false);
           QFont currentOutputFont = currentOutput->font();
@@ -2650,7 +2671,7 @@ class Editor::Impl {
           clearTextSelection(editedView);
           if (row < 0 || row >= int(issues.size())) {
             crop->clear();
-            currentOutput->clear();
+            setCurrentOutputText(QString());
             suggestion->clear();
             updateApply();
             return;
@@ -2666,7 +2687,7 @@ class Editor::Impl {
                                  && page.corrections[issue.correctionIndex].omitted;
             if (omitted) {
               const auto& correction = page.corrections[issue.correctionIndex];
-              currentOutput->setText(tr("Omitted from output: %1").arg(correction.text));
+              setCurrentOutputText(tr("Omitted from output: %1").arg(correction.text));
               QFont omittedFont = currentOutput->font();
               omittedFont.setStrikeOut(true);
               currentOutput->setFont(omittedFont);
@@ -2675,7 +2696,7 @@ class Editor::Impl {
                                            "before exporting.")
                                       : tr("This text is excluded from the PDF. Click Undo omission to restore it."));
             } else {
-              currentOutput->setText(tr("No matching output word"));
+              setCurrentOutputText(tr("No matching output word"));
               if (!issue.sourceModel.isEmpty()) {
                 text->setText(issue.sourceText);
                 suggestion->setText(
@@ -2696,8 +2717,10 @@ class Editor::Impl {
             updateApply();
             return;
           }
-          currentOutput->setText(editedText.words.mid(issue.outputIndex, issue.outputCount).join(QLatin1Char(' ')));
-          text->setText(currentOutput->text());
+          const QString currentOutputValue
+              = editedText.words.mid(issue.outputIndex, issue.outputCount).join(QLatin1Char(' '));
+          setCurrentOutputText(currentOutputValue);
+          text->setText(currentOutputValue);
           QTextCursor outputCursor = editedView->textCursor();
           outputCursor.setPosition(editedText.ranges[issue.outputIndex].first);
           outputCursor.setPosition(editedText.ranges[issue.outputIndex + issue.outputCount - 1].second,
@@ -2795,6 +2818,7 @@ class Editor::Impl {
             unmatchedSources.append(QStringLiteral("Chandra"));
           }
           updateSourceButtonColors();
+          underlineCurrentOutput();
           const auto consensus = resolveConsensusReading(votes, {}, {}, {});
           QString message = consensus && consensus->votes * 2 > availableSources
                                 ? tr("Suggestion: %1 (%2 of %3 available sources agree). Verify against the scan.")
@@ -2816,8 +2840,8 @@ class Editor::Impl {
           suggestion->setText(message);
           updateApply();
         });
-    const auto applyValue = [this, dialog, columns, list, issues, editedText, outputCurrent, selectedGroup](
-                                const QString& value, bool omitWord) {
+    const auto applyValue = [this, dialog, columns, list, issues, editedText, outputCurrent, outputRasterSize,
+                             selectedGroup](const QString& value, bool omitWord, bool stayOnWord) {
       const int row = list->currentRow();
       const auto group = row < 0 && !omitWord && !value.isEmpty() ? selectedGroup() : std::nullopt;
       const Issue* target = row >= 0 && row < int(issues.size()) ? &issues[std::size_t(row)]
@@ -2873,7 +2897,12 @@ class Editor::Impl {
             }
           }
           dialog->accept();
-          compareResults(omitWord ? -2 : nextIndex, geometry, columnState, true, focusCorrection);
+          if (stayOnWord && !omitWord) {
+            const CompareTarget target{{}, value, issue.box, outputRasterSize};
+            compareResults(-2, geometry, columnState, true, -1, target);
+          } else {
+            compareResults(omitWord ? -2 : nextIndex, geometry, columnState, true, focusCorrection);
+          }
         } else {
           QMessageBox::warning(dialog, tr("Review not applied"),
                                tr("The selected text cannot be matched unambiguously, overlaps another correction, "
@@ -2881,13 +2910,14 @@ class Editor::Impl {
         }
       }
     };
-    connect(apply, &QPushButton::clicked, dialog, [text, applyValue] { applyValue(text->text().trimmed(), false); });
+    connect(apply, &QPushButton::clicked, dialog,
+            [text, applyValue] { applyValue(text->text().trimmed(), false, false); });
     connect(text, &QLineEdit::returnPressed, dialog, [text, apply] {
       if ((QApplication::keyboardModifiers() & ~Qt::KeypadModifier) == Qt::ControlModifier) {
         apply->click();
       }
     });
-    connect(omit, &QPushButton::clicked, dialog, [applyValue] { applyValue({}, true); });
+    connect(omit, &QPushButton::clicked, dialog, [applyValue] { applyValue({}, true, false); });
     connect(addOutput, &QPushButton::clicked, dialog, [this, dialog, columns, list, text, issues] {
       const int row = list->currentRow();
       if (row < 0 || row >= int(issues.size())) {
@@ -2909,7 +2939,7 @@ class Editor::Impl {
     for (auto* button : sourceButtons) {
       if (button) {
         connect(button, &QPushButton::clicked, dialog,
-                [button, applyValue] { applyValue(button->property("reading").toString().trimmed(), false); });
+                [button, applyValue] { applyValue(button->property("reading").toString().trimmed(), false, true); });
       }
     }
     for (const int key : {int(Qt::Key_Return), int(Qt::Key_Enter)}) {

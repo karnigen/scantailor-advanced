@@ -973,7 +973,7 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   auto* currentOutput = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
   QVERIFY(issues && chandraView && outputView && status && currentOutput);
   QCOMPARE(issues->count(), 2);
-  QCOMPARE(currentOutput->text(), QStringLiteral("filler"));
+  QCOMPARE(currentOutput->property("ocrRawText").toString(), QStringLiteral("filler"));
   QTRY_VERIFY(issues->hasFocus());
   QVERIFY(status->text().contains(QStringLiteral("Could not locate")));
   QVERIFY(!chandraView->textCursor().hasSelection());
@@ -987,7 +987,7 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   QTest::keyClick(issues, Qt::Key_Down);
   QCOMPARE(issues->currentRow(), 1);
   QCoreApplication::processEvents();
-  QCOMPARE(currentOutput->text(), QStringLiteral("wrong"));
+  QCOMPARE(currentOutput->property("ocrRawText").toString(), QStringLiteral("wrong"));
   QCOMPARE(outputView->textCursor().selectedText(), QStringLiteral("wrong"));
   QVERIFY(outputView->verticalScrollBar()->value() > 0);
   QCOMPARE(chandraView->textCursor().selectedText(), QStringLiteral("recovered"));
@@ -996,11 +996,11 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   QVERIFY(chandraView->verticalScrollBar()->value() > 0);
   QVERIFY(!status->text().contains(QStringLiteral("Could not locate")));
   issues->setCurrentRow(0);
-  QCOMPARE(currentOutput->text(), QStringLiteral("filler"));
+  QCOMPARE(currentOutput->property("ocrRawText").toString(), QStringLiteral("filler"));
   QVERIFY(!chandraView->textCursor().hasSelection());
   QVERIFY(status->text().contains(QStringLiteral("Could not locate")));
   issues->setCurrentRow(-1);
-  QVERIFY(currentOutput->text().isEmpty());
+  QVERIFY(currentOutput->property("ocrRawText").toString().isEmpty());
 
   document_ocr::Editor initialEditor;
   document_ocr::Page initialPage = page;
@@ -1181,13 +1181,16 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   auto* readings = dialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
   auto* suggestion = dialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
   auto* correction = dialog->findChild<QLineEdit*>(QStringLiteral("documentOcrReviewCorrection"));
+  auto* currentOutputPreview = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
   auto* selectedOutput = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
   auto* tesseractView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareTesseract"));
   auto* tesseractButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseTesseract"));
-  QVERIFY(issues && readings && suggestion && correction && selectedOutput && tesseractView && tesseractButton
-          && issues->currentItem());
+  QVERIFY(issues && readings && suggestion && correction && currentOutputPreview && selectedOutput && tesseractView
+          && tesseractButton && issues->currentItem());
   QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
   QCOMPARE(correction->text(), QStringLiteral("500 C."));
+  QCOMPARE(currentOutputPreview->property("ocrRawText").toString(), QStringLiteral("500 C."));
+  QVERIFY(currentOutputPreview->text().contains(QChar(0x0332)));
   QCOMPARE(tesseractButton->property("reading").toString(), QStringLiteral("500 C."));
   QVERIFY(tesseractButton->text().contains(QChar(0x0332)));
   QVERIFY(tesseractButton->text().endsWith(QStringLiteral("(Ctrl+1)")));
@@ -1436,6 +1439,27 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(ambiguousPero && !ambiguousPero->isEnabled());
   QVERIFY(ambiguousSuggestion->text().contains(QStringLiteral("No majority")));
   QVERIFY(ambiguousSuggestion->text().contains(QStringLiteral("Could not match 2 of 4 sources: docTR, PERO")));
+
+  document_ocr::Editor shortcutEditor;
+  shortcutEditor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+  shortcutEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* shortcutDialog = shortcutEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(shortcutDialog);
+  auto* shortcutIssues = shortcutDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* shortcutOutput = shortcutDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
+  QVERIFY(shortcutIssues && shortcutOutput && shortcutIssues->currentItem());
+  QCOMPARE(shortcutOutput->property("ocrRawText").toString(), QStringLiteral("500 C."));
+  shortcutDialog->activateWindow();
+  QTest::keyClick(shortcutDialog, Qt::Key_3, Qt::ControlModifier);
+  QCoreApplication::processEvents();
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  shortcutDialog = shortcutEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(shortcutDialog);
+  shortcutIssues = shortcutDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  shortcutOutput = shortcutDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
+  QVERIFY(shortcutIssues && shortcutOutput && shortcutIssues->currentItem());
+  QCOMPARE(shortcutOutput->property("ocrRawText").toString(), QStringLiteral("500 C."));
+  QVERIFY(shortcutOutput->text().contains(QChar(0x0332)));
 }
 
 void TestUxQt::testDocumentOcrComparisonMatchesContainedBoxes() {
@@ -1570,7 +1594,7 @@ void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
   list->setCurrentItem(firstIssue.first());
   QVERIFY(apply->isEnabled());
   QVERIFY(apply->text().contains(QStringLiteral("Approve current output text")));
-  QCOMPARE(preview->text(), QStringLiteral("martenzi"));
+  QCOMPARE(preview->property("ocrRawText").toString(), QStringLiteral("martenzi"));
 
   const QString output = view->toPlainText();
   const int start = output.indexOf(QStringLiteral("martenzi"));
@@ -1600,7 +1624,7 @@ void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
     QTest::keyClick(view, Qt::Key_Left, Qt::ShiftModifier);
   }
   QCOMPARE(view->textCursor().selectedText(), QStringLiteral("zi tu"));
-  QCOMPARE(preview->text(), QStringLiteral("martenzi tu"));
+  QCOMPARE(preview->property("ocrRawText").toString(), QStringLiteral("martenzi tu"));
   QVERIFY(correction->isEnabled());
   QVERIFY(!apply->isEnabled());
   QVERIFY(!omit->isEnabled());
@@ -1758,7 +1782,7 @@ void TestUxQt::testDocumentOcrMergesWordsAcrossSpuriousLineBreak() {
   cursor.setPosition(output.indexOf(QStringLiteral("OJOVY")) + QStringLiteral("OJOVY").size(), QTextCursor::KeepAnchor);
   view->setTextCursor(cursor);
   QVERIFY(correction->isEnabled());
-  QCOMPARE(preview->text(), QStringLiteral("VY OJOVY"));
+  QCOMPARE(preview->property("ocrRawText").toString(), QStringLiteral("VY OJOVY"));
   correction->setText(QStringLiteral("VYVOJOVY"));
   QVERIFY(apply->isEnabled());
 
@@ -2179,7 +2203,7 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QCOMPARE(groupIssues->count(), 1);
   QVERIFY(groupIssues->currentItem());
   QCOMPARE(groupIssues->currentItem()->text(), QStringLiteral("500 C."));
-  QCOMPARE(groupCurrentOutput->text(), QStringLiteral("500 C."));
+  QCOMPARE(groupCurrentOutput->property("ocrRawText").toString(), QStringLiteral("500 C."));
   QCOMPARE(groupChandraView->textCursor().selectedText(), QStringLiteral("500°C."));
   const int groupReading = groupReadings->findData(QStringLiteral("500°C."));
   QVERIFY(groupReading > 0);
@@ -2200,7 +2224,7 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   const auto approved = groupIssues->findItems(QStringLiteral("500°C. (approved)"), Qt::MatchExactly);
   QCOMPARE(approved.size(), 1);
   groupIssues->setCurrentItem(approved.first());
-  QCOMPARE(groupCurrentOutput->text(), QStringLiteral("500°C."));
+  QCOMPARE(groupCurrentOutput->property("ocrRawText").toString(), QStringLiteral("500°C."));
 
   document_ocr::Page punctuationPage;
   punctuationPage.geometryKey = page.geometryKey;
@@ -2342,7 +2366,7 @@ void TestUxQt::testDocumentOcrReviewShortcutsAndOmission() {
     issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
     QVERIFY(issues);
     QVERIFY(issues->currentItem());
-    QCOMPARE(issues->currentItem()->text(), QStringLiteral("vody"));
+    QCOMPARE(issues->currentItem()->text(), test.expected + QStringLiteral(" (approved)"));
     QVERIFY(!issues->findItems(test.expected + QStringLiteral(" (approved)"), Qt::MatchExactly).isEmpty());
   }
 
@@ -2403,7 +2427,7 @@ void TestUxQt::testDocumentOcrReviewShortcutsAndOmission() {
   QVERIFY(omitted.first()->font().strikeOut());
   auto* omittedOutput = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
   QVERIFY(omittedOutput && omittedOutput->font().strikeOut());
-  QCOMPARE(omittedOutput->text(), QStringLiteral("Omitted from output: first"));
+  QCOMPARE(omittedOutput->property("ocrRawText").toString(), QStringLiteral("Omitted from output: first"));
   auto* restore = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrDiscardCorrection"));
   QVERIFY(restore && restore->isEnabled());
   QCOMPARE(restore->text(), QStringLiteral("Undo omission"));
