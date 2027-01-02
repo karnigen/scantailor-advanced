@@ -2175,9 +2175,24 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   auto* unmatchedDialog = unmatchedEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
   QVERIFY(unmatchedDialog);
   auto* unmatchedIssues = unmatchedDialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* unmatchedSummary = unmatchedDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewSummary"));
   auto* unmatchedCrop = unmatchedDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCrop"));
+  auto* unmatchedCount = unmatchedDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewAgreementCount"));
+  auto* unmatchedOutputRow = unmatchedDialog->findChild<QWidget*>(QStringLiteral("documentOcrReviewCurrentOutputRow"));
   auto* unmatchedOutput = unmatchedDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
-  QVERIFY(unmatchedIssues && unmatchedCrop && unmatchedOutput && unmatchedIssues->count() > 0);
+  auto* reviewListPanel = unmatchedDialog->findChild<QWidget*>(QStringLiteral("documentOcrReviewListPanel"));
+  auto* reviewPreviewPanel = unmatchedDialog->findChild<QWidget*>(QStringLiteral("documentOcrReviewPreviewPanel"));
+  QVERIFY(unmatchedIssues && unmatchedSummary && unmatchedCrop && unmatchedCount && unmatchedOutputRow
+          && unmatchedOutput && reviewListPanel && reviewPreviewPanel && unmatchedIssues->count() > 0);
+  QCOMPARE(unmatchedSummary->parentWidget(), reviewListPanel);
+  QCOMPARE(unmatchedIssues->parentWidget(), reviewListPanel);
+  QCOMPARE(unmatchedCrop->parentWidget(), reviewPreviewPanel);
+  QCOMPARE(unmatchedOutputRow->parentWidget(), reviewPreviewPanel);
+  QCOMPARE(unmatchedCount->parentWidget(), unmatchedOutputRow);
+  QCOMPARE(unmatchedOutput->parentWidget(), unmatchedOutputRow);
+  auto* outputStack = unmatchedOutputRow->findChild<QVBoxLayout*>();
+  QVERIFY(outputStack);
+  QCOMPARE(outputStack->count(), 2);
   unmatchedIssues->setCurrentRow(unmatchedIssues->count() - 1);
   QCOMPARE(unmatchedCrop->text(), QStringLiteral("The scan crop is unavailable."));
   QCOMPARE(unmatchedOutput->text(), QStringLiteral("No matching output word"));
@@ -2185,7 +2200,11 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   unmatchedDialog->show();
   QTRY_VERIFY(unmatchedDialog->isVisible());
   QTRY_VERIFY(unmatchedOutput->width() >= unmatchedOutput->fontMetrics().horizontalAdvance(unmatchedOutput->text()));
-  QVERIFY(unmatchedOutput->height() < 2 * unmatchedOutput->fontMetrics().height());
+  QVERIFY2(unmatchedOutput->height() < 2 * unmatchedOutput->fontMetrics().height(),
+           qPrintable(QStringLiteral("Output label size %1x%2; font height %3")
+                          .arg(unmatchedOutput->width())
+                          .arg(unmatchedOutput->height())
+                          .arg(unmatchedOutput->fontMetrics().height())));
 
   document_ocr::Editor groupEditor;
   QImage groupImage(320, 40, QImage::Format_RGB32);

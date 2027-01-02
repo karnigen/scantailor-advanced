@@ -1578,6 +1578,23 @@ class Editor::Impl {
     layout->addWidget(description);
     auto* columns = new QSplitter(dialog);
     layout->addWidget(columns, 1);
+    auto* reviewPanel = new QWidget(dialog);
+    reviewPanel->setObjectName(QStringLiteral("documentOcrReviewPanel"));
+    auto* reviewLayout = new QHBoxLayout(reviewPanel);
+    reviewLayout->setContentsMargins(0, 0, 0, 0);
+    reviewLayout->setSpacing(12);
+    auto* reviewListPanel = new QWidget(reviewPanel);
+    reviewListPanel->setObjectName(QStringLiteral("documentOcrReviewListPanel"));
+    auto* reviewListLayout = new QVBoxLayout(reviewListPanel);
+    reviewListLayout->setContentsMargins(0, 0, 0, 0);
+    reviewListLayout->setSpacing(4);
+    auto* reviewPreviewPanel = new QWidget(reviewPanel);
+    reviewPreviewPanel->setObjectName(QStringLiteral("documentOcrReviewPreviewPanel"));
+    auto* reviewPreviewLayout = new QVBoxLayout(reviewPreviewPanel);
+    reviewPreviewLayout->setContentsMargins(0, 0, 0, 0);
+    reviewPreviewLayout->setSpacing(2);
+    reviewLayout->addWidget(reviewListPanel, 3);
+    reviewLayout->addWidget(reviewPreviewPanel, 2);
     const auto addColumn = [columns](const QString& title, const QString& name, const ComparisonText& text) {
       auto* panel = new QWidget(columns);
       auto* column = new QVBoxLayout(panel);
@@ -2156,7 +2173,7 @@ class Editor::Impl {
       warning->setWordWrap(true);
       layout->addWidget(warning);
     }
-    auto* list = new QListWidget(dialog);
+    auto* list = new QListWidget(reviewListPanel);
     list->setObjectName(QStringLiteral("documentOcrReviewIssues"));
     list->setMaximumHeight(120);
     list->setToolTip(tr("Use Ctrl+Up or Ctrl+Down to jump between differences awaiting review."));
@@ -2178,11 +2195,11 @@ class Editor::Impl {
                                          .arg(potentialDifferences)
                                          .arg(approved)
                                          .arg(pending),
-                               dialog);
+                               reviewListPanel);
     summary->setObjectName(QStringLiteral("documentOcrReviewSummary"));
     summary->setWordWrap(true);
-    layout->addWidget(summary);
-    layout->addWidget(list);
+    reviewListLayout->addWidget(summary);
+    reviewListLayout->addWidget(list, 1);
     for (const auto key : {Qt::Key_Up, Qt::Key_Down}) {
       const int step = key == Qt::Key_Up ? -1 : 1;
       auto* shortcut = new QShortcut(QKeySequence(Qt::ControlModifier | key), dialog);
@@ -2199,17 +2216,17 @@ class Editor::Impl {
         }
       });
     }
-    auto* crop = new ClickableLabel(dialog);
+    auto* crop = new ClickableLabel(reviewPreviewPanel);
     crop->setObjectName(QStringLiteral("documentOcrReviewCrop"));
     crop->setAlignment(Qt::AlignCenter);
     crop->setAccessibleName(tr("Selected scan crop"));
-    layout->addWidget(crop);
-    auto* agreementCount = new QLabel(dialog);
+    reviewPreviewLayout->addWidget(crop, 0, Qt::AlignHCenter);
+    auto* agreementCount = new QLabel(reviewPreviewPanel);
     agreementCount->setObjectName(QStringLiteral("documentOcrReviewAgreementCount"));
     agreementCount->setAccessibleName(tr("Matching OCR sources"));
     agreementCount->setAlignment(Qt::AlignCenter);
     const QPalette agreementCountPalette = agreementCount->palette();
-    auto* currentOutput = new QLabel(dialog);
+    auto* currentOutput = new QLabel(reviewPreviewPanel);
     currentOutput->setObjectName(QStringLiteral("documentOcrReviewCurrentOutput"));
     currentOutput->setAccessibleName(tr("Current output"));
     currentOutput->setTextFormat(Qt::PlainText);
@@ -2245,16 +2262,16 @@ class Editor::Impl {
         }
       }
     };
-    auto* currentOutputRow = new QWidget(dialog);
+    auto* currentOutputRow = new QWidget(reviewPreviewPanel);
     currentOutputRow->setObjectName(QStringLiteral("documentOcrReviewCurrentOutputRow"));
     currentOutputRow->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    auto* currentOutputLayout = new QHBoxLayout(currentOutputRow);
+    auto* currentOutputLayout = new QVBoxLayout(currentOutputRow);
     currentOutputLayout->setContentsMargins(0, 0, 0, 0);
-    currentOutputLayout->setSpacing(12);
-    currentOutputLayout->addWidget(agreementCount, 0, Qt::AlignVCenter);
-    currentOutputLayout->addWidget(currentOutput, 1);
+    currentOutputLayout->setSpacing(2);
+    currentOutputLayout->addWidget(agreementCount, 0, Qt::AlignHCenter);
+    currentOutputLayout->addWidget(currentOutput);
     currentOutput->setAlignment(Qt::AlignCenter);
-    currentOutput->setWordWrap(true);
+    currentOutput->setWordWrap(false);
     currentOutput->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     QFont currentOutputFont = currentOutput->font();
     currentOutputFont.setBold(true);
@@ -2264,7 +2281,8 @@ class Editor::Impl {
       currentOutputFont.setPixelSize(qRound(currentOutputFont.pixelSize() * 1.5));
     }
     currentOutput->setFont(currentOutputFont);
-    layout->addWidget(currentOutputRow);
+    reviewPreviewLayout->addWidget(currentOutputRow, 0);
+    layout->addWidget(reviewPanel);
     auto* suggestion = new QLabel(dialog);
     suggestion->setObjectName(QStringLiteral("documentOcrConsensusSuggestion"));
     suggestion->setTextFormat(Qt::PlainText);
