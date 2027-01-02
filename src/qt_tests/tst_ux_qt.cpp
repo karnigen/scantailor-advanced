@@ -1188,7 +1188,9 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
           && issues->currentItem());
   QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
   QCOMPARE(correction->text(), QStringLiteral("500 C."));
-  QCOMPARE(tesseractButton->text(), QStringLiteral("500 C. (Ctrl+1)"));
+  QCOMPARE(tesseractButton->property("reading").toString(), QStringLiteral("500 C."));
+  QVERIFY(tesseractButton->text().contains(QChar(0x0332)));
+  QVERIFY(tesseractButton->text().endsWith(QStringLiteral("(Ctrl+1)")));
   auto* peroButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUsePero"));
   auto* doctrButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseDoctr"));
   auto* chandraButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseChandra"));
@@ -1197,6 +1199,7 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(peroButton->text().endsWith(QStringLiteral("(Ctrl+2)")));
   QVERIFY(!doctrButton->text().startsWith(QStringLiteral("3. ")));
   QVERIFY(doctrButton->text().endsWith(QStringLiteral("(Ctrl+3)")));
+  QVERIFY(doctrButton->text().contains(QChar(0x0332)));
   QVERIFY(!chandraButton->text().startsWith(QStringLiteral("4. ")));
   QVERIFY(chandraButton->text().endsWith(QStringLiteral("(Ctrl+4)")));
   QVERIFY(selectedOutput->textCursor().hasSelection());

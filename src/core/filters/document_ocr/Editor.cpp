@@ -838,6 +838,93 @@ void addHighlights(QPlainTextEdit* editor,
   }
 }
 
+std::vector<QString> splitReadingCharacters(const QString& reading) {
+  std::vector<QString> characters;
+  for (int position = 0; position < reading.size();) {
+    int length = 1;
+    if (reading.at(position).isHighSurrogate() && position + 1 < reading.size()
+        && reading.at(position + 1).isLowSurrogate()) {
+      length = 2;
+    }
+    const QString character = reading.mid(position, length);
+    const QChar::Category category = reading.at(position).category();
+    const bool combiningMark = category == QChar::Mark_NonSpacing || category == QChar::Mark_SpacingCombining
+                               || category == QChar::Mark_Enclosing;
+    if (combiningMark && !characters.empty()) {
+      characters.back().append(character);
+    } else {
+      characters.push_back(character);
+    }
+    position += length;
+  }
+  return characters;
+}
+
+struct ReadingCharacterDifference {
+  int distance;
+  std::vector<bool> leftChanged;
+  std::vector<bool> rightChanged;
+};
+
+ReadingCharacterDifference compareReadingCharacters(const std::vector<QString>& left,
+                                                    const std::vector<QString>& right) {
+  const std::size_t leftSize = left.size();
+  const std::size_t rightSize = right.size();
+  std::vector<std::vector<int>> distances(leftSize + 1, std::vector<int>(rightSize + 1));
+  for (std::size_t i = 0; i <= leftSize; ++i) {
+    distances[i][0] = int(i);
+  }
+  for (std::size_t j = 0; j <= rightSize; ++j) {
+    distances[0][j] = int(j);
+  }
+  for (std::size_t i = 1; i <= leftSize; ++i) {
+    for (std::size_t j = 1; j <= rightSize; ++j) {
+      const int substitutionCost = left[i - 1] == right[j - 1] ? 0 : 1;
+      distances[i][j]
+          = std::min({distances[i - 1][j] + 1, distances[i][j - 1] + 1, distances[i - 1][j - 1] + substitutionCost});
+    }
+  }
+  ReadingCharacterDifference difference{distances[leftSize][rightSize], std::vector<bool>(leftSize, false),
+                                        std::vector<bool>(rightSize, false)};
+  std::size_t i = leftSize;
+  std::size_t j = rightSize;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && left[i - 1] == right[j - 1] && distances[i][j] == distances[i - 1][j - 1]) {
+      --i;
+      --j;
+    } else if (i > 0 && j > 0 && distances[i][j] == distances[i - 1][j - 1] + 1) {
+      difference.leftChanged[i - 1] = true;
+      difference.rightChanged[j - 1] = true;
+      --i;
+      --j;
+    } else if (i > 0 && distances[i][j] == distances[i - 1][j] + 1) {
+      difference.leftChanged[i - 1] = true;
+      if (rightSize > 0) {
+        difference.rightChanged[std::min(j, rightSize - 1)] = true;
+      }
+      --i;
+    } else if (j > 0) {
+      difference.rightChanged[j - 1] = true;
+      if (leftSize > 0) {
+        difference.leftChanged[std::min(i, leftSize - 1)] = true;
+      }
+      --j;
+    }
+  }
+  return difference;
+}
+
+QString underlineReadingCharacters(const std::vector<QString>& characters, const std::vector<bool>& underlined) {
+  QString reading;
+  for (std::size_t i = 0; i < characters.size(); ++i) {
+    reading.append(characters[i]);
+    if (i < underlined.size() && underlined[i]) {
+      reading.append(QChar(0x0332));
+    }
+  }
+  return reading;
+}
+
 }  // namespace
 
 class Editor::Impl {
@@ -1626,7 +1713,7 @@ class Editor::Impl {
       const QString shortcut = QString::number(key - int(Qt::Key_0));
       auto* button = new QPushButton(Editor::tr("No reading (Ctrl+%1)").arg(shortcut), view->parentWidget());
       button->setObjectName(name);
-      button->setProperty("shortcut", shortcut);
+      button->setProperty("ocrSourceShortcut", shortcut);
       button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
       button->setToolTip(Editor::tr("Select a word to enable this shortcut."));
       button->setEnabled(false);
@@ -1640,7 +1727,7 @@ class Editor::Impl {
         return;
       }
       button->setProperty("reading", reading);
-      const QString shortcut = button->property("shortcut").toString();
+      const QString shortcut = button->property("ocrSourceShortcut").toString();
       button->setText(reading.isEmpty() ? Editor::tr("No reading (Ctrl+%1)").arg(shortcut)
                                         : Editor::tr("%1 (Ctrl+%2)").arg(reading, shortcut));
       button->setToolTip(reading);
@@ -1661,6 +1748,67 @@ class Editor::Impl {
       const QList<QColor> readingColors{QColor(QStringLiteral("#d9ead3")), QColor(QStringLiteral("#cfe2f3")),
                                         QColor(QStringLiteral("#fce5cd")), QColor(QStringLiteral("#eadcf8"))};
       QStringList readings;
+      std::vector<int> readingCounts;
+      for (QPushButton* button : sourceButtons) {
+        if (!button) {
+          continue;
+        }
+        const QString reading = button->property("reading").toString();
+        if (reading.isEmpty()) {
+          continue;
+        }
+        int colorIndex = readings.indexOf(reading);
+        if (colorIndex < 0) {
+          colorIndex = readings.size();
+          readings.append(reading);
+          readingCounts.push_back(0);
+        }
+        ++readingCounts[std::size_t(colorIndex)];
+      }
+      std::vector<std::vector<QString>> characterSequences;
+      characterSequences.reserve(std::size_t(readings.size()));
+      for (const QString& reading : readings) {
+        characterSequences.push_back(splitReadingCharacters(reading));
+      }
+      std::vector<std::vector<bool>> underlined(readings.size());
+      if (!readings.isEmpty()) {
+        int referenceIndex = 0;
+        int bestCount = -1;
+        int bestDistance = 0;
+        for (int i = 0; i < readings.size(); ++i) {
+          int totalDistance = 0;
+          for (int j = 0; j < readings.size(); ++j) {
+            totalDistance
+                += compareReadingCharacters(characterSequences[std::size_t(i)], characterSequences[std::size_t(j)])
+                       .distance
+                   * readingCounts[std::size_t(j)];
+          }
+          if (readingCounts[std::size_t(i)] > bestCount
+              || (readingCounts[std::size_t(i)] == bestCount && totalDistance < bestDistance)) {
+            referenceIndex = i;
+            bestCount = readingCounts[std::size_t(i)];
+            bestDistance = totalDistance;
+          }
+        }
+        underlined[std::size_t(referenceIndex)].assign(characterSequences[std::size_t(referenceIndex)].size(), false);
+        for (int i = 0; i < readings.size(); ++i) {
+          if (i == referenceIndex) {
+            continue;
+          }
+          auto difference = compareReadingCharacters(characterSequences[std::size_t(referenceIndex)],
+                                                     characterSequences[std::size_t(i)]);
+          const std::size_t longest = std::max(characterSequences[std::size_t(referenceIndex)].size(),
+                                               characterSequences[std::size_t(i)].size());
+          if (std::size_t(difference.distance) * 2 >= longest) {
+            continue;
+          }
+          for (std::size_t j = 0; j < difference.leftChanged.size(); ++j) {
+            underlined[std::size_t(referenceIndex)][j]
+                = underlined[std::size_t(referenceIndex)][j] || difference.leftChanged[j];
+          }
+          underlined[std::size_t(i)] = std::move(difference.rightChanged);
+        }
+      }
       for (QPushButton* button : sourceButtons) {
         if (!button) {
           continue;
@@ -1670,11 +1818,11 @@ class Editor::Impl {
           button->setStyleSheet(QString());
           continue;
         }
-        int colorIndex = readings.indexOf(reading);
-        if (colorIndex < 0) {
-          colorIndex = readings.size();
-          readings.append(reading);
-        }
+        const int colorIndex = readings.indexOf(reading);
+        const QString shortcut = button->property("ocrSourceShortcut").toString();
+        const QString displayedReading = underlineReadingCharacters(characterSequences[std::size_t(colorIndex)],
+                                                                    underlined[std::size_t(colorIndex)]);
+        button->setText(Editor::tr("%1 (Ctrl+%2)").arg(displayedReading, shortcut));
         button->setStyleSheet(QStringLiteral("QPushButton { background-color: %1; color: #202020; } "
                                              "QPushButton:disabled { color: #202020; }")
                                   .arg(readingColors[colorIndex].name()));
