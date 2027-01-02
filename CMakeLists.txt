@@ -307,6 +307,25 @@ endif()
 
 add_subdirectory(src)
 
+if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.16")
+  function(enable_qt_precompiled_headers target pch_header)
+    if (TARGET "${target}")
+      target_precompile_headers(
+          "${target}" PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_SOURCE_DIR}/cmake/${pch_header}>")
+    endif()
+  endfunction()
+
+  foreach(target foundation math imageproc dewarping)
+    enable_qt_precompiled_headers("${target}" ScanTailorCorePch.h)
+  endforeach()
+
+  foreach(target
+      core interaction zones fix_orientation page_split deskew select_content page_layout dewarp_stage page_number
+      document_ocr output ${target_name} core_tests qt_tests)
+    enable_qt_precompiled_headers("${target}" ScanTailorWidgetsPch.h)
+  endforeach()
+endif()
+
 # Translations
 file(GLOB translation_files "${SCANTAILOR_TRANSLATIONS_DIR}/${target_name}_*.ts")
 
