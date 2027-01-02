@@ -1246,10 +1246,11 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(singleMatchDialog && singleMatchOutput && singleMatchCount);
   QCOMPARE(singleMatchCount->text(), QStringLiteral("1x"));
   QVERIFY(singleMatchCount->palette().color(QPalette::WindowText) != agreementCountColor);
-  QCOMPARE(selectedOutput->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
-  QCOMPARE(tesseractView->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
+  const QColor activeWordColor(QStringLiteral("#267a35"));
+  QVERIFY(selectedOutput->palette().color(QPalette::Inactive, QPalette::Highlight) != activeWordColor);
+  QVERIFY(tesseractView->palette().color(QPalette::Inactive, QPalette::Highlight) != activeWordColor);
   QVERIFY(!tesseractView->extraSelections().isEmpty());
-  QCOMPARE(tesseractView->extraSelections().last().format.background().color().name(), QStringLiteral("#267a35"));
+  QCOMPARE(tesseractView->extraSelections().last().format.background().color(), activeWordColor);
   auto* crop = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCrop"));
   QVERIFY(crop && !crop->pixmap(Qt::ReturnByValue).isNull());
   QTest::mouseClick(crop, Qt::LeftButton);

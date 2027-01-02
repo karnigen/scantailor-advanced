@@ -1706,20 +1706,6 @@ class Editor::Impl {
         = addColumn(tr("Selected output (used for PDF)"), QStringLiteral("documentOcrCompareEdited"), editedText);
     editedView->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     const QColor activeWordColor(QStringLiteral("#267a35"));
-    const auto setSelectionPalette = [activeWordColor](QPlainTextEdit* view) {
-      if (!view) {
-        return;
-      }
-      QPalette palette = view->palette();
-      for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {
-        palette.setColor(group, QPalette::Highlight, activeWordColor);
-        palette.setColor(group, QPalette::HighlightedText, Qt::white);
-      }
-      view->setPalette(palette);
-    };
-    for (QPlainTextEdit* view : {originalView, alternativeView, extraView, chandraView, editedView}) {
-      setSelectionPalette(view);
-    }
     editedView->setToolTip(
         tr("To correct split text, select neighboring words on the same visual line, then enter a "
            "replacement."));
