@@ -2781,6 +2781,7 @@ class Editor::Impl {
                                    QTextCursor::KeepAnchor);
           editedView->setTextCursor(outputCursor);
           setActiveHighlight(editedView, editedHighlights, outputCursor.selectionStart(), outputCursor.selectionEnd());
+          clearTextSelection(editedView);
           int chandraStart = issue.chandraStart;
           int chandraEnd = issue.chandraEnd;
           if (chandraStart < 0 && issue.outputIndex < chandraRanges.size()) {
@@ -2793,6 +2794,7 @@ class Editor::Impl {
             cursor.setPosition(chandraEnd, QTextCursor::KeepAnchor);
             chandraView->setTextCursor(cursor);
             setActiveHighlight(chandraView, {}, chandraStart, chandraEnd);
+            clearTextSelection(chandraView);
           } else if (chandraView && chandraCurrent && outputCurrent) {
             chandraStatusLabel->setText(chandraStatus + QLatin1Char(' ')
                                         + tr("Could not locate this selection unambiguously in Chandra."));
@@ -2817,6 +2819,7 @@ class Editor::Impl {
               model.view->setTextCursor(cursor);
               setActiveHighlight(model.view, model.highlights, model.text.ranges[lineEnd->first].first,
                                  model.text.ranges[lineEnd->last].second);
+              clearTextSelection(model.view);
               continue;
             }
             const auto match = comparisonMatch(editedText, model.text, issue.outputIndex, issue.outputCount);
@@ -2848,6 +2851,7 @@ class Editor::Impl {
               cursor.setPosition(end, QTextCursor::KeepAnchor);
               model.view->setTextCursor(cursor);
               setActiveHighlight(model.view, model.highlights, start, end);
+              clearTextSelection(model.view);
               if (!unambiguous && !joinedPart) {
                 unmatchedSources.append(model.name);
               }

@@ -988,10 +988,12 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   QCOMPARE(issues->currentRow(), 1);
   QCoreApplication::processEvents();
   QCOMPARE(currentOutput->property("ocrRawText").toString(), QStringLiteral("wrong"));
-  QCOMPARE(outputView->textCursor().selectedText(), QStringLiteral("wrong"));
+  QVERIFY(!outputView->textCursor().hasSelection());
+  QCOMPARE(outputView->extraSelections().last().cursor.selectedText(), QStringLiteral("wrong"));
   QVERIFY(outputView->verticalScrollBar()->value() > 0);
-  QCOMPARE(chandraView->textCursor().selectedText(), QStringLiteral("recovered"));
-  QCOMPARE(chandraView->textCursor().selectionStart(),
+  QVERIFY(!chandraView->textCursor().hasSelection());
+  QCOMPARE(chandraView->extraSelections().last().cursor.selectedText(), QStringLiteral("recovered"));
+  QCOMPARE(chandraView->extraSelections().last().cursor.selectionStart(),
            int(chandraView->toPlainText().indexOf(QStringLiteral("[recovered]")) + 1));
   QVERIFY(chandraView->verticalScrollBar()->value() > 0);
   QVERIFY(!status->text().contains(QStringLiteral("Could not locate")));
@@ -1013,9 +1015,11 @@ void TestUxQt::testDocumentOcrComparisonFollowsChandra() {
   auto* initialOutput = initialDialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
   QVERIFY(initialView && initialOutput);
   QCoreApplication::processEvents();
-  QCOMPARE(initialView->textCursor().selectedText(), QStringLiteral("recovered"));
+  QVERIFY(!initialView->textCursor().hasSelection());
+  QCOMPARE(initialView->extraSelections().last().cursor.selectedText(), QStringLiteral("recovered"));
   QVERIFY(initialView->verticalScrollBar()->value() > 0);
-  QCOMPARE(initialOutput->textCursor().selectedText(), QStringLiteral("wrong"));
+  QVERIFY(!initialOutput->textCursor().hasSelection());
+  QCOMPARE(initialOutput->extraSelections().last().cursor.selectedText(), QStringLiteral("wrong"));
   QVERIFY(initialOutput->verticalScrollBar()->value() > 0);
 }
 
@@ -1185,9 +1189,13 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   auto* currentOutputPreview = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
   auto* selectedOutput = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
   auto* tesseractView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareTesseract"));
+  auto* peroView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrComparePero"));
+  auto* doctrView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareDoctr"));
+  auto* chandraView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareChandra"));
   auto* tesseractButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseTesseract"));
   QVERIFY(issues && readings && suggestion && correction && currentOutputAgreementCount && currentOutputPreview
-          && selectedOutput && tesseractView && tesseractButton && issues->currentItem());
+          && selectedOutput && tesseractView && peroView && doctrView && chandraView && tesseractButton
+          && issues->currentItem());
   QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
   QCOMPARE(correction->text(), QStringLiteral("500 C."));
   QCOMPARE(currentOutputPreview->property("ocrRawText").toString(), QStringLiteral("500 C."));
@@ -1213,8 +1221,14 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(doctrButton->text().contains(QChar(0x0332)));
   QVERIFY(!chandraButton->text().startsWith(QStringLiteral("4. ")));
   QVERIFY(chandraButton->text().endsWith(QStringLiteral("(Ctrl+4)")));
-  QVERIFY(selectedOutput->textCursor().hasSelection());
-  QVERIFY(tesseractView->textCursor().hasSelection());
+  const QColor activeWordColor(QStringLiteral("#267a35"));
+  const QList<QPlainTextEdit*> reviewViews{selectedOutput, tesseractView, peroView, doctrView, chandraView};
+  for (QPlainTextEdit* view : reviewViews) {
+    QVERIFY(!view->textCursor().hasSelection());
+    QVERIFY(!view->extraSelections().isEmpty());
+    QCOMPARE(view->extraSelections().last().format.background().color(), activeWordColor);
+    QVERIFY(!view->extraSelections().last().cursor.selectedText().isEmpty());
+  }
   const QList<QPushButton*> sourceButtons{tesseractButton, peroButton, doctrButton, chandraButton};
   for (int i = 0; i < sourceButtons.size(); ++i) {
     const QString reading = sourceButtons[i]->property("reading").toString();
@@ -1246,7 +1260,6 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QVERIFY(singleMatchDialog && singleMatchOutput && singleMatchCount);
   QCOMPARE(singleMatchCount->text(), QStringLiteral("1x"));
   QVERIFY(singleMatchCount->palette().color(QPalette::WindowText) != agreementCountColor);
-  const QColor activeWordColor(QStringLiteral("#267a35"));
   QVERIFY(selectedOutput->palette().color(QPalette::Inactive, QPalette::Highlight) != activeWordColor);
   QVERIFY(tesseractView->palette().color(QPalette::Inactive, QPalette::Highlight) != activeWordColor);
   QVERIFY(!tesseractView->extraSelections().isEmpty());
@@ -1909,7 +1922,8 @@ void TestUxQt::testDocumentOcrComparisonLineEndReadings() {
       QCOMPARE(readings->itemData(chandraIndex).toString(), QStringLiteral("nej"));
       auto* chandraView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareChandra"));
       QVERIFY(chandraView);
-      QCOMPARE(chandraView->textCursor().selectedText(), QStringLiteral("nejjednodušší"));
+      QVERIFY(!chandraView->textCursor().hasSelection());
+      QCOMPARE(chandraView->extraSelections().last().cursor.selectedText(), QStringLiteral("nejjednodušší"));
       useDoctr->click();
       QCOMPARE(edited.corrections.size(), 1);
       const auto output = outputParagraphs(edited);
@@ -2263,7 +2277,8 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   QVERIFY(groupIssues->currentItem());
   QCOMPARE(groupIssues->currentItem()->text(), QStringLiteral("500 C."));
   QCOMPARE(groupCurrentOutput->property("ocrRawText").toString(), QStringLiteral("500 C."));
-  QCOMPARE(groupChandraView->textCursor().selectedText(), QStringLiteral("500°C."));
+  QVERIFY(!groupChandraView->textCursor().hasSelection());
+  QCOMPARE(groupChandraView->extraSelections().last().cursor.selectedText(), QStringLiteral("500°C."));
   const int groupReading = groupReadings->findData(QStringLiteral("500°C."));
   QVERIFY(groupReading > 0);
   groupReadings->setCurrentIndex(groupReading);
