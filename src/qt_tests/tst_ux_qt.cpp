@@ -2181,6 +2181,11 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   unmatchedIssues->setCurrentRow(unmatchedIssues->count() - 1);
   QCOMPARE(unmatchedCrop->text(), QStringLiteral("The scan crop is unavailable."));
   QCOMPARE(unmatchedOutput->text(), QStringLiteral("No matching output word"));
+  unmatchedDialog->resize(1100, 800);
+  unmatchedDialog->show();
+  QTRY_VERIFY(unmatchedDialog->isVisible());
+  QTRY_VERIFY(unmatchedOutput->width() >= unmatchedOutput->fontMetrics().horizontalAdvance(unmatchedOutput->text()));
+  QVERIFY(unmatchedOutput->height() < 2 * unmatchedOutput->fontMetrics().height());
 
   document_ocr::Editor groupEditor;
   QImage groupImage(320, 40, QImage::Format_RGB32);

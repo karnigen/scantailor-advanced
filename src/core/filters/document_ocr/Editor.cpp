@@ -2246,14 +2246,16 @@ class Editor::Impl {
       }
     };
     auto* currentOutputRow = new QWidget(dialog);
+    currentOutputRow->setObjectName(QStringLiteral("documentOcrReviewCurrentOutputRow"));
+    currentOutputRow->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     auto* currentOutputLayout = new QHBoxLayout(currentOutputRow);
     currentOutputLayout->setContentsMargins(0, 0, 0, 0);
     currentOutputLayout->setSpacing(12);
-    currentOutputLayout->setAlignment(Qt::AlignCenter);
-    currentOutputLayout->addWidget(agreementCount);
-    currentOutputLayout->addWidget(currentOutput);
+    currentOutputLayout->addWidget(agreementCount, 0, Qt::AlignVCenter);
+    currentOutputLayout->addWidget(currentOutput, 1);
     currentOutput->setAlignment(Qt::AlignCenter);
     currentOutput->setWordWrap(true);
+    currentOutput->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     QFont currentOutputFont = currentOutput->font();
     currentOutputFont.setBold(true);
     if (currentOutputFont.pointSizeF() > 0) {
