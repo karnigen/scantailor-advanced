@@ -1158,6 +1158,11 @@ struct OutputGroupMatch {
   QRect box;
 };
 
+struct OutputWordAnchor {
+  int start = -1;
+  int count = 0;
+};
+
 std::vector<OutputWordPosition> outputWordPositions(const QList<Paragraph>& paragraphs) {
   std::vector<OutputWordPosition> words;
   for (int p = 0; p < paragraphs.size(); ++p) {
@@ -1260,15 +1265,61 @@ std::optional<OutputGroupMatch> matchOutputGroup(const std::vector<OutputWordPos
   return exactCandidates == 1 && (exactMatchesHint || allowUniqueExact) ? exact : std::nullopt;
 }
 
-std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* unresolvedIndexes = nullptr) {
+std::optional<OutputGroupMatch> outputGroupAtIndex(const std::vector<OutputWordPosition>& words,
+                                                   const int start,
+                                                   const int count) {
+  if (!validOutputWordGroup(words, start, count)) {
+    return std::nullopt;
+  }
+  QRect box;
+  for (int i = 0; i < count; ++i) {
+    box |= words[std::size_t(start + i)].box;
+  }
+  return OutputGroupMatch{start, count, box};
+}
+
+std::optional<OutputGroupMatch> matchOutputGroupAtIndex(const std::vector<OutputWordPosition>& words,
+                                                        const int start,
+                                                        const int count,
+                                                        const QString& source,
+                                                        const QRect& anchor) {
+  if (source.isEmpty()) {
+    return std::nullopt;
+  }
+  const auto group = outputGroupAtIndex(words, start, count);
+  if (!group) {
+    return std::nullopt;
+  }
+  QStringList parts;
+  for (int i = 0; i < count; ++i) {
+    parts.append(words[std::size_t(start + i)].text);
+  }
+  const auto [anchorCoverage, wordCoverage] = coverage(anchor, group->box);
+  if (parts.join(QLatin1Char(' ')) != source || anchorCoverage < 0.8 || wordCoverage < 0.8) {
+    return std::nullopt;
+  }
+  return group;
+}
+
+std::pair<QList<Paragraph>, int> correctedOutput(const Page& page,
+                                                 QList<int>* unresolvedIndexes = nullptr,
+                                                 std::vector<OutputWordAnchor>* outputAnchors = nullptr) {
   QList<Paragraph> paragraphs = uncorrectedOutputParagraphs(page);
+  const auto words = outputWordPositions(paragraphs);
+  if (outputAnchors) {
+    outputAnchors->clear();
+    outputAnchors->reserve(words.size());
+    for (int i = 0; i < int(words.size()); ++i) {
+      outputAnchors->push_back({i, 1});
+    }
+  }
   if (page.corrections.isEmpty()) {
     return {paragraphs, 0};
   }
-  const auto words = outputWordPositions(paragraphs);
   std::vector<OutputGroupMatch> matches(page.corrections.size());
   std::vector<int> claimed(words.size(), 0);
   const QByteArray geometry = outputGeometryKey(page);
+  const QString outputModel = outputModelId(outputModelForPage(page));
   if (double(page.corrections.size()) * (double(words.size()) + page.corrections.size()) > 20000000) {
     if (unresolvedIndexes) {
       for (int c = 0; c < page.corrections.size(); ++c) {
@@ -1288,7 +1339,12 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
         && correction.anchorCount >= 1 && correction.anchorCount <= maxOutputGroupWords) {
       hint = OutputGroupHint{correction.anchorSource, correction.anchorCount};
     }
-    const auto candidate = matchOutputGroup(words, correction.box, correction.group ? maxOutputGroupWords : 1, hint);
+    const bool anchored
+        = correction.anchorWordIndex >= 0 && correction.anchorModel == outputModel && correction.anchorCount == 1;
+    const auto candidate
+        = anchored ? matchOutputGroupAtIndex(words, correction.anchorWordIndex, correction.anchorCount,
+                                             correction.anchorSource, correction.box)
+                   : matchOutputGroup(words, correction.box, correction.group ? maxOutputGroupWords : 1, hint);
     if (!candidate) {
       continue;
     }
@@ -1304,7 +1360,7 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
         ambiguous = true;
       }
     }
-    if (!ambiguous && match.start >= 0) {
+    if (!ambiguous && match.start >= 0 && !anchored) {
       for (int w = 0; w < int(words.size()); ++w) {
         if (w >= match.start && w < match.start + match.count) {
           continue;
@@ -1320,6 +1376,15 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
       for (int other = 0; other < page.corrections.size(); ++other) {
         if (other == c || page.corrections[other].geometryKey != geometry) {
           continue;
+        }
+        const auto& otherCorrection = page.corrections[other];
+        if (anchored && otherCorrection.anchorWordIndex >= 0 && otherCorrection.anchorModel == outputModel
+            && otherCorrection.anchorCount >= 1) {
+          const int matchEnd = match.start + match.count;
+          const int otherEnd = otherCorrection.anchorWordIndex + otherCorrection.anchorCount;
+          if (matchEnd <= otherCorrection.anchorWordIndex || otherEnd <= match.start) {
+            continue;
+          }
         }
         const auto [wordCoverage, anchorCoverage] = coverage(match.box, page.corrections[other].box);
         if (wordCoverage >= 0.2 && anchorCoverage >= 0.5) {
@@ -1361,6 +1426,9 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
       for (int w = match.count - 1; w >= 0; --w) {
         const auto& remove = words[std::size_t(match.start + w)];
         paragraphs[remove.paragraph].lines[remove.line].words.removeAt(remove.word);
+        if (outputAnchors) {
+          outputAnchors->erase(outputAnchors->begin() + match.start + w);
+        }
       }
       continue;
     }
@@ -1369,9 +1437,15 @@ std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* u
     if (match.count > 1) {
       lineWords[position.word].box = match.box;
       lineWords[position.word].confidence.reset();
+      if (outputAnchors) {
+        (*outputAnchors)[std::size_t(match.start)] = {match.start, match.count};
+      }
       for (int w = match.count - 1; w > 0; --w) {
         const auto& remove = words[std::size_t(match.start + w)];
         paragraphs[remove.paragraph].lines[remove.line].words.removeAt(remove.word);
+        if (outputAnchors) {
+          outputAnchors->erase(outputAnchors->begin() + match.start + w);
+        }
       }
     }
   }
@@ -1421,24 +1495,6 @@ bool correctOutputWord(Page& page,
 }
 
 namespace {
-std::optional<QString> sourceTextAtBox(const QList<Paragraph>& paragraphs,
-                                       const QRect& box,
-                                       const bool group,
-                                       const std::optional<OutputGroupHint>& hint,
-                                       const bool allowUniqueExact = false) {
-  const auto words = outputWordPositions(paragraphs);
-  const auto match = matchOutputGroup(words, box, group ? maxOutputGroupWords : 1, hint, allowUniqueExact);
-  if (!match) {
-    return std::nullopt;
-  }
-  QStringList source;
-  for (int w = match->start; w < match->start + match->count; ++w) {
-    const auto& position = words[std::size_t(w)];
-    source.append(paragraphs[position.paragraph].lines[position.line].words[position.word].text);
-  }
-  return source.join(QLatin1Char(' '));
-}
-
 bool updateOutputGroup(Page& page,
                        const int paragraph,
                        const int line,
@@ -1452,7 +1508,9 @@ bool updateOutputGroup(Page& page,
       || (!omit && text.trimmed().isEmpty()) || text.contains(QLatin1Char('\n')) || text.contains(QLatin1Char('\r'))) {
     return false;
   }
-  const auto paragraphs = outputParagraphs(page);
+  std::vector<OutputWordAnchor> outputAnchors;
+  const auto corrected = correctedOutput(page, nullptr, &outputAnchors);
+  const auto& paragraphs = corrected.first;
   if (count < 1 || count > maxOutputGroupWords || !isOutputWordGroupValid(paragraphs, paragraph, line, word, count)) {
     return false;
   }
@@ -1464,21 +1522,64 @@ bool updateOutputGroup(Page& page,
     return false;
   }
   const int startIndex = int(start - words.cbegin());
-  QRect box;
+  if (startIndex + count > int(outputAnchors.size())) {
+    return false;
+  }
+  const int anchorWordIndex = outputAnchors[std::size_t(startIndex)].start;
+  int anchorEnd = anchorWordIndex;
+  for (int i = 0; i < count; ++i) {
+    const auto& anchor = outputAnchors[std::size_t(startIndex + i)];
+    if (anchor.start != anchorEnd || anchor.count < 1) {
+      return false;
+    }
+    anchorEnd += anchor.count;
+  }
+  const int anchorCount = anchorEnd - anchorWordIndex;
+  const auto sourceWords = outputWordPositions(uncorrectedOutputParagraphs(page));
+  const auto sourceGroup = outputGroupAtIndex(sourceWords, anchorWordIndex, anchorCount);
+  if (!sourceGroup) {
+    return false;
+  }
+  QRect box = sourceGroup->box;
+  QStringList anchorParts;
   QStringList currentWords;
   for (int i = 0; i < count; ++i) {
     const auto& position = words[std::size_t(startIndex + i)];
-    box = box.united(position.box);
     currentWords.append(position.text);
+  }
+  for (int i = 0; i < anchorCount; ++i) {
+    anchorParts.append(sourceWords[std::size_t(anchorWordIndex + i)].text);
+  }
+  const QString anchorSource = anchorParts.join(QLatin1Char(' '));
+  if (anchorSource.isEmpty()) {
+    return false;
   }
   if (omit) {
     text = currentWords.join(QLatin1Char(' '));
   }
+  const QString model = outputModelId(outputModelForPage(page));
   int existing = -1;
   for (int i = 0; i < page.corrections.size(); ++i) {
     const auto& correction = page.corrections[i];
+    if (correction.geometryKey != geometry) {
+      continue;
+    }
+    if (correction.anchorWordIndex >= 0 && correction.anchorModel == model && correction.anchorCount >= 1) {
+      const int correctionEnd = correction.anchorWordIndex + correction.anchorCount;
+      const bool exactMatch = correction.anchorWordIndex == anchorWordIndex && correction.anchorCount == anchorCount;
+      const bool containedCorrection = replaceContainedCorrection && count > 1
+                                       && anchorWordIndex <= correction.anchorWordIndex
+                                       && correctionEnd <= anchorWordIndex + anchorCount;
+      if (exactMatch || containedCorrection) {
+        if (existing >= 0) {
+          return false;
+        }
+        existing = i;
+      }
+      continue;
+    }
     const QRect overlap = correction.box.intersected(box);
-    if (correction.geometryKey == geometry && !overlap.isEmpty()) {
+    if (!overlap.isEmpty()) {
       const double area = double(overlap.width()) * overlap.height();
       const bool coversCorrection = area >= 0.8 * double(correction.box.width()) * correction.box.height();
       const bool exactMatch = area >= 0.8 * double(box.width()) * box.height() && coversCorrection;
@@ -1493,16 +1594,8 @@ bool updateOutputGroup(Page& page,
   }
   const bool multipleWords
       = std::any_of(text.cbegin(), text.cend(), [](QChar character) { return character.isSpace(); });
-  const bool group = count > 1 || multipleWords || (existing >= 0 && page.corrections[existing].group);
-  const QString model = outputModelId(outputModelForPage(page));
-  std::optional<OutputGroupHint> hint;
-  if (existing < 0) {
-    hint = OutputGroupHint{currentWords.join(QLatin1Char(' ')), count};
-  } else if (page.corrections[existing].anchorModel == model && !page.corrections[existing].anchorSource.isEmpty()) {
-    hint = OutputGroupHint{page.corrections[existing].anchorSource, page.corrections[existing].anchorCount};
-  }
-  const auto omissionSource
-      = omit ? sourceTextAtBox(uncorrectedOutputParagraphs(page), box, group, hint) : std::nullopt;
+  const bool group = anchorCount > 1 || multipleWords || (existing >= 0 && page.corrections[existing].group);
+  const std::optional<QString> omissionSource = omit ? std::optional<QString>(anchorSource) : std::nullopt;
   if (omit && (!omissionSource || omissionSource->isEmpty())) {
     return false;
   }
@@ -1516,28 +1609,26 @@ bool updateOutputGroup(Page& page,
     }
     const OcrCorrection previous = page.corrections[existing];
     if (replacingGroup) {
-      const auto originalParagraphs = uncorrectedOutputParagraphs(page);
-      auto originalText = sourceTextAtBox(originalParagraphs, box, true,
-                                          OutputGroupHint{currentWords.join(QLatin1Char(' ')), count}, true);
-      if (!originalText && hint) {
-        originalText = sourceTextAtBox(originalParagraphs, box, true, hint, true);
-      }
-      if (!originalText) {
-        return false;
-      }
       OcrCorrection replacement{geometry, box, text, true, false, false};
       replacement.anchorModel = model;
-      replacement.anchorSource = *originalText;
-      replacement.anchorCount = count;
+      replacement.anchorSource = anchorSource;
+      replacement.anchorCount = anchorCount;
+      replacement.anchorWordIndex = anchorWordIndex;
       page.corrections[existing] = std::move(replacement);
-    } else if (omit) {
-      page.corrections[existing].omitted = true;
-      page.corrections[existing].restoreCorrection = true;
-      page.corrections[existing].omissionModel = outputModelId(outputModelForPage(page));
-      page.corrections[existing].omissionSource = *omissionSource;
     } else {
-      page.corrections[existing].text = text;
-      page.corrections[existing].group = previous.group || multipleWords;
+      page.corrections[existing].anchorModel = model;
+      page.corrections[existing].anchorSource = anchorSource;
+      page.corrections[existing].anchorCount = anchorCount;
+      page.corrections[existing].anchorWordIndex = anchorWordIndex;
+      if (omit) {
+        page.corrections[existing].omitted = true;
+        page.corrections[existing].restoreCorrection = true;
+        page.corrections[existing].omissionModel = model;
+        page.corrections[existing].omissionSource = *omissionSource;
+      } else {
+        page.corrections[existing].text = text;
+        page.corrections[existing].group = previous.group || multipleWords;
+      }
     }
     for (const int index : unresolvedOcrCorrectionIndexes(page)) {
       if ((replacingGroup && index == existing) || !previousUnresolved.contains(index)) {
@@ -1552,13 +1643,12 @@ bool updateOutputGroup(Page& page,
   }
   const QList<int> previousUnresolved = unresolvedOcrCorrectionIndexes(page);
   OcrCorrection correction{geometry, box, text, group, omit, false};
-  if (hint && !hint->source.isEmpty()) {
-    correction.anchorModel = model;
-    correction.anchorSource = hint->source;
-    correction.anchorCount = hint->count;
-  }
+  correction.anchorModel = model;
+  correction.anchorSource = anchorSource;
+  correction.anchorCount = anchorCount;
+  correction.anchorWordIndex = anchorWordIndex;
   if (omit) {
-    correction.omissionModel = outputModelId(outputModelForPage(page));
+    correction.omissionModel = model;
     correction.omissionSource = *omissionSource;
   }
   page.corrections.append(std::move(correction));
@@ -1915,6 +2005,9 @@ QDomElement toXml(const Page& page, QDomDocument& doc) {
         correction.setAttribute("anchor-model", entry.anchorModel);
         correction.setAttribute("anchor-source", entry.anchorSource);
         correction.setAttribute("anchor-count", entry.anchorCount);
+        if (entry.anchorWordIndex >= 0) {
+          correction.setAttribute("anchor-word-index", entry.anchorWordIndex);
+        }
       }
       if (entry.omitted) {
         correction.setAttribute("omitted", 1);
@@ -2078,11 +2171,18 @@ std::optional<Page> fromXml(const QDomElement& root) {
       }
     }
     if (element.hasAttribute("anchor-model") || element.hasAttribute("anchor-source")
-        || element.hasAttribute("anchor-count")) {
+        || element.hasAttribute("anchor-count") || element.hasAttribute("anchor-word-index")) {
       correction.anchorModel = element.attribute("anchor-model");
       correction.anchorSource = element.attribute("anchor-source");
       bool countOk = false;
       correction.anchorCount = element.attribute("anchor-count").toInt(&countOk);
+      if (element.hasAttribute("anchor-word-index")) {
+        bool indexOk = false;
+        correction.anchorWordIndex = element.attribute("anchor-word-index").toInt(&indexOk);
+        if (!indexOk || correction.anchorWordIndex < 0) {
+          return std::nullopt;
+        }
+      }
       if (correction.anchorSource.isEmpty() || !countOk || correction.anchorCount < 1
           || correction.anchorCount > maxOutputGroupWords
           || (correction.anchorModel != QStringLiteral("tesseract") && correction.anchorModel != QStringLiteral("doctr")

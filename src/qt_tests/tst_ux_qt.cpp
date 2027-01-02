@@ -2578,6 +2578,82 @@ void TestUxQt::testDocumentOcrReviewShortcutsAndOmission() {
   QCOMPARE(document_ocr::outputParagraphs(result)[0].lines[0].words[1].text, QStringLiteral("recovered"));
 }
 
+void TestUxQt::testDocumentOcrExcludesSelectedDuplicateWordBox() {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  const QRect duplicateBox(50, 10, 28, 20);
+  QImage image(180, 60, QImage::Format_RGB32);
+  image.fill(Qt::white);
+  Paragraph paragraph;
+  paragraph.box = image.rect();
+  paragraph.lines = {{image.rect(),
+                      0,
+                      0,
+                      {{"before", QRect(5, 10, 40, 20)},
+                       {QStringLiteral("/19/"), duplicateBox},
+                       {QStringLiteral("/19/"), duplicateBox},
+                       {"after", QRect(90, 10, 40, 20)}}}};
+
+  Page page;
+  page.geometryKey = geometry;
+  page.rasterSize = image.size();
+  page.model = QStringLiteral("pero");
+  page.outputModel = OutputModel::Pero;
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  pero.geometryKey = geometry;
+  pero.paragraphs = {paragraph};
+  page.modelResults.emplace(pero.model, pero);
+  OcrModelResult tesseract = pero;
+  tesseract.model = QStringLiteral("tesseract");
+  tesseract.paragraphs[0].lines[0].words[1].text = QStringLiteral("19");
+  tesseract.paragraphs[0].lines[0].words[2].text = QStringLiteral("19");
+  page.modelResults.emplace(tesseract.model, tesseract);
+
+  Editor editor;
+  Page changed;
+  connect(&editor, &Editor::edited, &editor, [&](const Page& result) { changed = result; });
+  editor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {});
+  editor.show();
+  editor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* omit = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrOmit"));
+  QVERIFY(issues && omit);
+  const auto duplicateIssues = issues->findItems(QStringLiteral("/19/"), Qt::MatchExactly);
+  QCOMPARE(duplicateIssues.size(), 2);
+  issues->setCurrentItem(duplicateIssues.last());
+  QVERIFY(omit->isEnabled());
+
+  bool warningShown = false;
+  QTimer::singleShot(0, &editor, [&] {
+    if (auto* warning = editor.findChild<QMessageBox*>()) {
+      warningShown = true;
+      warning->accept();
+    }
+  });
+  omit->click();
+  QCoreApplication::processEvents();
+  QVERIFY(!warningShown);
+  QCOMPARE(changed.corrections.size(), 1);
+  QCOMPARE(changed.corrections[0].anchorWordIndex, 2);
+  QCOMPARE(unresolvedOcrCorrections(changed), 0);
+
+  const auto output = outputParagraphs(changed);
+  QCOMPARE(output[0].lines[0].words.size(), 3);
+  QCOMPARE(output[0].lines[0].words[1].text, QStringLiteral("/19/"));
+  QCOMPARE(output[0].lines[0].words[1].box, duplicateBox);
+
+  QDomDocument document;
+  document.appendChild(toXml(changed, document));
+  const auto restored = fromXml(document.documentElement());
+  QVERIFY(restored);
+  QCOMPARE(restored->corrections[0].anchorWordIndex, 2);
+  QCOMPARE(outputParagraphs(*restored)[0].lines[0].words.size(), 3);
+  QCOMPARE(outputParagraphs(*restored)[0].lines[0].words[1].text, QStringLiteral("/19/"));
+}
+
 void TestUxQt::testDocumentOcrComparisonReviewProgress() {
   using namespace document_ocr;
   Page page;

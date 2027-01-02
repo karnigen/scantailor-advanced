@@ -38,6 +38,7 @@ class TestUxQt : public QObject {
   void testDocumentOcrComparisonLineEndReadings();
   void testDocumentOcrAppliesChandraContextSuggestion();
   void testDocumentOcrReviewShortcutsAndOmission();
+  void testDocumentOcrExcludesSelectedDuplicateWordBox();
   void testDocumentOcrComparisonReviewProgress();
   void testDocumentOcrAddsAlternativeTextToOutput();
   void testDocumentOcrAllowsDoctrWithoutTesseract();

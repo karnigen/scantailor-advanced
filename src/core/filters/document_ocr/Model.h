@@ -141,6 +141,7 @@ struct OcrCorrection {
   QString anchorModel{};
   QString anchorSource{};
   int anchorCount = 0;
+  int anchorWordIndex = -1;
 };
 
 struct OcrTextAddition {
