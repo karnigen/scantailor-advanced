@@ -1293,10 +1293,10 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
     }
     return nullptr;
   };
-  const auto findVariant = [](QMenu* menu, const QString& variant) -> QAction* {
-    for (QAction* action : menu->actions()) {
-      if (action->text() == variant) {
-        return action;
+  const auto findVariant = [](QMenu* menu, const QString& variant) -> QPushButton* {
+    for (QPushButton* button : menu->findChildren<QPushButton*>()) {
+      if (button->text() == variant) {
+        return button;
       }
     }
     return nullptr;
@@ -1309,6 +1309,14 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   auto* latinAcuteA = findVariant(latinA->menu(), QStringLiteral("á"));
   auto* latinHachekC = findVariant(latinCapitalC->menu(), QStringLiteral("Č"));
   QVERIFY(latinAcuteA && latinHachekC);
+  auto* latinVariantsRow = latinA->menu()->findChild<QWidget*>(latinA->menu()->objectName() + QStringLiteral("Row"));
+  auto* latinVariantsLayout = latinVariantsRow ? latinVariantsRow->findChild<QHBoxLayout*>() : nullptr;
+  QVERIFY(latinVariantsRow && latinVariantsLayout);
+  QCOMPARE(latinVariantsLayout->count(), 11);
+  QCOMPARE(latinVariantsRow->findChildren<QPushButton*>().size(), 11);
+  QVERIFY(latinAcuteA->font().pointSizeF() >= 16.0);
+  QCOMPARE(latinAcuteA->size(), QSize(48, 52));
+  QVERIFY(latinAcuteA->styleSheet().contains(QStringLiteral("border: 1px solid")));
   QToolButton* alpha = findSymbol(greekGrid, QStringLiteral("α"));
   QToolButton* capitalAlpha = findSymbol(greekGrid, QStringLiteral("Α"));
   QToolButton* plus = findSymbol(mathGrid, QStringLiteral("+"));
@@ -1362,11 +1370,11 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QCOMPARE(correction->text(), QStringLiteral("α500 C."));
   correction->setText(QStringLiteral("word"));
   correction->setCursorPosition(1);
-  latinAcuteA->trigger();
+  latinAcuteA->click();
   QCOMPARE(correction->text(), QStringLiteral("wáord"));
   correction->setText(QStringLiteral("czech"));
   correction->setCursorPosition(0);
-  latinHachekC->trigger();
+  latinHachekC->click();
   QCOMPARE(correction->text(), QStringLiteral("Čczech"));
   QVERIFY(readings->findText(QStringLiteral("Tesseract: 500 C.")) > 0);
   QVERIFY(readings->findText(QStringLiteral("PERO: 500 C.")) > 0);

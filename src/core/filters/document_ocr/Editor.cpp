@@ -2402,16 +2402,38 @@ class Editor::Impl {
       if (letter == QLatin1Char('I')) {
         variants.append(QStringLiteral("İ"));
       }
+      auto* variantsRow = new QWidget(variantsMenu);
+      variantsRow->setObjectName(variantsMenu->objectName() + QStringLiteral("Row"));
+      auto* variantsLayout = new QHBoxLayout(variantsRow);
+      variantsLayout->setContentsMargins(6, 6, 6, 6);
+      variantsLayout->setSpacing(4);
+      auto* variantsAction = new QWidgetAction(variantsMenu);
+      variantsAction->setDefaultWidget(variantsRow);
+      variantsMenu->addAction(variantsAction);
       for (int variantIndex = 0; variantIndex < variants.size(); ++variantIndex) {
         const QString value = variants[variantIndex];
-        auto* action = variantsMenu->addAction(value);
-        action->setObjectName(variantsMenu->objectName() + QStringLiteral("Action%1").arg(variantIndex));
-        connect(action, &QAction::triggered, variantsMenu, [text, value, variantsMenu, latinMenu = latin.menu] {
-          text->insert(value);
-          variantsMenu->close();
-          latinMenu->close();
-          text->setFocus(Qt::OtherFocusReason);
-        });
+        auto* variantButton = new QPushButton(value, variantsRow);
+        variantButton->setObjectName(variantsMenu->objectName() + QStringLiteral("Button%1").arg(variantIndex));
+        variantButton->setAccessibleName(tr("Insert %1").arg(value));
+        variantButton->setToolTip(tr("Insert %1").arg(value));
+        QFont variantFont = variantButton->font();
+        variantFont.setPointSizeF(std::max(16.0, variantFont.pointSizeF() * 1.6));
+        variantButton->setFont(variantFont);
+        variantButton->setFixedSize(48, 52);
+        variantButton->setStyleSheet(
+            QStringLiteral("QPushButton { border: 1px solid palette(mid); border-radius: 3px; padding: 3px; } "
+                           "QPushButton:hover { border-color: palette(highlight); background-color: "
+                           "palette(alternate-base); } "
+                           "QPushButton:pressed { background-color: palette(highlight); color: "
+                           "palette(highlighted-text); }"));
+        variantsLayout->addWidget(variantButton);
+        connect(variantButton, &QPushButton::clicked, variantsMenu,
+                [text, value, variantsMenu, latinMenu = latin.menu] {
+                  text->insert(value);
+                  variantsMenu->close();
+                  latinMenu->close();
+                  text->setFocus(Qt::OtherFocusReason);
+                });
       }
       letterButton->setMenu(variantsMenu);
       latin.grid->addWidget(letterButton, i / latinColumns, i % latinColumns);
