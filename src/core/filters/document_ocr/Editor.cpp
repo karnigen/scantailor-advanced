@@ -2204,40 +2204,54 @@ class Editor::Impl {
     crop->setAlignment(Qt::AlignCenter);
     crop->setAccessibleName(tr("Selected scan crop"));
     layout->addWidget(crop);
+    auto* agreementCount = new QLabel(dialog);
+    agreementCount->setObjectName(QStringLiteral("documentOcrReviewAgreementCount"));
+    agreementCount->setAccessibleName(tr("Matching OCR sources"));
+    agreementCount->setAlignment(Qt::AlignCenter);
+    const QPalette agreementCountPalette = agreementCount->palette();
     auto* currentOutput = new QLabel(dialog);
     currentOutput->setObjectName(QStringLiteral("documentOcrReviewCurrentOutput"));
     currentOutput->setAccessibleName(tr("Current output"));
     currentOutput->setTextFormat(Qt::PlainText);
     currentOutput->setProperty("ocrRawText", QString());
     const QPalette currentOutputPalette = currentOutput->palette();
-    const auto setCurrentOutputText = [currentOutput, currentOutputPalette](const QString& value) {
-      currentOutput->setProperty("ocrRawText", value);
-      currentOutput->setText(value);
-      currentOutput->setPalette(currentOutputPalette);
-    };
-    const auto updateCurrentOutputDisplay
-        = [currentOutput, sourceButtons, setCurrentOutputText, currentOutputPalette](int matchingSources) {
-            const QString rawText = currentOutput->property("ocrRawText").toString();
-            setCurrentOutputText(rawText);
-            if (rawText.isEmpty() || matchingSources < 0) {
-              return;
-            }
-            QString displayedText = rawText;
-            for (QPushButton* button : sourceButtons) {
-              if (button && button->property("reading").toString() == rawText) {
-                displayedText = button->property("ocrDisplayedReading").toString();
-                break;
-              }
-            }
-            currentOutput->setText(Editor::tr("%1x %2").arg(matchingSources).arg(displayedText));
-            if (matchingSources >= 2) {
-              QPalette palette = currentOutputPalette;
-              const QColor background = palette.color(QPalette::Window);
-              palette.setColor(QPalette::WindowText, background.lightness() < 128 ? QColor(QStringLiteral("#8fd694"))
-                                                                                  : QColor(QStringLiteral("#267a35")));
-              currentOutput->setPalette(palette);
-            }
+    const auto setCurrentOutputText
+        = [agreementCount, agreementCountPalette, currentOutput, currentOutputPalette](const QString& value) {
+            agreementCount->clear();
+            agreementCount->setPalette(agreementCountPalette);
+            currentOutput->setProperty("ocrRawText", value);
+            currentOutput->setText(value);
+            currentOutput->setPalette(currentOutputPalette);
           };
+    const auto updateCurrentOutputDisplay = [agreementCount, agreementCountPalette, currentOutput, sourceButtons,
+                                             setCurrentOutputText, currentOutputPalette](int matchingSources) {
+      const QString rawText = currentOutput->property("ocrRawText").toString();
+      setCurrentOutputText(rawText);
+      if (rawText.isEmpty() || matchingSources < 0) {
+        return;
+      }
+      agreementCount->setText(Editor::tr("%1x").arg(matchingSources));
+      const bool darkBackground = currentOutputPalette.color(QPalette::Window).lightness() < 128;
+      const QColor countColor = matchingSources >= 2
+                                    ? QColor(darkBackground ? QStringLiteral("#8fd694") : QStringLiteral("#267a35"))
+                                    : QColor(darkBackground ? QStringLiteral("#ffca65") : QStringLiteral("#a15c00"));
+      QPalette countPalette = agreementCountPalette;
+      countPalette.setColor(QPalette::WindowText, countColor);
+      agreementCount->setPalette(countPalette);
+      for (QPushButton* button : sourceButtons) {
+        if (button && button->property("reading").toString() == rawText) {
+          currentOutput->setText(button->property("ocrDisplayedReading").toString());
+          return;
+        }
+      }
+    };
+    auto* currentOutputRow = new QWidget(dialog);
+    auto* currentOutputLayout = new QHBoxLayout(currentOutputRow);
+    currentOutputLayout->setContentsMargins(0, 0, 0, 0);
+    currentOutputLayout->setSpacing(12);
+    currentOutputLayout->setAlignment(Qt::AlignCenter);
+    currentOutputLayout->addWidget(agreementCount);
+    currentOutputLayout->addWidget(currentOutput);
     currentOutput->setAlignment(Qt::AlignCenter);
     currentOutput->setWordWrap(true);
     QFont currentOutputFont = currentOutput->font();
@@ -2248,7 +2262,7 @@ class Editor::Impl {
       currentOutputFont.setPixelSize(qRound(currentOutputFont.pixelSize() * 1.5));
     }
     currentOutput->setFont(currentOutputFont);
-    layout->addWidget(currentOutput);
+    layout->addWidget(currentOutputRow);
     auto* suggestion = new QLabel(dialog);
     suggestion->setObjectName(QStringLiteral("documentOcrConsensusSuggestion"));
     suggestion->setTextFormat(Qt::PlainText);

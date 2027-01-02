@@ -1181,22 +1181,24 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   auto* readings = dialog->findChild<QComboBox*>(QStringLiteral("documentOcrReviewReadings"));
   auto* suggestion = dialog->findChild<QLabel*>(QStringLiteral("documentOcrConsensusSuggestion"));
   auto* correction = dialog->findChild<QLineEdit*>(QStringLiteral("documentOcrReviewCorrection"));
+  auto* currentOutputAgreementCount = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewAgreementCount"));
   auto* currentOutputPreview = dialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"));
   auto* selectedOutput = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareEdited"));
   auto* tesseractView = dialog->findChild<QPlainTextEdit*>(QStringLiteral("documentOcrCompareTesseract"));
   auto* tesseractButton = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrUseTesseract"));
-  QVERIFY(issues && readings && suggestion && correction && currentOutputPreview && selectedOutput && tesseractView
-          && tesseractButton && issues->currentItem());
+  QVERIFY(issues && readings && suggestion && correction && currentOutputAgreementCount && currentOutputPreview
+          && selectedOutput && tesseractView && tesseractButton && issues->currentItem());
   QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
   QCOMPARE(correction->text(), QStringLiteral("500 C."));
   QCOMPARE(currentOutputPreview->property("ocrRawText").toString(), QStringLiteral("500 C."));
-  QCOMPARE(currentOutputPreview->text().left(3), QStringLiteral("2x "));
+  QCOMPARE(currentOutputAgreementCount->text(), QStringLiteral("2x"));
+  QVERIFY(!currentOutputPreview->text().startsWith(QStringLiteral("2x")));
   QVERIFY(currentOutputPreview->text().contains(QChar(0x0332)));
-  const QColor agreementColor = currentOutputPreview->palette().color(QPalette::WindowText);
-  const QColor expectedAgreementColor = currentOutputPreview->palette().color(QPalette::Window).lightness() < 128
-                                            ? QColor(QStringLiteral("#8fd694"))
-                                            : QColor(QStringLiteral("#267a35"));
-  QCOMPARE(agreementColor, expectedAgreementColor);
+  const QColor agreementCountColor = currentOutputAgreementCount->palette().color(QPalette::WindowText);
+  const bool darkBackground = currentOutputPreview->palette().color(QPalette::Window).lightness() < 128;
+  const QColor expectedAgreementCountColor
+      = darkBackground ? QColor(QStringLiteral("#8fd694")) : QColor(QStringLiteral("#267a35"));
+  QCOMPARE(agreementCountColor, expectedAgreementCountColor);
   QCOMPARE(tesseractButton->property("reading").toString(), QStringLiteral("500 C."));
   QVERIFY(tesseractButton->text().contains(QChar(0x0332)));
   QVERIFY(tesseractButton->text().endsWith(QStringLiteral("(Ctrl+1)")));
@@ -1238,9 +1240,12 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   auto* singleMatchOutput
       = singleMatchDialog ? singleMatchDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"))
                           : nullptr;
-  QVERIFY(singleMatchDialog && singleMatchOutput);
-  QCOMPARE(singleMatchOutput->text().left(3), QStringLiteral("1x "));
-  QVERIFY(singleMatchOutput->palette().color(QPalette::WindowText) != agreementColor);
+  auto* singleMatchCount
+      = singleMatchDialog ? singleMatchDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewAgreementCount"))
+                          : nullptr;
+  QVERIFY(singleMatchDialog && singleMatchOutput && singleMatchCount);
+  QCOMPARE(singleMatchCount->text(), QStringLiteral("1x"));
+  QVERIFY(singleMatchCount->palette().color(QPalette::WindowText) != agreementCountColor);
   QCOMPARE(selectedOutput->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
   QCOMPARE(tesseractView->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
   QVERIFY(!tesseractView->extraSelections().isEmpty());

@@ -473,6 +473,80 @@ TEST_CASE("A selected OCR group can explicitly replace its contained correction"
   CHECK(corrected[0].lines[0].words[0].box == groupBox);
 }
 
+TEST_CASE("A selected OCR group can replace an unresolved correction from a segmentation change", "[document-ocr]") {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  const QRect firstBox(10, 5, 60, 20);
+  const QRect secondBox(65, 5, 10, 20);
+  const QRect groupBox = firstBox.united(secondBox);
+  Paragraph paragraph;
+  paragraph.box = QRect(0, 0, 140, 40);
+  paragraph.lines = {{paragraph.box, 0, 0, {{"xi", firstBox}, {"leži", secondBox}, {"zbytek", QRect(80, 5, 40, 20)}}}};
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  pero.geometryKey = geometry;
+  pero.paragraphs = {paragraph};
+  Page page;
+  page.geometryKey = geometry;
+  page.rasterSize = QSize(140, 40);
+  page.outputModel = OutputModel::Pero;
+  page.modelResults.emplace(pero.model, pero);
+  OcrCorrection existing{geometry, groupBox, QStringLiteral("old correction")};
+  existing.group = true;
+  page.corrections.append(existing);
+
+  REQUIRE(unresolvedOcrCorrections(page) == 1);
+  REQUIRE(replaceOutputGroup(page, 0, 0, 0, 2, QStringLiteral("xī leži"), geometry));
+  REQUIRE(page.corrections.size() == 1);
+  CHECK(page.corrections[0].group);
+  CHECK(page.corrections[0].anchorSource == QStringLiteral("xi leži"));
+  CHECK(page.corrections[0].anchorCount == 2);
+  CHECK(unresolvedOcrCorrections(page) == 0);
+  const auto corrected = outputParagraphs(page);
+  REQUIRE(corrected[0].lines[0].words.size() == 2);
+  CHECK(corrected[0].lines[0].words[0].text == QStringLiteral("xī leži"));
+  CHECK(corrected[0].lines[0].words[1].text == QStringLiteral("zbytek"));
+}
+
+TEST_CASE("A selected OCR group replaces an applied correction using its exact box", "[document-ocr]") {
+  using namespace document_ocr;
+  const QByteArray geometry = QByteArrayLiteral("current");
+  const QRect firstBox(10, 5, 80, 20);
+  const QRect secondBox(90, 5, 20, 20);
+  const QRect groupBox = firstBox.united(secondBox);
+  Paragraph paragraph;
+  paragraph.box = QRect(0, 0, 180, 40);
+  paragraph.lines
+      = {{paragraph.box, 0, 0, {{"raw", firstBox}, {"second", secondBox}, {"tail", QRect(120, 5, 40, 20)}}}};
+  OcrModelResult pero;
+  pero.model = QStringLiteral("pero");
+  pero.geometryKey = geometry;
+  pero.paragraphs = {paragraph};
+  Page page;
+  page.geometryKey = geometry;
+  page.rasterSize = QSize(180, 40);
+  page.outputModel = OutputModel::Pero;
+  page.modelResults.emplace(pero.model, pero);
+  OcrCorrection existing{geometry, firstBox, QStringLiteral("edited")};
+  existing.anchorModel = QStringLiteral("pero");
+  existing.anchorSource = QStringLiteral("raw");
+  existing.anchorCount = 1;
+  page.corrections.append(existing);
+
+  REQUIRE(unresolvedOcrCorrections(page) == 0);
+  REQUIRE(outputParagraphs(page)[0].lines[0].words[0].text == QStringLiteral("edited"));
+  REQUIRE(replaceOutputGroup(page, 0, 0, 0, 2, QStringLiteral("new group"), geometry));
+  REQUIRE(page.corrections.size() == 1);
+  CHECK(page.corrections[0].box == groupBox);
+  CHECK(page.corrections[0].anchorSource == QStringLiteral("raw second"));
+  CHECK(page.corrections[0].anchorCount == 2);
+  CHECK(unresolvedOcrCorrections(page) == 0);
+  const auto corrected = outputParagraphs(page);
+  REQUIRE(corrected[0].lines[0].words.size() == 2);
+  CHECK(corrected[0].lines[0].words[0].text == QStringLiteral("new group"));
+  CHECK(corrected[0].lines[0].words[1].text == QStringLiteral("tail"));
+}
+
 TEST_CASE("Grouped OCR corrections can cross a spurious line break", "[document-ocr]") {
   using namespace document_ocr;
   const QByteArray geometry = QByteArrayLiteral("current");

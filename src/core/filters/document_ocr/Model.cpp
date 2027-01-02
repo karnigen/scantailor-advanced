@@ -1223,7 +1223,8 @@ struct OutputGroupHint {
 std::optional<OutputGroupMatch> matchOutputGroup(const std::vector<OutputWordPosition>& words,
                                                  const QRect& anchor,
                                                  const int maxCount,
-                                                 const std::optional<OutputGroupHint>& hint = std::nullopt) {
+                                                 const std::optional<OutputGroupHint>& hint = std::nullopt,
+                                                 const bool allowUniqueExact = false) {
   std::optional<OutputGroupMatch> exact;
   std::optional<OutputGroupMatch> sole;
   int candidates = 0;
@@ -1255,8 +1256,8 @@ std::optional<OutputGroupMatch> matchOutputGroup(const std::vector<OutputWordPos
   if (candidates == 1) {
     return sole;
   }
-  // An exact box disambiguates only the source group the user selected.
-  return exactCandidates == 1 && exactMatchesHint ? exact : std::nullopt;
+  // Without a matching hint, only callers with an explicit user selection may accept a unique exact box.
+  return exactCandidates == 1 && (exactMatchesHint || allowUniqueExact) ? exact : std::nullopt;
 }
 
 std::pair<QList<Paragraph>, int> correctedOutput(const Page& page, QList<int>* unresolvedIndexes = nullptr) {
@@ -1423,9 +1424,10 @@ namespace {
 std::optional<QString> sourceTextAtBox(const QList<Paragraph>& paragraphs,
                                        const QRect& box,
                                        const bool group,
-                                       const std::optional<OutputGroupHint>& hint) {
+                                       const std::optional<OutputGroupHint>& hint,
+                                       const bool allowUniqueExact = false) {
   const auto words = outputWordPositions(paragraphs);
-  const auto match = matchOutputGroup(words, box, group ? maxOutputGroupWords : 1, hint);
+  const auto match = matchOutputGroup(words, box, group ? maxOutputGroupWords : 1, hint, allowUniqueExact);
   if (!match) {
     return std::nullopt;
   }
@@ -1509,12 +1511,17 @@ bool updateOutputGroup(Page& page,
     const bool replacingGroup = replaceContainedCorrection && count > 1;
     if ((count > 1 && !replacingGroup) || page.corrections[existing].omitted
         || (!omit && !replacingGroup && page.corrections[existing].text == text)
-        || previousUnresolved.contains(existing)) {
+        || (previousUnresolved.contains(existing) && !replacingGroup)) {
       return false;
     }
     const OcrCorrection previous = page.corrections[existing];
     if (replacingGroup) {
-      const auto originalText = sourceTextAtBox(uncorrectedOutputParagraphs(page), box, true, std::nullopt);
+      const auto originalParagraphs = uncorrectedOutputParagraphs(page);
+      auto originalText = sourceTextAtBox(originalParagraphs, box, true,
+                                          OutputGroupHint{currentWords.join(QLatin1Char(' ')), count}, true);
+      if (!originalText && hint) {
+        originalText = sourceTextAtBox(originalParagraphs, box, true, hint, true);
+      }
       if (!originalText) {
         return false;
       }
@@ -1533,7 +1540,7 @@ bool updateOutputGroup(Page& page,
       page.corrections[existing].group = previous.group || multipleWords;
     }
     for (const int index : unresolvedOcrCorrectionIndexes(page)) {
-      if (!previousUnresolved.contains(index)) {
+      if ((replacingGroup && index == existing) || !previousUnresolved.contains(index)) {
         page.corrections[existing] = previous;
         return false;
       }
