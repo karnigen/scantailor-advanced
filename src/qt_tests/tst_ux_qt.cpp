@@ -1736,6 +1736,36 @@ void TestUxQt::testDocumentOcrMergesSelectedOutputWords() {
   QCOMPARE(original.size(), 4);
   QCOMPARE(original[1].text, QStringLiteral("martenzi"));
   QCOMPARE(original[2].text, QStringLiteral("tu"));
+
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  dialog = editor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  QVERIFY(dialog);
+  auto* issues = dialog->findChild<QListWidget*>(QStringLiteral("documentOcrReviewIssues"));
+  auto* undo = dialog->findChild<QPushButton*>(QStringLiteral("documentOcrDiscardCorrection"));
+  QVERIFY(issues && undo);
+  const auto merged = issues->findItems(QStringLiteral("martenzitu (approved)"), Qt::MatchExactly);
+  QCOMPARE(merged.size(), 1);
+  issues->setCurrentItem(merged.first());
+  QVERIFY(undo->isEnabled());
+  QVERIFY(undo->text().startsWith(QStringLiteral("Undo OCR correction")));
+
+  bool confirmationShown = false;
+  QTimer::singleShot(0, &editor, [&] {
+    if (auto* confirmation = editor.findChild<QMessageBox*>()) {
+      confirmationShown = true;
+      confirmation->done(QMessageBox::Yes);
+    }
+  });
+  undo->click();
+  QCoreApplication::processEvents();
+  QVERIFY(confirmationShown);
+  QVERIFY(changed.corrections.isEmpty());
+  const auto restored = outputParagraphs(changed);
+  QCOMPARE(restored[0].lines[0].words.size(), 4);
+  QCOMPARE(restored[0].lines[0].words[1].text, QStringLiteral("martenzi"));
+  QCOMPARE(restored[0].lines[0].words[1].box, firstPart);
+  QCOMPARE(restored[0].lines[0].words[2].text, QStringLiteral("tu"));
+  QCOMPARE(restored[0].lines[0].words[2].box, lastPart);
 }
 
 void TestUxQt::testDocumentOcrConfirmsReplacingContainedCorrection() {

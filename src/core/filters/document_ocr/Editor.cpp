@@ -2003,7 +2003,9 @@ class Editor::Impl {
         bool approved
             = std::any_of(approvedOutput.cbegin(), approvedOutput.cend(),
                           [&](const OcrReviewApproval& entry) { return entry.box == issueBox && entry.text == label; });
-        for (int c = 0; !approved && c < page.corrections.size(); ++c) {
+        int matchingCorrection = -1;
+        int matchingCorrections = 0;
+        for (int c = 0; c < page.corrections.size(); ++c) {
           const auto& correction = page.corrections[c];
           const QRect overlap = correction.box.intersected(issueBox);
           const double area = double(overlap.width()) * overlap.height();
@@ -2011,13 +2013,15 @@ class Editor::Impl {
               && area >= 0.8 * correction.box.width() * correction.box.height()
               && area >= 0.8 * issueBox.width() * issueBox.height()) {
             approved = true;
-            break;
+            matchingCorrection = c;
+            ++matchingCorrections;
           }
         }
         if (approved) {
           label = tr("%1 (approved)").arg(label);
         }
-        issues.push_back({positions[i], i, issueBox, label, -1, count, group ? group->text : QString(),
+        const int correctionIndex = matchingCorrections == 1 ? matchingCorrection : -1;
+        issues.push_back({positions[i], i, issueBox, label, correctionIndex, count, group ? group->text : QString(),
                           group ? group->markdownStart : -1, group ? group->markdownEnd : -1,
                           approved ? IssueReview::Approved : IssueReview::Pending});
       }
@@ -2584,12 +2588,16 @@ class Editor::Impl {
           button->setEnabled(editable && !button->property("reading").toString().trimmed().isEmpty());
         }
       }
-      remove->setEnabled(!page.confirmed && row >= 0 && row < int(issues.size())
-                         && issues[std::size_t(row)].correctionIndex >= 0);
-      const bool omitted = remove->isEnabled() && page.corrections[issues[std::size_t(row)].correctionIndex].omitted;
-      remove->setText(omitted ? tr("Undo omission") : tr("Discard unmatched correction…"));
-      remove->setToolTip(omitted ? tr("Restore this text to the PDF output.")
-                                 : tr("Discard this unmatched correction."));
+      const int correctionIndex = row >= 0 && row < int(issues.size()) ? issues[std::size_t(row)].correctionIndex : -1;
+      remove->setEnabled(!page.confirmed && correctionIndex >= 0 && correctionIndex < page.corrections.size());
+      const bool omitted = remove->isEnabled() && page.corrections[correctionIndex].omitted;
+      const bool matchedOutputCorrection = remove->isEnabled() && issues[std::size_t(row)].outputIndex >= 0 && !omitted;
+      remove->setText(omitted                   ? tr("Undo omission")
+                      : matchedOutputCorrection ? tr("Undo OCR correction…")
+                                                : tr("Discard unmatched correction…"));
+      remove->setToolTip(omitted                   ? tr("Restore this text to the PDF output.")
+                         : matchedOutputCorrection ? tr("Restore the original OCR text and word boxes.")
+                                                   : tr("Discard this unmatched correction."));
     };
     connect(text, &QLineEdit::textChanged, dialog, updateApply);
     connect(readings, &QComboBox::currentIndexChanged, dialog,
@@ -3036,9 +3044,13 @@ class Editor::Impl {
         compareResults(-2, geometry, columnState, true);
         return;
       }
-      auto* confirmation = new QMessageBox(QMessageBox::Question, tr("Discard correction?"),
-                                           tr("Discard this approved correction? The original OCR results are kept."),
-                                           QMessageBox::Yes | QMessageBox::No, dialog);
+      const bool matchedOutputCorrection = issues[std::size_t(row)].outputIndex >= 0;
+      const QString title = matchedOutputCorrection ? tr("Undo OCR correction?") : tr("Discard correction?");
+      const QString message = matchedOutputCorrection
+                                  ? tr("Undo this OCR correction? The original OCR text and boxes will be restored.")
+                                  : tr("Discard this approved correction? The original OCR results are kept.");
+      auto* confirmation
+          = new QMessageBox(QMessageBox::Question, title, message, QMessageBox::Yes | QMessageBox::No, dialog);
       confirmation->setDefaultButton(QMessageBox::No);
       confirmation->setAttribute(Qt::WA_DeleteOnClose);
       connect(confirmation, &QDialog::finished, dialog, [this, dialog, columns, index](int result) {
