@@ -7,6 +7,7 @@
 
 #include <foundation/NonCopyable.h>
 
+#include <QPointF>
 #include <QProcessEnvironment>
 #include <QSize>
 #include <QSizeF>
@@ -174,6 +175,10 @@ class ApplicationSettings {
 
   void setOutputShowGuidesEnabled(bool enabled);
 
+  QPointF getDocumentOcrOutputTextOffsetRatio() const;
+
+  void setDocumentOcrOutputTextOffsetRatio(const QPointF& offsetRatio);
+
   int getImageAllocationLimitMb() const;
 
   bool setImageAllocationLimitMb(int limitMb);
@@ -242,6 +247,8 @@ class ApplicationSettings {
   static const QString SHOW_CANCELING_SELECTION_QUESTION_KEY;
   static const QString DEFAULT_ZONE_CREATION_MODE_KEY;
   static const QString OUTPUT_SHOW_GUIDES_KEY;
+  static const QString DOCUMENT_OCR_OUTPUT_TEXT_OFFSET_RATIO_X_KEY;
+  static const QString DOCUMENT_OCR_OUTPUT_TEXT_OFFSET_RATIO_Y_KEY;
   static const QString IMAGE_ALLOCATION_LIMIT_MB_KEY;
   static const QString PROJECT_BACKUP_COUNT_KEY;
 

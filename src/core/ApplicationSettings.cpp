@@ -11,6 +11,8 @@
 #include <QLocale>
 #include <QRegularExpression>
 
+#include <cmath>
+
 const bool ApplicationSettings::DEFAULT_OPENGL_STATE = false;
 const QString ApplicationSettings::DEFAULT_COLOR_SCHEME = "dark";
 const bool ApplicationSettings::DEFAULT_AUTO_SAVE_PROJECT = false;
@@ -70,6 +72,10 @@ const QString ApplicationSettings::CURRENT_PROFILE_KEY = "current_profile";
 const QString ApplicationSettings::SHOW_CANCELING_SELECTION_QUESTION_KEY = "selection_canceling_question";
 const QString ApplicationSettings::DEFAULT_ZONE_CREATION_MODE_KEY = "default_zone_creation_mode";
 const QString ApplicationSettings::OUTPUT_SHOW_GUIDES_KEY = "output_show_guides";
+const QString ApplicationSettings::DOCUMENT_OCR_OUTPUT_TEXT_OFFSET_RATIO_X_KEY
+    = "document_ocr_output_text_offset_ratio_x";
+const QString ApplicationSettings::DOCUMENT_OCR_OUTPUT_TEXT_OFFSET_RATIO_Y_KEY
+    = "document_ocr_output_text_offset_ratio_y";
 const QString ApplicationSettings::IMAGE_ALLOCATION_LIMIT_MB_KEY = "image_allocation_limit_mb";
 const QString ApplicationSettings::PROJECT_BACKUP_COUNT_KEY = "project_backup_count";
 const int ApplicationSettings::DEFAULT_ZONE_CREATION_MODE = 0;  // POLYGONAL
@@ -468,6 +474,25 @@ bool ApplicationSettings::isOutputShowGuidesEnabled() const {
 
 void ApplicationSettings::setOutputShowGuidesEnabled(bool enabled) {
   m_settings.setValue(getKey(OUTPUT_SHOW_GUIDES_KEY), enabled);
+}
+
+QPointF ApplicationSettings::getDocumentOcrOutputTextOffsetRatio() const {
+  const double x = m_settings.doubleValue(getKey(DOCUMENT_OCR_OUTPUT_TEXT_OFFSET_RATIO_X_KEY), 0.0);
+  const double y = m_settings.doubleValue(getKey(DOCUMENT_OCR_OUTPUT_TEXT_OFFSET_RATIO_Y_KEY), 0.0);
+  if (!std::isfinite(x) || !std::isfinite(y)) {
+    qWarning() << "Invalid saved document OCR text offset; using zero.";
+    return {};
+  }
+  return QPointF(x, y);
+}
+
+void ApplicationSettings::setDocumentOcrOutputTextOffsetRatio(const QPointF& offsetRatio) {
+  if (!std::isfinite(offsetRatio.x()) || !std::isfinite(offsetRatio.y())) {
+    qWarning() << "Ignoring non-finite document OCR text offset.";
+    return;
+  }
+  m_settings.setValue(getKey(DOCUMENT_OCR_OUTPUT_TEXT_OFFSET_RATIO_X_KEY), offsetRatio.x());
+  m_settings.setValue(getKey(DOCUMENT_OCR_OUTPUT_TEXT_OFFSET_RATIO_Y_KEY), offsetRatio.y());
 }
 
 int ApplicationSettings::getImageAllocationLimitMb() const {

@@ -59,6 +59,8 @@
 #include <optional>
 #include <vector>
 
+#include <core/ApplicationSettings.h>
+
 #include "Model.h"
 
 namespace document_ocr {
@@ -93,6 +95,7 @@ struct CompareTarget {
 class PageView : public QGraphicsView {
  public:
   PageView() {
+    m_outputTextOffsetRatio = ApplicationSettings::getInstance().getDocumentOcrOutputTextOffsetRatio();
     setScene(new QGraphicsScene(this));
     m_imageItem = scene()->addPixmap(QPixmap());
     setObjectName(QStringLiteral("documentOcrPageView"));
@@ -154,6 +157,7 @@ class PageView : public QGraphicsView {
 
   void resetOutputTextOffset() {
     m_outputTextOffsetRatio = {};
+    ApplicationSettings::getInstance().setDocumentOcrOutputTextOffsetRatio(m_outputTextOffsetRatio);
     viewport()->update();
   }
 
@@ -276,6 +280,9 @@ class PageView : public QGraphicsView {
 
   void mouseReleaseEvent(QMouseEvent* event) override {
     if (event->button() == Qt::LeftButton && m_movingOutputText) {
+      if (m_dragged) {
+        ApplicationSettings::getInstance().setDocumentOcrOutputTextOffsetRatio(m_outputTextOffsetRatio);
+      }
       m_movingOutputText = false;
       event->accept();
       return;

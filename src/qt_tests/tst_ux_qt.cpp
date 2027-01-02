@@ -1077,6 +1077,15 @@ void TestUxQt::testDocumentOcrComparisonRepeatedContext() {
 }
 
 void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
+  ApplicationSettings& appSettings = ApplicationSettings::getInstance();
+  const QPointF originalOverlayOffset = appSettings.getDocumentOcrOutputTextOffsetRatio();
+  struct RestoreOverlayOffset {
+    ApplicationSettings& settings;
+    QPointF offset;
+    ~RestoreOverlayOffset() { settings.setDocumentOcrOutputTextOffsetRatio(offset); }
+  } restoreOverlayOffset{appSettings, originalOverlayOffset};
+  appSettings.setDocumentOcrOutputTextOffsetRatio({});
+
   const QByteArray geometry = QByteArrayLiteral("current");
   QImage image(1600, 900, QImage::Format_RGB32);
   image.fill(Qt::white);
@@ -1153,6 +1162,30 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QTest::mouseMove(pageView->viewport(), dragEnd);
   QTest::mouseRelease(pageView->viewport(), Qt::LeftButton, Qt::ControlModifier, dragEnd);
   QTRY_VERIFY(pageView->viewport()->grab().toImage() != beforeMove);
+  QVERIFY(!appSettings.getDocumentOcrOutputTextOffsetRatio().isNull());
+
+  const QPointF offsetForNewEditor(0.0, 0.05);
+  appSettings.setDocumentOcrOutputTextOffsetRatio(offsetForNewEditor);
+  {
+    document_ocr::Editor reopenedEditor;
+    reopenedEditor.resize(900, 600);
+    reopenedEditor.display(image, page, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+    auto* reopenedView = reopenedEditor.findChild<QGraphicsView*>(QStringLiteral("documentOcrPageView"));
+    auto* reopenedOverlayToggle = reopenedEditor.findChild<QCheckBox*>(QStringLiteral("documentOcrOutputTextOverlay"));
+    QVERIFY(reopenedView && reopenedOverlayToggle);
+    reopenedEditor.show();
+    QTRY_VERIFY(reopenedView->isVisible());
+    reopenedOverlayToggle->click();
+    const QPoint reopenedDragStart
+        = reopenedView->mapFromScene(QPointF(20, 15 + image.height() * offsetForNewEditor.y()));
+    QVERIFY(reopenedView->viewport()->rect().contains(reopenedDragStart));
+    const QPoint reopenedDragEnd = reopenedDragStart + QPoint(24, 12);
+    QTest::mousePress(reopenedView->viewport(), Qt::LeftButton, Qt::ControlModifier, reopenedDragStart);
+    QTest::mouseMove(reopenedView->viewport(), reopenedDragEnd);
+    QTest::mouseRelease(reopenedView->viewport(), Qt::LeftButton, Qt::ControlModifier, reopenedDragEnd);
+    QVERIFY(appSettings.getDocumentOcrOutputTextOffsetRatio() != offsetForNewEditor);
+  }
+
   const QImage beforeOpacityChange = pageView->viewport()->grab().toImage();
   overlayOpacity->setValue(35);
   QCOMPARE(overlayOpacity->value(), 35);
@@ -1176,6 +1209,7 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   const QImage afterPageSwitch = pageView->viewport()->grab().toImage();
   overlayReset->click();
   QTRY_VERIFY(pageView->viewport()->grab().toImage() != afterPageSwitch);
+  QVERIFY(appSettings.getDocumentOcrOutputTextOffsetRatio().isNull());
   host.activateWindow();
   QTRY_VERIFY(host.isActiveWindow());
   QTest::keyClick(leftPanel, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
