@@ -2209,23 +2209,35 @@ class Editor::Impl {
     currentOutput->setAccessibleName(tr("Current output"));
     currentOutput->setTextFormat(Qt::PlainText);
     currentOutput->setProperty("ocrRawText", QString());
-    const auto setCurrentOutputText = [currentOutput](const QString& value) {
+    const QPalette currentOutputPalette = currentOutput->palette();
+    const auto setCurrentOutputText = [currentOutput, currentOutputPalette](const QString& value) {
       currentOutput->setProperty("ocrRawText", value);
       currentOutput->setText(value);
+      currentOutput->setPalette(currentOutputPalette);
     };
-    const auto underlineCurrentOutput = [currentOutput, sourceButtons, setCurrentOutputText] {
-      const QString rawText = currentOutput->property("ocrRawText").toString();
-      setCurrentOutputText(rawText);
-      if (rawText.isEmpty()) {
-        return;
-      }
-      for (QPushButton* button : sourceButtons) {
-        if (button && button->property("reading").toString() == rawText) {
-          currentOutput->setText(button->property("ocrDisplayedReading").toString());
-          return;
-        }
-      }
-    };
+    const auto updateCurrentOutputDisplay
+        = [currentOutput, sourceButtons, setCurrentOutputText, currentOutputPalette](int matchingSources) {
+            const QString rawText = currentOutput->property("ocrRawText").toString();
+            setCurrentOutputText(rawText);
+            if (rawText.isEmpty() || matchingSources < 0) {
+              return;
+            }
+            QString displayedText = rawText;
+            for (QPushButton* button : sourceButtons) {
+              if (button && button->property("reading").toString() == rawText) {
+                displayedText = button->property("ocrDisplayedReading").toString();
+                break;
+              }
+            }
+            currentOutput->setText(Editor::tr("%1x %2").arg(matchingSources).arg(displayedText));
+            if (matchingSources >= 2) {
+              QPalette palette = currentOutputPalette;
+              const QColor background = palette.color(QPalette::Window);
+              palette.setColor(QPalette::WindowText, background.lightness() < 128 ? QColor(QStringLiteral("#8fd694"))
+                                                                                  : QColor(QStringLiteral("#267a35")));
+              currentOutput->setPalette(palette);
+            }
+          };
     currentOutput->setAlignment(Qt::AlignCenter);
     currentOutput->setWordWrap(true);
     QFont currentOutputFont = currentOutput->font();
@@ -2659,8 +2671,8 @@ class Editor::Impl {
         list, &QListWidget::currentRowChanged, dialog,
         [this, issues, models, editedText, editedHighlights, chandraReadings, chandraRanges, chandraLineEndWords,
          chandraView, editedView, chandraStatus, chandraStatusLabel, chandraCurrent, outputCurrent, outputRasterSize,
-         crop, currentOutput, setCurrentOutputText, underlineCurrentOutput, suggestion, readings, readingsModel, text,
-         chandraButton, unresolved, resetReview, clearTextSelection, setActiveHighlight, setSourceReading,
+         crop, currentOutput, setCurrentOutputText, updateCurrentOutputDisplay, suggestion, readings, readingsModel,
+         text, chandraButton, unresolved, resetReview, clearTextSelection, setActiveHighlight, setSourceReading,
          updateSourceButtonColors, showCrop, updateApply](int row) {
           const QSignalBlocker guard(editedView);
           resetReview(false);
@@ -2818,7 +2830,7 @@ class Editor::Impl {
             unmatchedSources.append(QStringLiteral("Chandra"));
           }
           updateSourceButtonColors();
-          underlineCurrentOutput();
+          updateCurrentOutputDisplay(votes.count(currentOutput->property("ocrRawText").toString()));
           const auto consensus = resolveConsensusReading(votes, {}, {}, {});
           QString message = consensus && consensus->votes * 2 > availableSources
                                 ? tr("Suggestion: %1 (%2 of %3 available sources agree). Verify against the scan.")

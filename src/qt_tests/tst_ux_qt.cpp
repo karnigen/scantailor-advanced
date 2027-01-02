@@ -1190,7 +1190,13 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
   QCOMPARE(issues->currentItem()->text(), QStringLiteral("500 C."));
   QCOMPARE(correction->text(), QStringLiteral("500 C."));
   QCOMPARE(currentOutputPreview->property("ocrRawText").toString(), QStringLiteral("500 C."));
+  QCOMPARE(currentOutputPreview->text().left(3), QStringLiteral("2x "));
   QVERIFY(currentOutputPreview->text().contains(QChar(0x0332)));
+  const QColor agreementColor = currentOutputPreview->palette().color(QPalette::WindowText);
+  const QColor expectedAgreementColor = currentOutputPreview->palette().color(QPalette::Window).lightness() < 128
+                                            ? QColor(QStringLiteral("#8fd694"))
+                                            : QColor(QStringLiteral("#267a35"));
+  QCOMPARE(agreementColor, expectedAgreementColor);
   QCOMPARE(tesseractButton->property("reading").toString(), QStringLiteral("500 C."));
   QVERIFY(tesseractButton->text().contains(QChar(0x0332)));
   QVERIFY(tesseractButton->text().endsWith(QStringLiteral("(Ctrl+1)")));
@@ -1223,6 +1229,18 @@ void TestUxQt::testDocumentOcrComparisonSegmentedReadings() {
       }
     }
   }
+  document_ocr::Page singleMatchPage = page;
+  singleMatchPage.modelResults.at(QStringLiteral("pero")).paragraphs[0].lines[0].words[4].text = QStringLiteral("D.");
+  document_ocr::Editor singleMatchEditor;
+  singleMatchEditor.display(image, singleMatchPage, geometry, QStringLiteral("ces"), {QStringLiteral("ces")}, {}, path);
+  singleMatchEditor.findChild<QPushButton*>(QStringLiteral("documentOcrCompareResults"))->click();
+  auto* singleMatchDialog = singleMatchEditor.findChild<QDialog*>(QStringLiteral("documentOcrComparisonDialog"));
+  auto* singleMatchOutput
+      = singleMatchDialog ? singleMatchDialog->findChild<QLabel*>(QStringLiteral("documentOcrReviewCurrentOutput"))
+                          : nullptr;
+  QVERIFY(singleMatchDialog && singleMatchOutput);
+  QCOMPARE(singleMatchOutput->text().left(3), QStringLiteral("1x "));
+  QVERIFY(singleMatchOutput->palette().color(QPalette::WindowText) != agreementColor);
   QCOMPARE(selectedOutput->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
   QCOMPARE(tesseractView->palette().color(QPalette::Inactive, QPalette::Highlight).name(), QStringLiteral("#267a35"));
   QVERIFY(!tesseractView->extraSelections().isEmpty());
