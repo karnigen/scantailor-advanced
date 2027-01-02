@@ -2193,12 +2193,15 @@ void TestUxQt::testDocumentOcrAppliesChandraContextSuggestion() {
   auto* outputStack = unmatchedOutputRow->findChild<QVBoxLayout*>();
   QVERIFY(outputStack);
   QCOMPARE(outputStack->count(), 2);
+  QCOMPARE(outputStack->itemAt(0)->widget(), unmatchedOutput);
+  QCOMPARE(outputStack->itemAt(1)->widget(), unmatchedCount);
   unmatchedIssues->setCurrentRow(unmatchedIssues->count() - 1);
   QCOMPARE(unmatchedCrop->text(), QStringLiteral("The scan crop is unavailable."));
   QCOMPARE(unmatchedOutput->text(), QStringLiteral("No matching output word"));
   unmatchedDialog->resize(1100, 800);
   unmatchedDialog->show();
   QTRY_VERIFY(unmatchedDialog->isVisible());
+  QTRY_VERIFY(reviewPreviewPanel->width() > reviewListPanel->width());
   QTRY_VERIFY(unmatchedOutput->width() >= unmatchedOutput->fontMetrics().horizontalAdvance(unmatchedOutput->text()));
   QVERIFY2(unmatchedOutput->height() < 2 * unmatchedOutput->fontMetrics().height(),
            qPrintable(QStringLiteral("Output label size %1x%2; font height %3")

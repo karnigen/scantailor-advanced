@@ -1593,8 +1593,8 @@ class Editor::Impl {
     auto* reviewPreviewLayout = new QVBoxLayout(reviewPreviewPanel);
     reviewPreviewLayout->setContentsMargins(0, 0, 0, 0);
     reviewPreviewLayout->setSpacing(2);
-    reviewLayout->addWidget(reviewListPanel, 3);
-    reviewLayout->addWidget(reviewPreviewPanel, 2);
+    reviewLayout->addWidget(reviewListPanel, 2);
+    reviewLayout->addWidget(reviewPreviewPanel, 3);
     const auto addColumn = [columns](const QString& title, const QString& name, const ComparisonText& text) {
       auto* panel = new QWidget(columns);
       auto* column = new QVBoxLayout(panel);
@@ -2268,8 +2268,8 @@ class Editor::Impl {
     auto* currentOutputLayout = new QVBoxLayout(currentOutputRow);
     currentOutputLayout->setContentsMargins(0, 0, 0, 0);
     currentOutputLayout->setSpacing(2);
-    currentOutputLayout->addWidget(agreementCount, 0, Qt::AlignHCenter);
     currentOutputLayout->addWidget(currentOutput);
+    currentOutputLayout->addWidget(agreementCount, 0, Qt::AlignHCenter);
     currentOutput->setAlignment(Qt::AlignCenter);
     currentOutput->setWordWrap(false);
     currentOutput->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
